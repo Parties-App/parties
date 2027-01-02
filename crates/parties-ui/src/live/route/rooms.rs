@@ -14,11 +14,18 @@ use super::super::effect::{Effect, JoinEnd, Outcome, RoomJoin};
 use super::super::source::{SessionKey, SessionSource, Sources};
 use super::super::text;
 use super::super::view::ViewState;
-use super::{front, sound, voice};
+use super::{activities, front, moves_upkeep, sound, voice};
 use crate::{
     model::{CenterView, VoiceBlockMenu},
     msg,
 };
+
+/// What the voice rooms need after every turn: who is taken to another one, and
+/// what runs in them.
+pub fn rooms_upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
+    moves_upkeep(view, sources, now_ms);
+    activities::upkeep(view, sources, now_ms);
+}
 
 /// The user asks for a voice room of the party in front.
 pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Effect> {

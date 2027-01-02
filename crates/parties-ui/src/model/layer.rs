@@ -53,10 +53,14 @@ pub enum Popup {
     ChannelMenu,
     /// The menu of a party card of Home.
     HomeMenu,
+    /// The menu "Activities" in the head of a voice room.
+    ActivityMenu,
+    /// The menu of the line of an activity.
+    ActivityLineMenu,
 }
 
 impl Popup {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::List,
         Self::MessageMenu,
         Self::PictureMenu,
@@ -67,6 +71,8 @@ impl Popup {
         Self::PartyMenu,
         Self::ChannelMenu,
         Self::HomeMenu,
+        Self::ActivityMenu,
+        Self::ActivityLineMenu,
     ];
 }
 
@@ -255,6 +261,12 @@ impl ShellState {
         }
         if self.home_menu.is_some() {
             layers.push(Layer::Popup(Popup::HomeMenu));
+        }
+        if self.activities.menu.is_some() {
+            layers.push(Layer::Popup(Popup::ActivityMenu));
+        }
+        if self.activities.line_menu.is_some() {
+            layers.push(Layer::Popup(Popup::ActivityLineMenu));
         }
         // Over the picture being adjusted, in whose place it brings another.
         if self.profile.picture_menu.is_some() {

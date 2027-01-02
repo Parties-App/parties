@@ -474,7 +474,7 @@ pub struct Render {
     pub is_by_itself: bool,
 }
 
-fn renders(profiling: &ProfilingHandle, act: impl FnOnce()) -> Vec<Render> {
+pub fn renders(profiling: &ProfilingHandle, act: impl FnOnce()) -> Vec<Render> {
     let options = RecordingOptions {
         detailed: true,
         ..RecordingOptions::default()

@@ -9,7 +9,10 @@
 
 use std::collections::BTreeMap;
 
-use parties_perm::{ChannelId, Permissions, Timestamp, UserId, require};
+use parties_perm::activities::{
+    StartRefusal, Starter, Starting, check_end_activity, check_start_activity,
+};
+use parties_perm::{ChannelId, Timestamp, UserId};
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::world as host;
 use parties_plugin_host::world::StartError;
@@ -19,7 +22,6 @@ use parties_proto::v2::{self, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
-use super::super::routes::plays_aux_audio;
 use super::AskingPlugin;
 use crate::bounds::{ACTIVITY_ALONE_MS, ACTIVITY_END_AGAIN_MS};
 use crate::ids::ActivityId;
@@ -56,21 +58,6 @@ impl Shown {
 /// Why an activity does not begin: for the member who asks, and for the plugin
 /// that asks for one.
 struct NotStarted(Reject, StartError);
-
-/// The rights that end an activity somebody else started.
-pub(super) fn manages_activity(held: Permissions, plays_sound: bool) -> bool {
-    let mutes = plays_sound && held.contains(Permissions::MUTE_MEMBERS);
-    mutes || held.contains(Permissions::MANAGE_CHANNELS)
-}
-
-/// What taking part in anything of a plugin needs in a channel of this kind.
-pub(super) fn takes_part(kind: ChannelKind) -> Permissions {
-    let needed = Permissions::VIEW_CHANNEL | Permissions::USE_ACTIVITIES;
-    match kind {
-        ChannelKind::Voice => needed | Permissions::CONNECT,
-        ChannelKind::Text | ChannelKind::Category => needed,
-    }
-}
 
 impl World {
     /// Whether a plugin may play sound.
@@ -155,8 +142,7 @@ impl World {
             let message = "the plugin has no activity for a channel of this kind";
             return Err(nowhere(Reject::invalid(message)));
         }
-        let plays = facts.plays_sound() && place.kind == ChannelKind::Voice;
-        self.may_start(channel, by, plays)
+        self.may_start(channel, by, facts.plays_sound())
             .map_err(|reject| NotStarted(reject, StartError::NotAllowed))?;
 
         let activities = self.d.activities.values();
@@ -177,9 +163,9 @@ impl World {
         Ok(ear)
     }
 
-    /// Whether a member may start something in a channel, and may bring sound
-    /// into it when that `plays`.
-    fn may_start(&self, channel: ChannelId, by: UserId, plays: bool) -> Result<(), Reject> {
+    /// Whether a member may start something in a channel; `plays_sound`: of a
+    /// plugin that may play sound.
+    fn may_start(&self, channel: ChannelId, by: UserId, plays_sound: bool) -> Result<(), Reject> {
         let place = self
             .d
             .channels
@@ -187,19 +173,20 @@ impl World {
             .ok_or_else(Reject::not_found)?;
         let member = self.d.members.get(&by).ok_or_else(Reject::not_found)?;
         let perm = self.perm(by).ok_or_else(Reject::not_found)?;
-        let held = perm.in_channel(place, self.now);
-        require(held, takes_part(place.kind))?;
-        if !plays {
-            return Ok(());
-        }
-        require(held, Permissions::USE_AUX_AUDIO)?;
-        if self.devices_in(channel, by) == 0 {
-            return Err(Reject::precondition("you are not in the voice channel"));
-        }
-        if !plays_aux_audio(held, member) {
-            return Err(Reject::not_allowed("a moderator has muted you"));
-        }
-        Ok(())
+        let who = Starter {
+            held: perm.in_channel(place, self.now),
+            is_in_room: self.devices_in(channel, by) > 0,
+            is_muted: member.server_muted,
+        };
+        let what = Starting {
+            in_voice_channel: place.kind == ChannelKind::Voice,
+            plays_sound,
+        };
+        check_start_activity(who, what).map_err(|refusal| match refusal {
+            StartRefusal::Denied(denied) => denied.into(),
+            StartRefusal::NotInRoom => Reject::precondition("you are not in the voice channel"),
+            StartRefusal::Muted => Reject::not_allowed("a moderator has muted you"),
+        })
     }
 
     /// The desk of the plugins is there: the activities of before go on, and
@@ -251,21 +238,21 @@ impl World {
         let id = ActivityId(request.activity_id);
         let activity = self.d.activities.get(&id).ok_or_else(Reject::not_found)?;
         let is_own = activity.started_by == auth.user();
-        if !is_own && !manages_activity(auth.held(), self.plays_sound(&activity.plugin)) {
-            require(auth.held(), Permissions::MANAGE_CHANNELS)?;
-        }
-        self.end_activities(&[id])?;
+        check_end_activity(auth.held(), is_own, self.plays_sound(&activity.plugin))?;
+        self.end_activities(&[id], Some(auth.user()))?;
         Ok(Reply::Empty)
     }
 
-    fn end_activities(&mut self, over: &[ActivityId]) -> Result<(), Reject> {
+    /// `by`: the member who wants it.
+    fn end_activities(&mut self, over: &[ActivityId], by: Option<UserId>) -> Result<(), Reject> {
         self.persist(|tx| tx.delete_activities(over))?;
-        self.activities_gone(over);
+        self.activities_gone(over, by);
         Ok(())
     }
 
-    /// The database has none of these any more: whoever knows them is told.
-    pub(super) fn activities_gone(&mut self, over: &[ActivityId]) {
+    /// The database has none of these any more: whoever knows them is told, and
+    /// who ended them, if that was a member.
+    pub(super) fn activities_gone(&mut self, over: &[ActivityId], by: Option<UserId>) {
         for id in over {
             let Some(activity) = self.d.activities.remove(id) else {
                 continue;
@@ -278,7 +265,7 @@ impl World {
             }
             // Behind the end: the pages closed with it.
             self.pages_over(*id);
-            self.emit_activity_ended(&activity);
+            self.emit_activity_ended(&activity, by);
         }
     }
 
@@ -299,7 +286,7 @@ impl World {
         if over.is_empty() {
             return;
         }
-        let refused = self.end_activities(&over).is_err();
+        let refused = self.end_activities(&over, None).is_err();
         if let Some(desk) = &mut self.plugins {
             let again = Timestamp(self.now.0.saturating_add(ACTIVITY_END_AGAIN_MS));
             desk.activities.again_at = refused.then_some(again);
@@ -426,7 +413,7 @@ impl AskingPlugin<'_> {
     /// on, and why is in the outcome.
     pub fn end_activity(&mut self, activity: u64) {
         if let Some(activity) = self.own_activity(activity) {
-            let _ = self.world.end_activities(&[activity]);
+            let _ = self.world.end_activities(&[activity], None);
         }
     }
 

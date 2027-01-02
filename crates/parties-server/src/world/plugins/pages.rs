@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use parties_perm::activities::takes_part;
 use parties_perm::{ChannelId, Permissions, Timestamp, UserId};
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::world as host;
@@ -16,8 +17,8 @@ use parties_proto::v2::{self, PageEndReason};
 
 use super::super::{Scope, World};
 use super::PluginDesk;
-use super::activities::takes_part;
 use crate::ids::ActivityId;
+use crate::model::ChannelKind;
 use crate::outcome::Outcome;
 use crate::plugins::{Ear, News, PageEar, PageNews, RunId};
 
@@ -134,7 +135,8 @@ impl World {
         if !held.contains(Permissions::VIEW_CHANNEL) {
             return Some(PageEndReason::Over);
         }
-        (!held.contains(takes_part(place.kind))).then_some(PageEndReason::NotAllowed)
+        (!held.contains(takes_part(place.kind == ChannelKind::Voice)))
+            .then_some(PageEndReason::NotAllowed)
     }
 
     /// Whoever served a page is done with it: its client closed it, or broke a

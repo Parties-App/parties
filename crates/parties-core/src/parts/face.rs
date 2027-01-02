@@ -2,6 +2,7 @@
 
 use core::fmt::{self, Write};
 
+use parties_plugin_api::manifest::ChannelKind;
 use parties_plugin_api::{Face, Spent, TextValue};
 use parties_proto::bytes::Bytes;
 use parties_proto::limits::{MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_ANSWER_CHARS};
@@ -88,6 +89,17 @@ impl PluginFace {
     pub fn notice(&self, language: &str) -> Option<String> {
         let notice = self.face.manifest.plugin.notice.as_ref();
         notice.map(|key| self.named(language, key))
+    }
+
+    /// How many of its activities can run at a time in a voice channel; 0
+    /// when it has none there.
+    #[must_use]
+    pub fn activities_in_voice(&self) -> usize {
+        let rules = self.face.manifest.activity.as_ref();
+        let in_voice = rules.filter(|rules| rules.channels.contains(&ChannelKind::Voice));
+        in_voice.map_or(0, |rules| {
+            usize::try_from(rules.per_channel).unwrap_or(usize::MAX)
+        })
     }
 
     /// The commands it takes, in the order it names them.

@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use parties_perm::activities::takes_part;
 use parties_perm::{ChannelId, Permissions, Timestamp, UserId, require};
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::world as host;
@@ -18,7 +19,7 @@ use parties_proto::v2::{self, PluginCommandOutcome, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
-use super::activities::takes_part;
+use crate::model::ChannelKind;
 use crate::outcome::Outcome;
 use crate::plugins::{News, RunId};
 
@@ -48,7 +49,8 @@ impl World {
         let (session, by) = (auth.session(), auth.user());
         let channel = ChannelId(request.channel_id);
         let kind = self.d.channels.get(&channel).map(|channel| channel.kind);
-        require(auth.held(), kind.map_or(Permissions::EMPTY, takes_part))?;
+        let needed = |kind| takes_part(kind == ChannelKind::Voice);
+        require(auth.held(), kind.map_or(Permissions::EMPTY, needed))?;
         let plugin = PluginId::parse(&request.plugin_id).ok_or_else(Reject::not_found)?;
         let ear = self.works_in(&plugin, channel);
         let ear = ear.ok_or_else(Reject::not_found)?;

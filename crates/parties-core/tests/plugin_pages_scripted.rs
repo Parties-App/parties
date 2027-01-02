@@ -223,14 +223,18 @@ async fn an_update_has_the_place_of_what_it_replaces() {
     let mut others = takes_all_places(&mut stage).await;
     // One goes, for this plugin.
     others.pop();
-    let (mut page, _side) = stage.opens().await;
-    let (mut twin, _side) = stage.opens().await;
+    let (mut page, side) = stage.opens().await;
+    let (mut twin, its_side) = stage.opens().await;
+    // The server drops them only once it has the next ones: a page whose stream
+    // is dropped asks again in a quarter of a second, and the test would take
+    // that stream for one of those after the update.
+    let mut _sides = [side, its_side];
     for turn in 1..4 {
         // Somebody has the old picture, as whoever draws it does.
         let old = page.page.picture(&ace()).expect("it is there");
         let changes = page.packed;
         stage.updates(&edition(turn)).await;
-        let _sides = [stage.takes().await, stage.takes().await];
+        _sides = [stage.takes().await, stage.takes().await];
         for page in [&mut page, &mut twin] {
             page.states.clear();
             page.is_open().await;

@@ -365,7 +365,10 @@ async fn an_activity_comes_back_with_its_plugin_after_whatever_ended_it() {
 
     owner.ok(enable(MUSIC, false)).await;
     let is_end = |event: &v2::Event| {
-        let ended = v2::ActivityEnded { activity_id: id };
+        let ended = v2::ActivityEnded {
+            activity_id: id,
+            ended_by: 0,
+        };
         event.body == Some(event::Body::ActivityEnded(ended))
     };
     owner.event(is_end).await;

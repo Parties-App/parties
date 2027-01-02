@@ -121,12 +121,18 @@ impl<'a> Listener<'a> {
         let mut clicked = HashSet::new();
         loop {
             let seen = nodes(&self.window.tree);
+            let is_layer = |node: &&Node| node.id.as_deref() == self.layer;
+            let layer = self.layer.and_then(|_| seen.iter().find(is_layer));
+            let layer = layer.map(|layer| layer.rect);
             let next = seen.iter().enumerate().find_map(|(index, node)| {
                 let (x, y) = node.middle();
                 let inside = x > 0.0 && y > top && x < right && y < bottom;
                 // What takes a value from where it is pressed is a stop by
                 // itself, which the test asks of it.
+                // What is scrolled out of the layer is not under the pointer there.
+                let shows = layer.is_none_or(|layer| layer.holds((x, y)));
                 (inside
+                    && shows
                     && !node.dropped
                     && !takes_a_value(&seen, index)
                     && !clicked.contains(&(x.to_bits(), y.to_bits()))

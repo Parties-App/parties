@@ -87,6 +87,7 @@ pub fn running(ids: &[&str]) -> PluginsHere {
     PluginsHere {
         offered: true,
         running: Arc::new(running.collect::<BTreeMap<_, _>>()),
+        ..PluginsHere::default()
     }
 }
 

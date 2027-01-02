@@ -34,7 +34,11 @@ const SIGN: f32 = 34.0;
 const OUTLINED: usize = 3;
 
 /// The sign of a plugin: its face, and the symbol of plugins without one.
-pub(super) fn sign(tokens: &Tokens, icon: Option<&Picture>, size: f32) -> lurq::node::Element {
+pub(in crate::components) fn sign(
+    tokens: &Tokens,
+    icon: Option<&Picture>,
+    size: f32,
+) -> lurq::node::Element {
     let picture = PluginPicture {
         icon: icon.cloned(),
         is_gone: false,

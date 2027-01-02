@@ -55,9 +55,16 @@ message Plugin {
   PluginPart code = 6;
   // The names of its commands, without the slash.
   repeated string commands = 7;
+  // The channels it is turned on in, of those the receiver sees. Whether it has
+  // an activity for a channel of that kind is in its face.
+  repeated uint64 channel_ids = 8;
+  // It may play sound in voice channels (`voice-play`): who starts and ends its
+  // activities follows from that.
+  bool plays_sound = 9;
 }
 
-// A plugin started, or a running one was replaced by another version.
+// A plugin started, a running one was replaced by another version, or it is
+// turned on in other channels the receiver sees.
 message PluginChanged {
   Plugin plugin = 1;
 }
@@ -169,6 +176,9 @@ message ActivityUpdated {
 // it and are not named.
 message ActivityEnded {
   uint64 activity_id = 1;
+  // The member who ended it for everybody; 0 when nobody did: its plugin ended
+  // it, or it could not go on.
+  uint64 ended_by = 2;
 }
 
 // Starts an activity of a plugin in a channel. Needs `UseActivities`, in a

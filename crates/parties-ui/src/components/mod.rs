@@ -84,6 +84,7 @@
 //! everything the user does leaves as a
 //! [`Command`](crate::commands::Command).
 
+mod activities;
 mod attachments;
 mod author;
 pub mod avatar;

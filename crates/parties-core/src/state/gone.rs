@@ -18,6 +18,7 @@ impl SessionState {
         let activities = &self.plugins.activities;
         let activities = activities.ids_where(|activity| activity.channel_id == channel_id);
         self.drop_activities(&activities, changes);
+        self.plugins_leave(channel_id, changes);
         let sessions = self
             .voice_states
             .ids_where(|state| state.channel_id == channel_id);

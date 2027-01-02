@@ -288,6 +288,14 @@ fn what_a_client_is_told_of_a_plugin_is_checked() {
     let mut short = music.clone();
     short.code.as_mut().expect("has a page").sha512 = Bytes::from_static(&[1; 32]);
     assert_eq!(check_plugin(&short), Err(PluginError::BadHash { len: 32 }));
+    let mut everywhere = music.clone();
+    everywhere.channel_ids = (1..=MAX_PLUGIN_CHANNELS as u64).collect();
+    assert_eq!(check_plugin(&everywhere), Ok(()));
+    everywhere.channel_ids.push(9);
+    assert!(matches!(
+        check_plugin(&everywhere),
+        Err(PluginError::TooMany { max: 1000, .. })
+    ));
     let mut busy = music;
     busy.commands = vec!["c".to_owned(); 17];
     assert!(matches!(

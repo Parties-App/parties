@@ -28,19 +28,27 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use lurq::app::events::{MouseButton, MouseEvent};
+use lurq::{
+    app::events::{MouseButton, MouseEvent},
+    core::Signal,
+};
 
 use super::{ShellModel, set_if_changed};
 use crate::{
     commands::Command,
     components::swallow_press,
-    model::{EmojiPicker, EmojiTarget, Popup, UserId},
+    model::{EmojiPicker, EmojiTarget, Popup, UserId, VoiceBlockMenu},
 };
 
 mod links;
 
 /// The menus of the right button.
-const OF_RIGHT_BUTTON: [Popup; 3] = [Popup::MessageMenu, Popup::PictureMenu, Popup::ChannelMenu];
+const OF_RIGHT_BUTTON: [Popup; 4] = [
+    Popup::MessageMenu,
+    Popup::PictureMenu,
+    Popup::ChannelMenu,
+    Popup::ActivityLineMenu,
+];
 
 /// What the window knows of the press that is on its way.
 #[derive(Default)]
@@ -55,6 +63,25 @@ pub(super) struct Presses {
 }
 
 impl ShellModel {
+    /// The signal a popup of the toolkit follows.
+    pub(super) fn popup_signal(&self, popup: Popup) -> &Signal<bool> {
+        let signals = &self.inner.signals;
+        match popup {
+            Popup::List => &signals.list_open,
+            Popup::MessageMenu => &signals.message_menu_open,
+            Popup::PictureMenu => self.inner.chat_pictures.menu_signal(),
+            Popup::MemberMenu => &signals.member_menu_open,
+            Popup::StreamMenu => signals.voice_menus.signal(VoiceBlockMenu::Stream),
+            Popup::PresenceMenu => signals.voice_menus.signal(VoiceBlockMenu::Presence),
+            Popup::SoundMenu => signals.voice_menus.signal(VoiceBlockMenu::Sound),
+            Popup::PartyMenu => &signals.party_menu_open,
+            Popup::ChannelMenu => &signals.channel_menu_open,
+            Popup::HomeMenu => &signals.home_menu_open,
+            Popup::ActivityMenu => &signals.activities.menu_open,
+            Popup::ActivityLineMenu => &signals.activities.line_menu_open,
+        }
+    }
+
     /// A press on the view, wherever nothing over it took it. The root of
     /// the window hears it after what it landed on.
     pub(crate) fn press_on_view(&self, event: &MouseEvent) {

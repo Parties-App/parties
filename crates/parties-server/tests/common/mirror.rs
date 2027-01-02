@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use parties_proto::plugins::{check_activity, check_plugin};
 use parties_proto::v2::{self, event};
 
 /// What one client knows: the snapshot it got, with every event applied.
@@ -126,13 +127,30 @@ impl Mirror {
             self.known(track.channel_id, "the channel of a track");
         }
         for activity in self.activities.values() {
-            self.known(activity.channel_id, "the channel of an activity");
+            self.takes_activity(activity);
+        }
+        for plugin in self.plugins.values() {
+            self.takes_plugin(plugin);
         }
         assert_eq!(
             self.channel_permissions.keys().collect::<Vec<_>>(),
             self.channels.keys().collect::<Vec<_>>(),
             "permissions are told for exactly the channels the client knows"
         );
+    }
+
+    /// A client leaves out a plugin that breaks a rule of the protocol.
+    fn takes_plugin(&self, plugin: &v2::Plugin) {
+        assert_eq!(check_plugin(plugin), Ok(()), "{}", plugin.id);
+        for channel in &plugin.channel_ids {
+            self.known(*channel, "a channel of a plugin");
+        }
+    }
+
+    /// The same of an activity, its line included.
+    fn takes_activity(&self, activity: &v2::Activity) {
+        assert_eq!(check_activity(activity), Ok(()), "{}", activity.id);
+        self.known(activity.channel_id, "the channel of an activity");
     }
 
     fn known(&self, channel: u64, what: &str) {
@@ -275,6 +293,9 @@ impl Mirror {
                 self.voice.retain(|_, state| state.channel_id != id);
                 self.tracks.retain(|_, track| track.channel_id != id);
                 self.activities.retain(|_, one| one.channel_id != id);
+                for plugin in self.plugins.values_mut() {
+                    plugin.channel_ids.retain(|channel| *channel != id);
+                }
                 self.messages.remove(&id);
             }
             event::Body::RoleCreated(created) => {
@@ -390,6 +411,7 @@ impl Mirror {
             }
             event::Body::PluginChanged(changed) => {
                 let plugin = changed.plugin.clone().expect("a plugin");
+                self.takes_plugin(&plugin);
                 let before = self.plugins.insert(plugin.id.clone(), plugin.clone());
                 assert_ne!(before, Some(plugin), "something about it changed");
             }
@@ -399,7 +421,7 @@ impl Mirror {
             }
             event::Body::ActivityStarted(started) => {
                 let activity = started.activity.clone().expect("an activity");
-                self.known(activity.channel_id, "the channel of an activity");
+                self.takes_activity(&activity);
                 assert_ne!(started.party_time_ms, 0, "there is a time of the party");
                 let before = self.activities.insert(activity.id, activity);
                 assert_eq!(before, None, "an activity starts once");
@@ -409,6 +431,7 @@ impl Mirror {
                 let activity = known.expect("a line of a known activity");
                 assert_ne!(activity.status, updated.status, "it is another line");
                 activity.status.clone_from(&updated.status);
+                assert_eq!(check_activity(activity), Ok(()), "its new line");
             }
             event::Body::ActivityEnded(ended) => {
                 let before = self.activities.remove(&ended.activity_id);

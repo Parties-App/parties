@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::model::{ChatItem, PluginDialog, Prompt, ShellState};
+use crate::model::{Activities, ActivityStanding, ChatItem, PluginDialog, Prompt, ShellState};
 
 /// A name of 64 characters, the longest a party admits, in one word: it
 /// cannot wrap. Every second one is Cyrillic, so that both scripts are
@@ -43,6 +43,25 @@ fn name_plugins(state: &mut ShellState, name: &mut impl FnMut() -> String) {
         }
         Some(Prompt::Plugin(PluginDialog::Remove(dialog))) => dialog.name = name(),
         _ => {}
+    }
+}
+
+/// The activities in the rooms, and the rows of their menu.
+fn name_activities(activities: &mut Activities, name: &mut impl FnMut() -> String) {
+    for room in &mut activities.rooms {
+        room.name = name();
+        for line in &mut room.lines {
+            line.text = [name(), name()].join(", ");
+        }
+    }
+    if let Some(menu) = &mut activities.menu {
+        menu.name = name();
+        for row in &mut menu.rows {
+            row.name = name();
+            if row.standing != ActivityStanding::Failed {
+                row.line = [name(), name()].join(", ");
+            }
+        }
     }
 }
 
@@ -96,6 +115,7 @@ pub fn with_long_names(mut state: ShellState) -> ShellState {
         row.name = name();
     }
     name_plugins(&mut state, &mut name);
+    name_activities(&mut state.activities, &mut name);
     for key in &mut state.keys.keys {
         key.name = name();
         for party in key

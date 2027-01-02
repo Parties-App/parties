@@ -37,7 +37,7 @@ impl Rect {
         self.outside(of).iter().all(|side| *side <= 0.01)
     }
 
-    fn holds(&self, (x, y): (f32, f32)) -> bool {
+    pub fn holds(&self, (x, y): (f32, f32)) -> bool {
         (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
     }
 

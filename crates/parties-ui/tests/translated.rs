@@ -98,6 +98,17 @@ const SAMPLES: &[&str] = &[
     "Mila",
     "Parties",
     "For 2 to 9 people, with play chips.",
+    "Music",
+    "Radio",
+    "Checkers",
+    "Game",
+    "One of many",
+    "Night Drive, 2:14 left",
+    "Round 3 of 5",
+    "4 at the table, Nadia to play",
+    "Questions for everybody",
+    "Who finds the longest word?",
+    "The old game for two",
     "Name of the table",
     "Stands over the cards.",
     "Chips to begin with",
@@ -334,6 +345,10 @@ fn every_text_comes_through_a_message() {
 /// element that has one. A translation is checked here by eye, and the
 /// comments of the messages say that they have little space.
 const TIGHT: &[&str] = &[
+    // The menu "Activities": one line under its title and one under each name,
+    // beside a button.
+    "activity-menu",
+    "activity-row-",
     // The tiles of the room and the strip under a large picture, in the
     // smallest window: a name and two words beside it.
     "stage-stream-",

@@ -8,6 +8,9 @@ Source: `design/plugins.mazok`, frames:
 | Poker / Moments, first: nobody has sat down, the cards are shown, only watching, all in | `byovfi` |
 | Poker / Moments, second: somebody lost the connection, nine at the table, out of chips | `eojssw` |
 | Poker / Small: beside a stream, the least size, Raise there, below the least size | `grqboe` |
+| Poker / Masters of the pictures: all cards, the back, the tables, the chips, the icon | `h082dr` |
+| Poker / Sheet of all cards: the finished files at 78 and at 47 wide, on the cloth | `t5vt8h` |
+| Poker / Finished pictures on the table: a dealt hand, wide and upright | `qnedou` |
 | Music / Playing (1440 by 900), for somebody who manages the queue | `zj644k` |
 | Music / Moments, first: nothing plays; what the search found, a playlist and the queue, for members who vote | `14f4yi` |
 | Music / Beside a stream, and moments, second: searching, nothing found, SoundCloud does not answer, a bad link, paused, the starts of the day used up, no key | `uklx6h` |
@@ -24,6 +27,10 @@ Source: `design/plugins.mazok`, frames:
 
 Components are in the same file, in its kit. "Window / ...", "Settings menu", "Phone", "Stream picture" and "Face" are the surroundings and no design of them. The
 people, plugins, tracks and covers in the drawing are invented.
+
+**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, and, without anything that opens a page, the line under a voice channel, the button
+and the menu "Activities" and "End for everybody" from the menu of the line. So a press on a line does nothing yet, a row of what runs has no "Open", no line has a speaker (nothing plays yet), and the question before the end leaves out how
+to leave alone. Not built: the frame, what it says, its question and its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
 
 Brief: what document 21 asks for in its section 10, and the two first plugins: "poker around the table" and "music, now and next".
 
@@ -492,6 +499,19 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 | Switch, channels, settings, "Remove" | While the plugin is `CHECKING`. The switch and the channels also while it is `UNREADABLE` or `INSTALL_AGAIN` |
 | Switch, "Approve", "Allow everybody", "Remove" in its dialog | From the press until the server answered. The switch stands where it was put, and goes back when it is refused |
 | "Save changes" | Nothing was changed, a field is wrong, it is too much text, or a save is on its way (`Unsaved::Change` with its saving line) |
+
+### As built: the line and the menu "Activities"
+
+- **Why it did not start** is said by its kind, each in one line: "You may not start it here.", "It is not here any more.", "You are not in this channel.", "There is no room for it now.", "Too fast. Wait a moment.",
+  "The connection was lost.", "The party did not answer.", and "It did not start. Try again." for the rest. The row says it no longer than it is so: "There is no room for it now." until an activity of the party ends, the others as document 21 has it (section 10.2). Where another member was first the row says nothing of it: that activity has its row, or it is over and "Start" is there again.
+- **The question before the end** always has the number of now. When the others leave while it is open, it stays and says "It stops for the one person in Lounge.", or "Nobody is in Lounge now."
+- **Who may not start** reads one of two things. "You may join here, but not start" is for who may use activities and not play sound, for that alone keeps somebody from starting and not from joining. Without the right to use activities it is
+  "You may not use activities here". Somebody with four of their own running reads "You have 4 running. End one first."
+- **The symbol** without a picture of the plugin is the piece of a puzzle, as on the page "Plugins".
+- **The keyboard in the menu.** Where every row shows, it goes between the buttons. In a menu that scrolls the rows without a button are stops too, or they could not be brought into view, and it begins with the first row. Where nothing can be
+  pressed and all of it shows, it stays on the button "Activities", and Escape closes.
+- **A line comes and goes** as the row of a member under the channel does, with its motion (`Enter::Row`, `Exit::Row`).
+- **The menu of a line** is 244 wide.
 
 ## Behaviour
 
@@ -1029,6 +1049,8 @@ On the ring: around one's own picture there is none on these pages, because the 
 | `poker/won`, `lost` | #8FE3B6, #FFA9A0 | The balance, always with a sign |
 | `poker/ink` | #1E2328 | Figures on ivory |
 
+Only in the pictures, so a page needs none of them: `poker/card_face` #F8F4EA, `poker/card_edge` #00000022, `poker/suit_red` #C2342C, `poker/suit_black` #1E2328, `poker/card_back` #9C3B34, `poker/cloth_light` #2A7A58, `poker/cloth_dark` #174B38, `radius/card_master` 11.
+
 Buttons and bars take the colours of the client's theme (`theme-color`).
 
 ### Behaviour
@@ -1059,7 +1081,46 @@ Hands: High card, A pair of queens, Two pairs, queens and nines, Three queens, S
 
 ### Assets of the package
 
-52 cards at 156 by 218 for a scale of 2, a pair of backs, own cards, the wide and the upright table, chips small and as a pile, `icon.png`. The drawings in the design file are the masters of the style, not the finished set: 11 cards are drawn.
+60 pictures, all PNG: 59 in `plugins/poker/package/assets/`, and `plugins/poker/package/icon.png`. A page names one by its path below `assets/`, such as `cards/qc.png`. All are clear outside of what they show, but for the icon, which fills its square.
+
+| File | Pixels | Shown at, in the scene | For |
+|---|---|---|---|
+| `cards/<rank><suit>.png`, 52 of them | 240 by 336 | Table 78 by 109, own cards 87 by 121, others at the showdown 44 by 62; upright 47 by 66 and 69 by 97; small page as drawn there | A card face up. Ranks `2` to `9`, `t`, `j`, `q`, `k`, `a`; suits `c`, `d`, `h`, `s` |
+| `back.png` | 120 by 168 | 28 by 39; upright 21 by 29 | **One** card face down |
+| `table-wide.png` | 1408 by 880 | 704 by 440 | The wide page |
+| `table-upright.png` | 1002 by 1242 | 334 by 414 | The upright page. The small page has no table |
+| `chips-single.png` | 90 by 90 | 30 by 30 | An amount up to the big blind |
+| `chips-small.png` | 90 by 120 | 30 by 40 | Up to 5 big blinds |
+| `chips-middle.png` | 180 by 120 | 60 by 40 | Up to 25 big blinds; the bets in the drawing |
+| `chips-large.png` | 270 by 144 | 90 by 48 | More than that; the pot in the drawing |
+| `icon.png`, beside `assets/` | 256 by 256 | 16 to 48 | The face of the plugin |
+
+**Why these sizes.** The largest a card is drawn is 87 wide, for one's own, which is 174 pixels at a scale of 2: the 156 that stood here before would have been blurred there. 240 is sharp up to a scene that is drawn 2.7 times as large as its coordinates, so also in a large window at a scale of 1 or 1.5, and on a phone with a scale of 3 (69 wide). One file for every size is enough, for the client reads each in the size it is shown at (document 21, section 5.7). The back is half of that, for it is never drawn larger than 28. The upright table and the chips are made for a scale of 3, because that page is the one of phones; the wide one for 2. On a screen of 4K, filled by the page, the wide table and one's own cards are a little soft.
+
+**How a page puts them down**
+
+- **Cards are 5 by 7.** A card of 78 by 109 is off by less than half a pixel and needs nothing. The corners are 11 in 120, so 7 on a card 78 wide: a style with `shadow` `small` gets this `radius`. The picture has its own corners, edge and no shadow.
+- **Own cards are two cards, not one picture.** In the box of 176 by 142 their middles are at 54, 76 and 120, 76, the first turned by -6 degrees, the second by 6 and above it. Upright, in 140 by 113, at 43, 60 and 96, 60. Turned like this the index and the suit under it stay free on both.
+- **Cards face down are two times `back.png`.** In the box of 52 by 48 beside a seat the middles are at 16, 25 and 35, 25, turned by -9 and 8 degrees; upright, in 39 by 36, at 12, 19 and 26, 19. Each has `shadow` `small`.
+- **Chips stand on the lower edge of their picture,** 1.5 above it. So where the number beside them stays and the pile changes, the lower edge stays too. Upright they are at three quarters. Which pile it is goes by the amount in big blinds, not in chips, for the blinds grow. The colours of chips have no value, and the page says none: the number beside them does.
+- **The tables** have their shadow in the picture, under the lower edge, half clear. All else outside of the rim is clear, so the ground of the page shows in the corners.
+- **Drawn by the page and no picture:** the disc of the dealer (a circle in `poker/ivory` of 22, upright 18, with "D" in `poker/ink`), the places of cards that are not dealt, the ring, the line around a card that counts, the seats.
+
+**Spoken names.** What has a name in the page gets it from the texts of the plugin, so that it is translated whole and not put together of two words:
+
+| Picture | Name |
+|---|---|
+| A card face up | "Queen of clubs": Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, Jack, Queen, King, Ace "of" clubs, diamonds, hearts, spades |
+| Cards face down | None of their own. The seat says it: "Frost, 3,160 chips, bet 360, next"; and who has folded, "folded" |
+| Chips | None. The number beside them is a text and the seat or "Pot, 1,080" says it |
+| Table, disc of the dealer | None, decoration. Who deals is said in the name of the seat: "Nora, 1,880 chips, dealer" |
+| Icon | None. The name of the plugin stands beside it |
+
+**Fonts: none.** The figures and letters of the cards are lines of one weight with round ends, drawn for this set, and the ten is "10". The suits, the cap and the two crowns of the court cards, the back, the chips and the tables are drawn for it as well. Nothing is traced from another set, no mark of a maker is in it, and nothing looks like money: chips have no number and no sign of a currency.
+
+**Told apart without colour.** The four suits differ in shape, under the index and large in the corner, and were looked at on the cloth with the card 47 wide. The court cards have a cap (jack), a crown with balls (queen) or a crown with a cross (king) above the suit.
+
+**Masters.** "Poker / Masters of the pictures" (`h082dr`) in the design file. Every card is an instance of "Card master / number" or "Card master / court", made of the sets "Card index", "Card suit" and "Card court"; the back is "Card master / back", every pile is made of "Chip", and the tables are those of "Table part". A change there changes every card, and then the pictures are exported again: cards and the wide table at 2, chips and the upright table at 3, back and icon at 1. Mazok puts its own id into the name of each file (`n-2c-gqx3xk@2x.png`); it is taken out after an export, with `.mazok-export.json`. The finished files are looked at in "Poker / Sheet of all cards" (`t5vt8h`) and "Poker / Finished pictures on the table" (`qnedou`), and the set "Card" on the pages is made of them. The two own cards on the pages of the drawing are still one picture of before, and its J has a bar at the top; the J of the files has none.
 
 ## Music
 

@@ -126,11 +126,37 @@ fn an_activity_starts_changes_its_line_and_ends() {
     assert_eq!(gone, Ok(vec![upserted(activity(2, None))]));
     assert_eq!(send(&mut state, updates(3, None)), Ok(vec![]));
 
-    let ended = |id| Body::ActivityEnded(v2::ActivityEnded { activity_id: id });
+    let ended = |id| {
+        Body::ActivityEnded(v2::ActivityEnded {
+            activity_id: id,
+            ended_by: 0,
+        })
+    };
     let end = send(&mut state, ended(2));
     assert_eq!(end, Ok(vec![Change::Activity(Row::Removed(2))]));
     assert_eq!(send(&mut state, ended(2)), Ok(vec![]), "it is gone");
     assert_eq!(state.plugins.activities.ids().collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn whoever_ended_an_activity_is_told_with_what_it_was() {
+    let mut state = session(
+        vec![plugin(MUSIC, "1.0.0")],
+        vec![activity(1, Some("one song"))],
+    );
+    let by_8 = |activity_id| {
+        Body::ActivityEnded(v2::ActivityEnded {
+            activity_id,
+            ended_by: 8,
+        })
+    };
+    let told = Change::ActivityEnded {
+        activity: Arc::new(activity(1, Some("one song"))),
+        by: 8,
+    };
+    let end = send(&mut state, by_8(1));
+    assert_eq!(end, Ok(vec![told, Change::Activity(Row::Removed(1))]));
+    assert_eq!(send(&mut state, by_8(1)), Ok(vec![]), "it is gone");
 }
 
 #[test]
@@ -194,6 +220,37 @@ fn a_channel_takes_its_activities_with_it_and_a_plugin_that_stops_does_not() {
     let changes = send(&mut state, deleted).expect("the event applies");
     assert!(changes.contains(&Change::Activity(Row::Removed(1))));
     assert!(state.plugins.activities.is_empty());
+}
+
+/// A plugin may be turned off in a channel the member does not see, of which
+/// nobody tells them.
+#[test]
+fn a_plugin_works_in_no_channel_the_member_lost_sight_of() {
+    let works_in = |id: &str, channels: &[u64]| Plugin {
+        channel_ids: channels.to_vec(),
+        ..plugin(id, "1.0.0")
+    };
+    let other = "org.example.other";
+    let plugins = vec![works_in(MUSIC, &[ROOM, 51]), works_in(other, &[51])];
+    let mut state = session(plugins, vec![]);
+    let deleted = |channel_id| Body::ChannelDeleted(v2::ChannelDeleted { channel_id });
+    let changes = send(&mut state, deleted(ROOM));
+    let gone = Change::Channel(Row::Removed(ROOM));
+    assert_eq!(changes, Ok(vec![gone, Change::Plugins]));
+    assert_eq!(state.plugins.running[MUSIC].channel_ids, [51]);
+    assert_eq!(state.plugins.running[other].channel_ids, [51]);
+
+    let created = Body::ChannelCreated(v2::ChannelCreated {
+        channel: Some(v2::Channel {
+            id: ROOM,
+            ..v2::Channel::default()
+        }),
+    });
+    send(&mut state, created).expect("the event applies");
+    assert_eq!(state.plugins.running[MUSIC].channel_ids, [51]);
+    // One where nothing works takes nothing of the plugins along.
+    let changes = send(&mut state, deleted(ROOM));
+    assert_eq!(changes, Ok(vec![Change::Channel(Row::Removed(ROOM))]));
 }
 
 #[test]

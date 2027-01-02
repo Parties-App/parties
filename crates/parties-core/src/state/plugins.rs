@@ -101,6 +101,21 @@ impl SessionState {
         }
     }
 
+    /// No plugin works in this channel any more, for all the member knows. Who
+    /// comes to see it again is told only of those that work there by then.
+    pub(super) fn plugins_leave(&mut self, channel_id: u64, changes: &mut Vec<Change>) {
+        let works = |plugin: &Plugin| plugin.channel_ids.contains(&channel_id);
+        if !self.plugins.running.values().any(|plugin| works(plugin)) {
+            return;
+        }
+        let running = Arc::make_mut(&mut self.plugins.running).values_mut();
+        for plugin in running.filter(|plugin| works(plugin)) {
+            let plugin = Arc::make_mut(plugin);
+            plugin.channel_ids.retain(|channel| *channel != channel_id);
+        }
+        changes.push(Change::Plugins);
+    }
+
     pub(super) fn activity_started(
         &mut self,
         started: v2::ActivityStarted,
@@ -138,6 +153,17 @@ impl SessionState {
             changes.push(Change::Activity(Row::Upserted(id, row)));
         }
         Ok(())
+    }
+
+    pub(super) fn activity_ended(&mut self, ended: v2::ActivityEnded, changes: &mut Vec<Change>) {
+        let activity = self.plugins.activities.get(ended.activity_id);
+        if let Some(activity) = activity.filter(|_| ended.ended_by != 0) {
+            changes.push(Change::ActivityEnded {
+                activity: Arc::clone(activity),
+                by: ended.ended_by,
+            });
+        }
+        self.drop_activities(&[ended.activity_id], changes);
     }
 
     pub(super) fn drop_activities(&mut self, activities: &[u64], changes: &mut Vec<Change>) {

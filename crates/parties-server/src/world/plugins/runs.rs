@@ -6,20 +6,20 @@
 //! once here, however long the plugin takes to end. The clients that know
 //! plugins are told of the difference to what they were told before.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use parties_perm::Timestamp;
+use parties_perm::{ChannelId, Timestamp};
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::{Deeds, Log, LogLine, LogSource};
-use parties_proto::ids::SessionId;
 use parties_proto::limits::CONTENT_HASH_LEN;
 use parties_proto::plugins;
 use parties_proto::v2::{self, event, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
+use super::told::{Told, changed};
 use crate::ids::PluginNumber;
 use crate::outcome::Outcome;
 use crate::plugins::{Gauge, PluginRuns, Removal, RunId, RunState, WantedRun};
@@ -35,9 +35,8 @@ pub(super) struct Runs {
     removals: BTreeMap<PluginId, Removal>,
     /// What goes on over the runs of a plugin, also of one that is off.
     kept: BTreeMap<PluginId, Kept>,
-    /// The running plugins as the clients know them, by the hash of their
-    /// package.
-    told: BTreeMap<PluginId, [u8; CONTENT_HASH_LEN]>,
+    /// The running plugins as the clients know them.
+    told: BTreeMap<PluginId, Told>,
     /// Something was decided that may change who is to run.
     decided: bool,
     /// A run became something else.
@@ -230,46 +229,54 @@ impl World {
         runs
     }
 
-    /// Tells the clients that know plugins what is new about who runs.
+    /// Tells the clients that know plugins what is new about who runs, and
+    /// where in the channels they see.
     fn tell_running_plugins(&mut self) {
         let Some(desk) = &mut self.plugins else {
             return;
         };
-        let running = desk.runs.running();
+        let running = desk.runs.running().into_iter();
+        let running = running.filter_map(|(plugin, sha512)| {
+            let channels = self.d.plugins.get(&plugin)?.channels.clone();
+            Some((plugin, Told { sha512, channels }))
+        });
+        let running = running.collect();
         let before = core::mem::replace(&mut desk.runs.told, running);
         let desk = &*desk;
+        let hear = self.sessions.iter().filter(|(_, one)| one.told.plugins);
         let ended = before.keys().filter(|id| !desk.runs.told.contains_key(*id));
-        let ended = ended.map(|plugin| {
-            event::Body::PluginRemoved(v2::PluginRemoved {
+        for plugin in ended {
+            let removed = v2::PluginRemoved {
                 plugin_id: plugin.to_string(),
-            })
-        });
-        let told = desk.runs.told.iter();
-        let started = told
-            .filter(|(plugin, sha512)| before.get(*plugin) != Some(*sha512))
-            .filter_map(|(plugin, _)| desk.facts.get(plugin))
-            .map(|facts| {
-                event::Body::PluginChanged(v2::PluginChanged {
-                    plugin: Some(facts.wire().clone()),
-                })
-            });
-        let sessions = self.sessions.iter();
-        let hear: Vec<SessionId> = sessions
-            .filter(|(_, session)| session.told.plugins)
-            .map(|(id, _)| *id)
-            .collect();
-        for event in ended.chain(started) {
-            self.outbox.push(event, hear.clone());
+            };
+            let hear = hear.clone().map(|(id, _)| *id).collect();
+            self.outbox.push(event::Body::PluginRemoved(removed), hear);
+        }
+        let views = hear.map(|(id, one)| (*id, |channel| one.view.sees(channel)));
+        for one in changed(&before, &desk.runs.told, views) {
+            let Some(facts) = desk.facts.get(one.plugin) else {
+                continue;
+            };
+            let plugin = Some(facts.wire_in(one.channels));
+            let event = event::Body::PluginChanged(v2::PluginChanged { plugin });
+            self.outbox.push(event, one.to);
         }
     }
 
-    /// The plugins that run, for a session that signs in.
-    pub(in crate::world) fn running_plugins(&self) -> Vec<v2::Plugin> {
+    /// The plugins that run and work in channels `of` which this is so, for
+    /// whoever `sees` these channels.
+    pub(in crate::world) fn running_plugins(
+        &self,
+        of: impl Fn(&BTreeSet<ChannelId>) -> bool,
+        sees: impl Fn(ChannelId) -> bool,
+    ) -> Vec<v2::Plugin> {
         let Some(desk) = &self.plugins else {
             return Vec::new();
         };
-        let facts = desk.runs.told.keys().filter_map(|id| desk.facts.get(id));
-        facts.map(|facts| facts.wire().clone()).collect()
+        let told = desk.runs.told.iter();
+        told.filter(|(_, told)| of(&told.channels))
+            .filter_map(|(id, told)| Some(desk.facts.get(id)?.wire_in(told.seen(&sees))))
+            .collect()
     }
 
     /// What became of the run of a plugin that is wanted.

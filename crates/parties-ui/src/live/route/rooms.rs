@@ -56,6 +56,7 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
 /// nor in one they are on the way to.
 pub(super) fn leave(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     view.room_presses.out();
+    view.activities.pages.ahead = None;
     // The share dialog and the camera menu are the room's; the middle of
     // the window and the watched streams are the party in front's, and go
     // only when that is the room that is left.
@@ -90,6 +91,7 @@ pub(super) fn settle(view: &mut ViewState, outcome: Outcome, now_ms: i64) {
         Outcome::JoinVoice(JoinEnd { number, result }) => {
             view.room_presses.ended(number);
             let Err(error) = result else { return };
+            view.activities.pages.did_not_come(number);
             (msg::failed_join_room().to_owned(), error)
         }
         Outcome::VoiceRefused { failed, error } => (failed, error),

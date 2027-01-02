@@ -41,6 +41,7 @@ use lurq::{
 };
 
 use super::{
+    activity_page::page_and_strip,
     control::{Role, Said},
     icon::{Icon, icon},
     party_settings::primary_button,
@@ -52,8 +53,8 @@ use super::{
 use crate::{
     commands::Command,
     model::{
-        Arrangement, CanvasLayout, Cell, StreamName, UNKNOWN_RATIO, UserId, VoiceRoom, arrange,
-        picture_ratio,
+        Arrangement, CanvasLayout, Cell, STRIP_TILES_FROM, StreamName, UNKNOWN_RATIO, UserId,
+        VoiceRoom, arrange, picture_ratio,
     },
     msg,
     theme::{
@@ -77,9 +78,26 @@ const WORDS_INSET: f32 = 24.0;
 /// from the first other size it has: a system may shrink it in steps.
 const COMES_BACK: Duration = Duration::from_secs(2);
 
+/// What has taken the place of the tiles of `room`: the page of an activity, or
+/// the streams that are watched, in a stage of `size`.
+pub(super) fn in_place_of_tiles(
+    model: &ShellModel,
+    room: &VoiceRoom,
+    (me, size): (UserId, (f32, f32)),
+) -> Option<Element> {
+    let page = model.activity_page();
+    let page = page.filter(|page| page.on_canvas && page.room == room.id);
+    if let Some(page) = page {
+        return Some(page_and_strip(model, room, page, (me, size)).into());
+    }
+    let watched = [model.canvas(), model.popped_out()].concat();
+    let is_watched = watched.into_iter().any(|name| room.stream(name).is_some());
+    is_watched.then(|| canvas_and_strip(model, room, (me, size)).into())
+}
+
 /// The middle panel while streams of `room` are watched: the canvas and the
 /// strip, in a stage of `size`.
-pub(super) fn canvas_and_strip(
+fn canvas_and_strip(
     model: &ShellModel,
     room: &VoiceRoom,
     (me, size): (UserId, (f32, f32)),
@@ -95,6 +113,7 @@ pub(super) fn canvas_and_strip(
         room: room.clone(),
         on_canvas: model.canvas(),
         apart: model.popped_out(),
+        tiles_from: STRIP_TILES_FROM,
         width: size.0,
     };
     // Named, both: a component without a key is another one whenever

@@ -25,9 +25,8 @@ Source: `design/plugins.mazok`, frames:
 Components are in the same file, in its kit. "Window / ...", "Settings menu", "Phone", "Stream picture" and "Face" are the surroundings and no design of them. The
 people, plugins, tracks and covers in the drawing are invented.
 
-**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, and, without anything that opens a page, the line under a voice channel, the button
-and the menu "Activities" and "End for everybody" from the menu of the line. So a press on a line does nothing yet, a row of what runs has no "Open", no line has a speaker (nothing plays yet), and the question before the end leaves out how
-to leave alone. Not built: the frame, what it says, its question and its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
+**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, the line under a voice channel, the button and the menu "Activities", and a page alone on the canvas: its frame, what the frame says, the question before the first opening and the one after an unexpected end.
+No line has a speaker, for nothing plays yet. Not built, and not shown as if it were: a page beside pictures, a second page, one in a window of its own or on the whole screen, its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
 
 Brief: what document 21 asks for in its section 10, and the two first plugins: "poker around the table" and "music, now and next".
 
@@ -509,6 +508,16 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
   pressed and all of it shows, it stays on the button "Activities", and Escape closes.
 - **A line comes and goes** as the row of a member under the channel does, with its motion (`Enter::Row`, `Exit::Row`).
 - **The menu of a line** is 244 wide.
+
+### As built: the page in its frame
+
+- **The question before the first opening** has the sentence of foreign plugins for every plugin. The one for our own waits until a package comes with the server's release and there is a hash to know it by.
+- **What the frame says beyond the table:** where there is no room for the page (too many are open, the plugin takes none now, no memory for its code) it is "There is no room for it now. Try again in a moment." with "Try again". A link to the plugin that
+  was given up is "stopped answering". Nothing is offered to press while the page could not be opened anyway.
+- **Whoever ends it for everybody** has their own page closed, and the frame says nothing to them.
+- **A page that closes** goes at once, as the last stream on the canvas does: the exit of a stream is for one among several, and a page is alone here.
+- **The sizes.** 688 by 448 in the smallest window is the page under its bar; with the bar and its line the frame is 688 by 492, and 1108 by 752 at 1440 by 900, both without the list of members.
+- **The card that asks for a key** lies in the side panel, so it is never over a page.
 
 ## Behaviour
 

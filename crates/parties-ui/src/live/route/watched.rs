@@ -36,7 +36,7 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
         }
         Command::LeaveStream(name) => with(name, |stream| view.watched.leave(stream)),
         // The room shows its tiles again.
-        Command::CloseStream => view.watched.clear_canvas(),
+        Command::CloseStream => view.show_tiles(),
         Command::SetStreamFullscreen(None) => view.watched.leave_screen(),
         Command::SetStreamFullscreen(Some(name)) => {
             let on_show = front(view, sources)

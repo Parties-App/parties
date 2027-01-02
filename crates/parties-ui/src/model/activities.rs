@@ -1,12 +1,16 @@
 //! What the plugins of the party in front run in its voice channels: the
-//! lines in the list of channels, and the menu "Activities" in the head of the
-//! channel the user is in.
+//! lines in the list of channels, the menu "Activities" in the head of the
+//! channel the user is in, and the page of one of them.
 //!
 //! What an activity is called and what it says of itself are words of its
 //! plugin. They are one line without control characters here, and nothing
 //! chooses by them.
 
 use super::{PartyId, Picture, RoomId};
+
+mod page;
+
+pub use self::page::{ActivityPage, PageNotice, PageNumber, PageOffer, PageStands};
 
 /// An activity, in whichever party: what is done to it is done to it and to
 /// no other, whatever is in front by then.
@@ -31,6 +35,10 @@ pub struct Activities {
     /// The activity whose line has its menu open. Never together with another
     /// menu.
     pub line_menu: Option<ActivityRef>,
+    /// The menu in the bar of that page is open, which a narrow one has.
+    pub page_menu: bool,
+    /// The page the user has open, whichever party is in front.
+    pub page: Option<ActivityPage>,
 }
 
 /// What runs in one voice channel.
@@ -53,6 +61,10 @@ pub struct ActivityLine {
     pub text: String,
     /// The user may end it for everybody.
     pub can_end: bool,
+    /// Its page can be opened, by way of its channel.
+    pub can_open: bool,
+    /// Its page is open.
+    pub is_open: bool,
 }
 
 /// The menu "Activities" of a voice channel.
@@ -78,6 +90,8 @@ pub struct ActivityRow {
     /// The line under the name, which says how it stands.
     pub line: String,
     pub standing: ActivityStanding,
+    /// It runs, and its page can be opened.
+    pub can_open: bool,
 }
 
 /// How a row of the menu stands.

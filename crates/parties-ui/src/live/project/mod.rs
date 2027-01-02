@@ -7,6 +7,7 @@
 //! and id, parties as the database lists them.
 
 pub(in crate::live) mod activities;
+pub(in crate::live) mod activity_page;
 mod admin;
 mod app;
 mod chat;
@@ -19,7 +20,7 @@ mod me;
 mod moves;
 mod party;
 mod party_rules;
-mod plugin_texts;
+pub(in crate::live) mod plugin_texts;
 pub(in crate::live) mod plugins;
 mod reports;
 mod share_limit;
@@ -121,10 +122,7 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
         voice_rooms: party.as_ref().map_or_else(Vec::new, PartyView::voice_rooms),
         voice_elsewhere: me::elsewhere(party.as_ref(), voice.as_ref())
             .and_then(PartyView::room_of_voice),
-        activities: party
-            .as_ref()
-            .map(PartyView::activities)
-            .unwrap_or_default(),
+        activities: activities::shown(party.as_ref(), view, sources, now_ms),
         text_channels: party
             .as_ref()
             .map_or_else(Vec::new, PartyView::text_channels),

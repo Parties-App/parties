@@ -1,4 +1,5 @@
-//! The lines of the activities and the menu "Activities".
+//! The lines of the activities and the menu "Activities". Their pages are in
+//! [`activity_page`].
 //!
 //! A start is asked for once: until the party answered, another press of the
 //! same button does nothing. The party says that the activity began before it
@@ -18,6 +19,7 @@ use super::super::project::activities::{
 use super::super::source::{PartyData, SessionKey, SessionSource, Sources};
 use super::super::text;
 use super::super::view::{NotAsked, StartFailure, StartPlace, ViewState};
+use super::activity_page;
 use crate::commands::ActivityCommand;
 use crate::model::{ActivityRef, Confirm, ConfirmAction, PartyId, Prompt, RoomId, ToastKind};
 use crate::msg;
@@ -52,6 +54,24 @@ pub(super) fn route(
             Vec::new()
         }
         ActivityCommand::End(activity) => end(view, sources, activity, now_ms),
+        ActivityCommand::Open(activity) => activity_page::open(view, sources, activity, now_ms),
+        ActivityCommand::OpenPageMenu(page) => {
+            view.close_menus();
+            let is_open = view.activities.pages.named(page).is_some();
+            view.activities.page_menu = is_open.then_some(page);
+            Vec::new()
+        }
+        ActivityCommand::Close(page) => {
+            activity_page::close(view, page);
+            Vec::new()
+        }
+        ActivityCommand::OpenAgain { page, anyway } => {
+            activity_page::open_again(view, sources, (page, anyway), now_ms);
+            Vec::new()
+        }
+        // It went to the page before it came here: nothing of the window
+        // changes with it.
+        ActivityCommand::Act { .. } => Vec::new(),
     }
 }
 
@@ -79,7 +99,8 @@ fn start(
         plugin: &plugin,
     };
     let before = runs_in(data, room).map(|activity| activity.id).collect();
-    match view.activities.begin(place, before) {
+    let from = activity_page::room_shows(view);
+    match view.activities.begin(place, (before, from)) {
         Ok(number) => {
             let ask = ActivityStartAsk {
                 number,
@@ -119,20 +140,37 @@ fn end(view: &mut ViewState, sources: &Sources, activity: ActivityRef, now_ms: i
         return end_now(view, sources, activity, now_ms);
     }
     if view.front == Some(activity.party.0) {
-        view.prompt = Some(confirm_end(&session.data, activity, found));
+        let has_page = has_page(view, session.key, activity);
+        view.prompt = Some(confirm_end(&session.data, activity, (found, has_page)));
     }
     Vec::new()
 }
 
-/// The question before the end of an activity, in the words of now.
-fn confirm_end(data: &PartyData, activity: ActivityRef, found: &v2::Activity) -> Prompt {
+/// Whether the user has the page of an activity open.
+fn has_page(view: &ViewState, session: SessionKey, activity: ActivityRef) -> bool {
+    let page = view.activities.pages.open();
+    page.is_some_and(|page| page.of.activity == activity && page.of.session == session)
+}
+
+/// The question before the end of an activity, in the words of now. Who has its
+/// page open is told how to leave alone.
+fn confirm_end(
+    data: &PartyData,
+    activity: ActivityRef,
+    (found, has_page): (&v2::Activity, bool),
+) -> Prompt {
     let people = people_there(data, found.channel_id);
     let channel = data.channels.get(found.channel_id);
     let channel = channel.map_or("", |channel| channel.name.as_str());
+    let mut body = msg::activities_end_body(people, channel);
+    if has_page {
+        body.push(' ');
+        body.push_str(msg::activities_end_alone());
+    }
     Prompt::Confirm(Confirm {
         action: ConfirmAction::EndActivity(activity),
         title: msg::activities_end_title(&activity_name(data, &found.plugin_id)),
-        body: msg::activities_end_body(people, channel),
+        body,
         accept: msg::activities_end().to_owned(),
     })
 }
@@ -235,6 +273,8 @@ pub(super) fn started(
             view.activities.start_failed(ask.number, failure);
         }
         result => {
+            // The activity is here before the answer, and maybe in this turn.
+            activity_page::begun(view, sources, now_ms);
             let is_waited_for = view.activities.end_start(ask.number);
             if let Some(error) = result.err().filter(|_| is_waited_for) {
                 let failed = msg::failed_start_activity(&ask.name);
@@ -272,6 +312,9 @@ pub(super) fn ended_by(
     (activity, by): (&v2::Activity, u64),
     now_ms: i64,
 ) {
+    if activity_page::ended_by(view, sources, session, (activity, by)) {
+        return;
+    }
     let mut sessions = sources.sessions.iter();
     let Some(data) = sessions
         .find(|open| open.key == session)
@@ -305,20 +348,14 @@ pub(super) fn upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     });
     view.activities.line_menu = line_menu;
 
+    activity_page::upkeep(view, sources, now_ms);
     view.activities.keep_starts(|start| {
-        let place = start.place();
-        let mut sessions = sources.sessions.iter();
-        let Some(session) = sessions.find(|session| session.key == place.session) else {
-            return false;
+        let (place, mut sessions) = (start.place(), sources.sessions.iter());
+        let session = sessions.find(|session| session.key == place.session);
+        let holds = |failure| {
+            session.is_some_and(|session| is_still_so(&session.data, place, failure, now_ms))
         };
-        let data = &session.data;
-        let began = runs_in(data, place.room).any(|activity| {
-            activity.plugin_id == place.plugin
-                && activity.started_by == data.user_id
-                && !start.is_known(activity.id)
-        });
-        let holds = |failure| is_still_so(data, place, failure, now_ms);
-        !began && start.failed().is_none_or(holds)
+        start.failed().is_none_or(holds)
     });
     let is_there = |key| sources.sessions.iter().any(|session| session.key == key);
     view.activities.keep_ends(is_there);
@@ -336,5 +373,9 @@ fn question_upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
         return;
     };
     let found = find_to_end(sources, *activity, now_ms);
-    view.prompt = found.map(|(session, found)| confirm_end(&session.data, *activity, found));
+    let activity = *activity;
+    view.prompt = found.map(|(session, found)| {
+        let has_page = has_page(view, session.key, activity);
+        confirm_end(&session.data, activity, (found, has_page))
+    });
 }

@@ -94,6 +94,7 @@ fn wanted(activity_id: u64) -> RunPage {
             language: "en".to_owned(),
         },
         all_the_same: None,
+        only: None,
     }
 }
 

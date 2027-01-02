@@ -20,6 +20,8 @@ pub struct TestPlugin {
     version: String,
     /// The version of the interface it is made for.
     api: String,
+    /// Who made it, as its manifest says.
+    publisher: String,
     /// The line of its notice, if it has one.
     notice: String,
     capabilities: String,
@@ -42,6 +44,7 @@ impl TestPlugin {
             id: id.to_owned(),
             version: version.to_owned(),
             api: "1.0".to_owned(),
+            publisher: "The tests".to_owned(),
             notice: String::new(),
             capabilities: String::new(),
             settings: String::new(),
@@ -53,6 +56,13 @@ impl TestPlugin {
     #[must_use]
     pub fn for_api(mut self, version: &str) -> Self {
         version.clone_into(&mut self.api);
+        self
+    }
+
+    /// Made by somebody else.
+    #[must_use]
+    pub fn made_by(mut self, publisher: &str) -> Self {
+        publisher.clone_into(&mut self.publisher);
         self
     }
 
@@ -171,6 +181,7 @@ impl TestPlugin {
             id,
             version,
             api,
+            publisher,
             notice,
             capabilities,
             settings,
@@ -178,7 +189,7 @@ impl TestPlugin {
         } = self;
         format!(
             "[plugin]\nid = \"{id}\"\nversion = \"{version}\"\napi = \"{api}\"\nname = \"name\"\n\
-             summary = \"summary\"\npublisher = \"The tests\"\n{notice}[capabilities]\n{capabilities}\n{settings}\n"
+             summary = \"summary\"\npublisher = \"{publisher}\"\n{notice}[capabilities]\n{capabilities}\n{settings}\n"
         )
     }
 }

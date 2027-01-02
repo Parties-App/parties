@@ -1,0 +1,319 @@
+//! What the frame says of a page that is over, and what it offers.
+
+use parties_core::{
+    CodeFault, CodeStage, ConnectionState, PageCodeName, PartError, PluginPageEnd, RunPageError,
+    UnexpectedEnd,
+};
+
+use super::page::{reconnecting, trusting};
+use super::party::give_page;
+use super::*;
+use crate::live::view::{PageEnd, PageStage};
+use crate::model::{PageNotice, PageOffer, PageStands};
+
+impl Window {
+    fn says(&self) -> PageNotice {
+        match self.page().map(|page| page.stands) {
+            Some(PageStands::Over(notice)) => notice,
+            other => panic!("it is not over: {other:?}"),
+        }
+    }
+}
+
+fn over(end: PluginPageEnd) -> Window {
+    let mut window = trusting();
+    window.open_page(1);
+    window.page_is(PageStage::Over(PageEnd::Page(end)));
+    window
+}
+
+fn code(sources: &Sources) -> PageCodeName {
+    let plugins = &sources.sessions[0].data.plugins;
+    PageCodeName::of(plugins.running.get(POKER).expect("it runs")).expect("it has a page")
+}
+
+fn unexpected(during: CodeStage) -> PluginPageEnd {
+    PluginPageEnd::PartiesEnded(UnexpectedEnd::new(during, code(&trusting().sources)))
+}
+
+#[test]
+fn every_end_has_its_words_and_offers_what_can_be_done() {
+    let failed = "Poker could not be opened";
+    let ends = [
+        (
+            PluginPageEnd::Part(PartError::NotOffered),
+            failed,
+            "Night Shift did not send the page. Check your connection, then try again.",
+            PageOffer::TryAgain,
+        ),
+        (
+            PluginPageEnd::Busy,
+            failed,
+            "There is no room for it now. Try again in a moment.",
+            PageOffer::TryAgain,
+        ),
+        (
+            PluginPageEnd::TooMany,
+            failed,
+            "There is no room for it now. Try again in a moment.",
+            PageOffer::TryAgain,
+        ),
+        (
+            PluginPageEnd::Code(CodeFault::NoRoom),
+            failed,
+            "There is no room for it now. Try again in a moment.",
+            PageOffer::TryAgain,
+        ),
+        (
+            PluginPageEnd::Code(CodeFault::TooSlow),
+            failed,
+            "It does not work on this computer. Tell the owner of the party.",
+            PageOffer::Nothing,
+        ),
+        (
+            PluginPageEnd::NotOnThisComputer,
+            failed,
+            "It does not work on this computer. Tell the owner of the party.",
+            PageOffer::Nothing,
+        ),
+        (
+            PluginPageEnd::NoAnswer,
+            "Poker stopped answering",
+            "Its page was closed for you. For the others it goes on.",
+            PageOffer::OpenAgain,
+        ),
+        (
+            PluginPageEnd::ServerFault,
+            "Poker was closed",
+            "Its page has a fault. If this comes again, tell the owner of the party.",
+            PageOffer::OpenAgain,
+        ),
+        (
+            PluginPageEnd::Updated,
+            "Poker was updated",
+            "Night Shift has a newer version of it.",
+            PageOffer::OpenIt,
+        ),
+        (
+            PluginPageEnd::ActivityEnded,
+            "Poker is over",
+            "",
+            PageOffer::Close,
+        ),
+        (
+            PluginPageEnd::NotAllowed,
+            "You cannot open this here any more",
+            "",
+            PageOffer::Close,
+        ),
+        (
+            unexpected(CodeStage::Open),
+            "Open Poker again?",
+            "Parties ended unexpectedly while Poker was open. It may have been a power cut, or \
+             something else.",
+            PageOffer::OpenAnyway,
+        ),
+        (
+            unexpected(CodeStage::GettingReady),
+            "Open Poker again?",
+            "Parties ended unexpectedly while Poker was getting ready. It may have been a power \
+             cut, or something else.",
+            PageOffer::OpenAnyway,
+        ),
+    ];
+    for (end, title, text, offers) in ends {
+        let window = over(end.clone());
+        let notice = PageNotice {
+            title: title.to_owned(),
+            text: text.to_owned(),
+            offers,
+        };
+        assert_eq!(window.says(), notice, "{end:?}");
+        assert_eq!(window.wish(), None, "nothing of it runs: {end:?}");
+    }
+}
+
+#[test]
+fn a_page_that_is_opened_again_is_another_and_one_press_does_it_once() {
+    let mut window = over(PluginPageEnd::NoAnswer);
+    let page = window.number();
+    let again = ActivityCommand::OpenAgain {
+        page,
+        anyway: false,
+    };
+    window.press(again.clone());
+    let wish = window.wish().expect("it runs again");
+    assert!(wish.page != page && wish.all_the_same.is_none());
+    window.press(again);
+    assert_eq!(
+        window.wish(),
+        Some(wish),
+        "a second press is for a page that is gone"
+    );
+
+    // None of them opens what runs, or what offers nothing.
+    for end in [
+        PluginPageEnd::NotOnThisComputer,
+        PluginPageEnd::ActivityEnded,
+    ] {
+        let mut window = over(end);
+        let page = window.number();
+        for anyway in [false, true] {
+            window.press(ActivityCommand::OpenAgain { page, anyway });
+            assert_eq!(window.wish(), None);
+        }
+    }
+}
+
+/// "Open anyway" is about the code Parties ended with, and is the only way past
+/// that question.
+/// What made the page end may be over, and the line is how it was opened before.
+#[test]
+fn the_line_of_a_page_that_is_over_opens_it_anew() {
+    let mut window = over(PluginPageEnd::NotAllowed);
+    let first = window.number();
+    window.open_page(1);
+    assert_ne!(window.number(), first);
+    assert_eq!(
+        window.page().map(|page| page.stands),
+        Some(PageStands::Opening)
+    );
+    assert!(window.wish().is_some(), "it is to run");
+}
+
+#[test]
+fn open_anyway_is_for_that_code() {
+    let mut window = over(unexpected(CodeStage::Open));
+    let (page, code) = (window.number(), code(&window.sources));
+    window.press(ActivityCommand::OpenAgain {
+        page,
+        anyway: false,
+    });
+    assert_eq!(window.wish(), None);
+    window.party(|party| give_page(party, POKER, 9, super::page::MAKER));
+    window.press(ActivityCommand::OpenAgain { page, anyway: true });
+    let wish = window.wish().expect("it runs");
+    assert_eq!(wish.all_the_same, Some(code));
+    assert!(wish.code != code, "the newer one is asked about for itself");
+
+    // What is opened otherwise says nothing of that.
+    window.press(ActivityCommand::Close(wish.page));
+    window.open_page(1);
+    assert!(
+        window
+            .wish()
+            .is_some_and(|wish| wish.all_the_same.is_none())
+    );
+}
+
+#[test]
+fn nothing_is_offered_that_cannot_be_had() {
+    let mut window = over(PluginPageEnd::NoAnswer);
+    window.party(|party| {
+        party.connection = reconnecting();
+        party.voice.channel_id = Some(LOBBY);
+    });
+    assert_eq!(window.says().offers, PageOffer::Nothing);
+    window.party(|party| party.connection = ConnectionState::Connected);
+    assert_eq!(window.says().offers, PageOffer::OpenAgain);
+}
+
+#[test]
+fn a_lost_connection_dims_the_page_and_keeps_it() {
+    let mut window = trusting();
+    window.open_page(1);
+    window.page_is(PageStage::Open);
+    let stands = |window: &Window| window.page().map(|page| page.stands);
+    assert_eq!(stands(&window), Some(PageStands::Open));
+    window.party(|party| {
+        party.connection = reconnecting();
+        party.voice.channel_id = Some(LOBBY);
+        people(party, &[]);
+    });
+    assert_eq!(stands(&window), Some(PageStands::Lost));
+    assert!(window.wish().is_some());
+    window.party(|party| {
+        party.connection = ConnectionState::Connected;
+        people(party, &[(MY_SESSION, ME, LOBBY)]);
+    });
+    assert_eq!(stands(&window), Some(PageStands::Open));
+}
+
+fn ended(window: &mut Window, by: u64) {
+    let session = window.sources.sessions[0].key;
+    window.outcome(Outcome::ActivityEnded {
+        session,
+        activity: activity(1, POKER, LOBBY, JONAS).into(),
+        by,
+    });
+}
+
+/// The frame says it, and no notice as well. Whichever hears of it first.
+#[test]
+fn whoever_ended_it_is_named_in_the_frame_and_not_twice() {
+    for heard_first in [false, true] {
+        let mut window = trusting();
+        window.open_page(1);
+        window.page_is(PageStage::Open);
+        window.party(|party| run(party, Vec::new()));
+        if heard_first {
+            window.page_is(PageStage::Over(PageEnd::Page(PluginPageEnd::ActivityEnded)));
+        }
+        ended(&mut window, JONAS);
+        if !heard_first {
+            window.page_is(PageStage::Over(PageEnd::Page(PluginPageEnd::ActivityEnded)));
+        }
+        let says = window.says();
+        assert_eq!(says.title, "Jonas ended Poker");
+        assert_eq!(says.text, "It stopped for everybody in Lobby.");
+        assert_eq!(says.offers, PageOffer::Close);
+        assert_eq!(window.notices(), [""; 0]);
+        assert!(!window.page().is_some_and(|page| page.can_end));
+    }
+}
+
+#[test]
+fn a_page_that_is_put_away_is_told_of_by_a_notice() {
+    let mut window = trusting();
+    window.open_page(1);
+    window.go(Command::CloseStream);
+    ended(&mut window, JONAS);
+    assert_eq!(window.page(), None);
+    let said = ["Jonas ended Poker. It stopped for everybody in Lobby."];
+    assert_eq!(window.notices(), said);
+}
+
+#[test]
+fn what_the_user_ended_closes_without_a_word() {
+    let mut window = trusting();
+    window.open_page(1);
+    ended(&mut window, ME);
+    assert_eq!((window.page(), window.notices()), (None, Vec::new()));
+}
+
+#[test]
+fn the_question_before_the_end_says_how_to_leave_alone() {
+    let mut window = trusting();
+    window.party(|party| allow(party, Permissions::MANAGE_CHANNELS));
+    let body = |window: &mut Window| {
+        window.press(ActivityCommand::End(of_party(1)));
+        match window.state().prompt {
+            Some(Prompt::Confirm(confirm)) => confirm.body,
+            other => panic!("it asks: {other:?}"),
+        }
+    };
+    let without = body(&mut window);
+    assert_eq!(without, "It stops for all 2 people in Lobby.");
+    window.go(Command::CancelPrompt);
+    window.open_page(1);
+    let with = body(&mut window);
+    assert_eq!(with, format!("{without} {}", msg::activities_end_alone()));
+}
+
+#[test]
+fn a_page_that_never_began_says_why() {
+    let mut window = trusting();
+    window.open_page(1);
+    window.page_is(PageStage::Over(PageEnd::NotRun(RunPageError::TooMany)));
+    assert_eq!(window.says().offers, PageOffer::TryAgain);
+}

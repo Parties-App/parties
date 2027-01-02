@@ -1,5 +1,6 @@
 ### What the plugins of a party run in its voice channels: the lines in the
-### list of channels, and the menu "Activities" in the head of a channel.
+### list of channels, the menu "Activities" in the head of a channel, and the
+### page of one of them in its frame.
 ### People know "Activities", "Poker", "Music"; the word "plugin" is not said
 ### here.
 
@@ -74,8 +75,117 @@ activities-end-body = { $people ->
    *[other] It stops for all { $people } people in { $channel }.
 }
 
+# Below that, for whoever has its page open.
+activities-end-alone = If only you want to leave, close the page.
+
 # A notice: another member ended an activity.
 # $who (String) - who ended it
 # $name (String) - the activity: "Poker"
 # $channel (String) - the voice channel it ran in
 activities-ended-by = { $who } ended { $name }. It stopped for everybody in { $channel }.
+
+# The line of an activity whose page is open, read aloud by a screen reader.
+# $status (String) - what the activity says of itself, or its name
+# $channel (String) - the voice channel it runs in
+activities-line-open = { $status }, activity in { $channel }, open
+
+# The button of a row of the menu that opens the page of what runs. Tight: about
+# 8 letters.
+activities-open = Open
+
+# The same button, read aloud by a screen reader.
+# $name (String) - the activity: "Poker"
+activities-open-named = Open { $name }
+
+# The question before the first page of an activity in a party.
+# $name (String) - the activity
+# $party (String) - the party
+activities-trust-title = Open { $name } in { $party }?
+
+# Under that title.
+# $name (String) - the activity
+# $maker (String) - who made it, as they call themselves
+activities-trust-body = { $name } was made by { $maker } and comes from this party, not from Parties. It will see your name, that you have its page open, and what you do on it.
+
+# Below that.
+activities-trust-once = You are asked once for each activity in a party.
+
+# The frame of a page, read aloud by a screen reader.
+# $name (String) - the activity
+# $who (String) - the member who started it
+activities-page-named = { $name }, activity started by { $who }
+
+# The cross in the bar of the frame, read aloud by a screen reader.
+# $name (String) - the activity
+activities-page-close = Close { $name }
+
+# The three dots in a narrow bar: who started the activity, and its end.
+activities-page-more = More
+
+# In the middle of a page while it is fetched and made ready for the first time.
+# $name (String) - the activity
+activities-page-ready-title = Getting { $name } ready
+activities-page-ready-text = This takes a few seconds, and only this once.
+activities-page-ready-waits = It waits until another page is ready.
+
+# A page that did not open. The first is the title of all of them.
+# $name (String) - the activity
+activities-page-failed-title = { $name } could not be opened
+# $party (String) - the party
+activities-page-failed-sent = { $party } did not send the page. Check your connection, then try again.
+activities-page-failed-room = There is no room for it now. Try again in a moment.
+activities-page-failed-here = It does not work on this computer. Tell the owner of the party.
+
+# A page that was closed because it hung.
+# $name (String) - the activity
+activities-page-silent-title = { $name } stopped answering
+activities-page-silent-text = Its page was closed for you. For the others it goes on.
+
+# A page that was closed because it broke the rules.
+# $name (String) - the activity
+activities-page-fault-title = { $name } was closed
+activities-page-fault-text = Its page has a fault. If this comes again, tell the owner of the party.
+
+# The party has a newer version than the page that was open.
+# $name (String) - the activity
+activities-page-updated-title = { $name } was updated
+# $party (String) - the party
+activities-page-updated-text = { $party } has a newer version of it.
+
+# Somebody ended the activity while its page was open.
+# $who (String) - who ended it
+# $name (String) - the activity
+activities-page-ended-title = { $who } ended { $name }
+# $channel (String) - the voice channel
+activities-page-ended-text = It stopped for everybody in { $channel }.
+
+# It ended by itself.
+# $name (String) - the activity
+activities-page-over-title = { $name } is over
+
+activities-page-denied-title = You cannot open this here any more
+
+# The buttons of a page that is over. Tight: about 14 letters.
+activities-page-try-again = Try again
+activities-page-open-again = Open again
+activities-page-open-it = Open it
+
+# Parties ended while the page was open, and it is opened for the first time
+# since.
+# $name (String) - the activity
+activity-ended-title = Open { $name } again?
+
+# The sentence under that title: the page was open then.
+# $name (String) - the activity
+activity-ended-open = Parties ended unexpectedly while { $name } was open. It may have been a power cut, or something else.
+
+# The same where it was on its way to be open.
+# $name (String) - the activity
+activity-ended-ready = Parties ended unexpectedly while { $name } was getting ready. It may have been a power cut, or something else.
+
+# The button that opens it all the same.
+activity-ended-anyway = Open anyway
+
+# The same button, read aloud by a screen reader.
+# $name (String) - the activity
+activity-ended-anyway-named = Open { $name } anyway

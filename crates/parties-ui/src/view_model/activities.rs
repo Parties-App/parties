@@ -1,4 +1,4 @@
-//! What runs in the voice rooms, and the two menus of it.
+//! What runs in the voice rooms, the two menus of it, and the page that is open.
 //!
 //! The lines of each room have a signal of their own: a status that changes
 //! draws the lines of its room anew and nothing else of the list.
@@ -9,10 +9,23 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use lurq::core::Signal;
 
 use super::{ShellModel, set_if_changed, set_unless_kept};
-use crate::model::{Activities, ActivityMenu, ActivityRef, RoomActivities, RoomId, VoiceRoom};
+use crate::components::plugin_page::PageBoard;
+use crate::model::{
+    Activities, ActivityMenu, ActivityPage, ActivityRef, PageNumber, RoomActivities, RoomId,
+    VoiceRoom,
+};
 
 /// The lines of a room; `None` while nothing runs there.
 type Lines = Signal<Option<Arc<RoomActivities>>>;
+
+/// How the window shows the page of an activity, for its plugin to draw it so.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageLook {
+    /// The place it has, in logical pixels: its width and its height.
+    pub place: (f32, f32),
+    /// The user asked for less motion.
+    pub still: bool,
+}
 
 pub(super) struct ActivitySignals {
     /// Of the rooms that were drawn or had something, at most one for each
@@ -23,9 +36,14 @@ pub(super) struct ActivitySignals {
     offered: Signal<bool>,
     menu: Signal<Option<Arc<ActivityMenu>>>,
     line_menu: Signal<Option<ActivityRef>>,
+    page: Signal<Option<Arc<ActivityPage>>>,
+    /// What draws the page that is open. No part of the state.
+    board: Signal<Option<(PageNumber, PageBoard)>>,
+    look: Signal<Option<PageLook>>,
     /// Whether each of them is open. The toolkit closes one by writing `false`.
     pub(super) menu_open: Signal<bool>,
     pub(super) line_menu_open: Signal<bool>,
+    pub(super) page_menu_open: Signal<bool>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -41,8 +59,12 @@ impl ActivitySignals {
             offered: Signal::new(state.offered),
             menu: Signal::new(state.menu.clone().map(Arc::new)),
             line_menu: Signal::new(state.line_menu),
+            page: Signal::new(state.page.clone().map(Arc::new)),
+            board: Signal::new(None),
+            look: Signal::new(None),
             menu_open: Signal::new(state.menu.is_some()),
             line_menu_open: Signal::new(state.line_menu.is_some()),
+            page_menu_open: Signal::new(state.page_menu),
             now: Mutex::new(state),
         }
     }
@@ -61,6 +83,8 @@ impl ActivitySignals {
         let (menu, line_menu) = (state.menu.is_some(), state.line_menu.is_some());
         let menu_kept = base.is_some_and(|base| base.menu.is_some() == menu);
         let line_kept = base.is_some_and(|base| base.line_menu.is_some() == line_menu);
+        let page_menu = state.page_menu;
+        let page_kept = base.is_some_and(|base| base.page_menu == page_menu);
         // Close before the state says whose menu it is, open after.
         if !menu {
             set_unless_kept(&self.menu_open, false, menu_kept);
@@ -72,9 +96,11 @@ impl ActivitySignals {
         set_if_changed(&self.offered, state.offered);
         set_if_changed(&self.menu, state.menu.clone().map(Arc::new));
         set_if_changed(&self.line_menu, state.line_menu);
+        set_if_changed(&self.page, state.page.clone().map(Arc::new));
         *lock(&self.now) = state;
         set_unless_kept(&self.menu_open, menu, menu_kept);
         set_unless_kept(&self.line_menu_open, line_menu, line_kept);
+        set_unless_kept(&self.page_menu_open, page_menu, page_kept);
     }
 
     fn follow_lines(&self, running: &[RoomActivities], rooms: &[VoiceRoom]) {
@@ -111,6 +137,7 @@ impl ActivitySignals {
             line_menu: now
                 .line_menu
                 .filter(|_| self.line_menu_open.get_untracked()),
+            page_menu: self.page_menu_open.get_untracked(),
             ..now
         }
     }
@@ -148,5 +175,36 @@ impl ShellModel {
     /// Whether that menu is open; see [`Self::stream_menu_signal`].
     pub(crate) fn activity_line_menu_signal(&self) -> Signal<bool> {
         self.inner.signals.activities.line_menu_open.clone()
+    }
+
+    /// The page that is open, on the canvas or put away.
+    pub(crate) fn activity_page(&self) -> Option<Arc<ActivityPage>> {
+        self.inner.signals.activities.page.get()
+    }
+
+    /// Whether the menu in its bar is open; see [`Self::stream_menu_signal`].
+    pub(crate) fn page_menu_signal(&self) -> Signal<bool> {
+        self.inner.signals.activities.page_menu_open.clone()
+    }
+
+    /// What draws the page with this number, once there is something.
+    pub fn page_board(&self, page: PageNumber) -> Option<PageBoard> {
+        let board = self.inner.signals.activities.board.get();
+        board
+            .filter(|(number, _)| *number == page)
+            .map(|(_, board)| board)
+    }
+
+    /// Gives the page that is open what draws it, or takes it. What a plugin
+    /// draws is no state: it goes to the board and not through the model. May be
+    /// called from any thread.
+    pub fn set_page_board(&self, board: Option<(PageNumber, PageBoard)>) {
+        set_if_changed(&self.inner.signals.activities.board, board);
+    }
+
+    /// How the frame shows a page: written by the frame, and read by whoever runs
+    /// the page.
+    pub fn page_look_signal(&self) -> Signal<Option<PageLook>> {
+        self.inner.signals.activities.look.clone()
     }
 }

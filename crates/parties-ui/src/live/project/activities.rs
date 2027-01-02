@@ -1,5 +1,5 @@
 //! What runs in the voice channels of a party, and what of it the user may
-//! start and end.
+//! start, open and end.
 //!
 //! The rules are `parties-perm`'s, over what the session mirrors; the party
 //! checks again. The menu, the lines and the commands all ask here.
@@ -14,6 +14,7 @@ use parties_perm::activities::{
 use parties_proto::limits::MAX_ACTIVITIES_STARTED;
 use parties_proto::v2::{self, ChannelKind};
 
+use super::activity_page::{open_page, page_of};
 use super::chat::chat_permissions;
 use super::party::{PartyView, people_in};
 use crate::l10n::tag;
@@ -169,6 +170,26 @@ pub(in crate::live) fn can_start(data: &PartyData, room: u64, plugin: &str, now_
     })
 }
 
+/// What runs in the party in front, and the page that is open, whichever party it
+/// is of.
+pub(super) fn shown(
+    party: Option<&PartyView<'_>>,
+    view: &ViewState,
+    sources: &Sources,
+    now_ms: i64,
+) -> Activities {
+    let page = open_page(view, sources, now_ms);
+    let menu_of = page
+        .as_ref()
+        .filter(|page| page.on_canvas)
+        .map(|page| page.number);
+    Activities {
+        page_menu: menu_of.is_some() && view.activities.page_menu == menu_of,
+        page,
+        ..party.map(PartyView::activities).unwrap_or_default()
+    }
+}
+
 impl PartyView<'_> {
     /// What runs in the channels of the party, and its menus.
     pub fn activities(&self) -> Activities {
@@ -184,6 +205,8 @@ impl PartyView<'_> {
             offered,
             menu: menu.and_then(|room| self.activity_menu(room)),
             line_menu: None,
+            page_menu: false,
+            page: None,
         };
         let open = self.view.activities.line_menu;
         activities.line_menu = open.filter(|open| {
@@ -214,15 +237,32 @@ impl PartyView<'_> {
 
     fn activity_line(&self, activity: &v2::Activity, held: Permissions) -> ActivityLine {
         let plugin = &activity.plugin_id;
+        let of = self.named(activity);
         ActivityLine {
-            activity: ActivityRef {
-                party: PartyId(self.party),
-                id: activity.id,
-            },
+            activity: of,
             picture: self.data.plugin_icons.picture_of(plugin).icon,
             text: status(self.data, activity).unwrap_or_else(|| activity_name(self.data, plugin)),
             can_end: may_end_with(self.data, activity, held),
+            can_open: self.can_open(of),
+            is_open: self.is_open(of),
         }
+    }
+
+    fn named(&self, activity: &v2::Activity) -> ActivityRef {
+        ActivityRef {
+            party: PartyId(self.party),
+            id: activity.id,
+        }
+    }
+
+    fn is_open(&self, activity: ActivityRef) -> bool {
+        let page = self.view.activities.pages.open().map(|page| &page.of);
+        page.is_some_and(|of| of.activity == activity && of.session == self.session)
+    }
+
+    /// Whether a press leads to its page: it is open, or can be opened.
+    fn can_open(&self, activity: ActivityRef) -> bool {
+        self.is_open(activity) || page_of(self.sources, activity, self.now_ms).is_some()
     }
 
     fn activity_menu(&self, room: u64) -> Option<ActivityMenu> {
@@ -261,6 +301,7 @@ impl PartyView<'_> {
                 None => msg::activities_started_by(who),
             },
             standing: ActivityStanding::Runs,
+            can_open: self.can_open(self.named(activity)),
         }
     }
 
@@ -288,6 +329,7 @@ impl PartyView<'_> {
             picture: self.picture_of_plugin(&plugin.id),
             line,
             standing,
+            can_open: false,
         }
     }
 

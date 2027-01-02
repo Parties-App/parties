@@ -21,7 +21,7 @@ use std::sync::Arc;
 pub use parties_plugin_api::page as drawing;
 use parties_proto::bytes::Bytes;
 use parties_proto::plugins::page::check_open;
-use parties_proto::v2::OpenPage;
+use parties_proto::v2::{self, OpenPage};
 use thiserror::Error;
 
 use self::board::Board;
@@ -60,6 +60,11 @@ pub struct RunPage {
     /// nothing about any other code the plugin has meanwhile, and holds for as
     /// long as the engine is there.
     pub all_the_same: Option<PageCodeName>,
+    /// The only code it is wanted of. When the plugin has another one, or any
+    /// other part than it began with, the page is over with
+    /// [`PluginPageEnd::Updated`], and nothing of the newer version is fetched
+    /// or runs. Without it the page goes on with whatever the plugin becomes.
+    pub only: Option<PageCodeName>,
 }
 
 /// Why no page is run.
@@ -96,6 +101,8 @@ pub enum PluginPageState {
     },
     /// The code is made ready to run.
     Preparing,
+    /// It is made ready once another one is.
+    Waiting,
     /// The plugin is asked for the page, or does not run at the moment, or the
     /// connection was lost: until the page has drawn itself.
     Connecting,
@@ -128,6 +135,10 @@ pub enum PluginPageEnd {
     /// The plugin was turned off or removed.
     #[error("the plugin was turned off")]
     PluginEnded,
+    /// The plugin has other parts than the page was wanted of
+    /// ([`RunPage::only`]).
+    #[error("the plugin was updated")]
+    Updated,
     /// The plugin has no pages.
     #[error("the plugin has no page")]
     NoPage,
@@ -185,6 +196,14 @@ pub struct UnexpectedEnd {
     pub code: PageCodeName,
 }
 
+impl UnexpectedEnd {
+    /// Parties ended while it did this with the code.
+    #[must_use]
+    pub const fn new(during: CodeStage, code: PageCodeName) -> Self {
+        Self { during, code }
+    }
+}
+
 /// What Parties does with the code of a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CodeStage {
@@ -198,6 +217,16 @@ pub enum CodeStage {
 /// back.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PageCodeName(pub(crate) [u8; 64]);
+
+impl PageCodeName {
+    /// The code of the page of this plugin, if it has one.
+    #[must_use]
+    pub fn of(plugin: &v2::Plugin) -> Option<Self> {
+        <[u8; 64]>::try_from(&plugin.code.as_ref()?.sha512[..])
+            .ok()
+            .map(Self)
+    }
+}
 
 impl fmt::Debug for PageCodeName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -290,11 +319,27 @@ pub enum Acted {
 /// A page that runs. Dropping it closes it.
 pub struct PluginPage {
     activity_id: u64,
+    hand: PageHand,
+}
+
+/// Takes what a person does to the page that was given out last when this was
+/// taken ([`PluginPage::hand`]): for whoever is asked by the person while
+/// somebody else waits for what is new. It does not keep the page open.
+#[derive(Clone)]
+pub struct PageHand {
     board: Arc<Board>,
     /// What was given out last.
     shown: Arc<drawing::Page>,
     /// The run of the plugin that has drawn it.
     run: u64,
+}
+
+impl fmt::Debug for PageHand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PageHand")
+            .field("run", &self.run)
+            .finish_non_exhaustive()
+    }
 }
 
 impl fmt::Debug for PluginPage {
@@ -343,14 +388,14 @@ impl PluginPage {
     /// How it stands right now.
     #[must_use]
     pub fn state(&self) -> PluginPageState {
-        self.board.state()
+        self.hand.board.state()
     }
 
     /// The page as it is after what [`next`](Self::next) gave. Whoever keeps it
     /// shares it and copies nothing.
     #[must_use]
     pub const fn page(&self) -> &Arc<drawing::Page> {
-        &self.shown
+        &self.hand.shown
     }
 
     /// The file of a picture the page shows, right now: the news of a change may
@@ -359,14 +404,14 @@ impl PluginPage {
     /// they change or go, [`PluginPageNews::packed`] says so.
     #[must_use]
     pub fn picture(&self, picture: &Picture) -> Option<Bytes> {
-        self.board.picture(picture)
+        self.hand.board.picture(picture)
     }
 
     /// The members the page names, by their ids, right now as
     /// [`picture`](Self::picture). Somebody nobody knows is not among them.
     #[must_use]
     pub fn members(&self) -> Arc<[PageMember]> {
-        self.board.members()
+        self.hand.board.members()
     }
 
     /// Waits for something new. Whoever comes late gets everything since then
@@ -374,11 +419,11 @@ impl PluginPage {
     /// page is over. Cancel-safe.
     pub async fn next(&mut self) -> Option<PluginPageNews> {
         loop {
-            let (mut news, newest) = self.board.news().await?;
+            let (mut news, newest) = self.hand.board.news().await?;
             if let Some(newest) = newest {
-                let difference = Difference::between(&self.shown, &newest.page);
-                let before = core::mem::replace(&mut self.shown, newest.page);
-                let run_before = core::mem::replace(&mut self.run, newest.run);
+                let difference = Difference::between(&self.hand.shown, &newest.page);
+                let before = core::mem::replace(&mut self.hand.shown, newest.page);
+                let run_before = core::mem::replace(&mut self.hand.run, newest.run);
                 if !difference.is_empty() {
                     news.page = Some(difference);
                     news.before = (run_before == newest.run).then_some(before);
@@ -391,6 +436,39 @@ impl PluginPage {
         }
     }
 
+    /// A person did this on the page as it was given out last. Nobody hears of
+    /// what is done to a page of a run that is over, also when the plugin has
+    /// drawn another one by now.
+    pub fn act(&self, action: Action) -> Acted {
+        self.hand.act(action)
+    }
+
+    /// The same for somebody else, on the page as it is now.
+    #[must_use]
+    pub fn hand(&self) -> PageHand {
+        self.hand.clone()
+    }
+
+    /// The place, the language or the look of the client is another. The plugin
+    /// on the server hears of another language when the page opens again.
+    ///
+    /// # Errors
+    ///
+    /// [`RunPageError::Language`], and nothing changed.
+    pub fn set_context(&self, context: PageContext) -> Result<(), RunPageError> {
+        check(&context)?;
+        self.hand.board.set_context(context);
+        Ok(())
+    }
+
+    /// Closes the page and waits until nothing of it is left.
+    pub async fn stop(self) {
+        self.hand.board.stop();
+        self.hand.board.over().await;
+    }
+}
+
+impl PageHand {
     /// A person did this on the page as it was given out last. Nobody hears of
     /// what is done to a page of a run that is over, also when the plugin has
     /// drawn another one by now.
@@ -420,29 +498,11 @@ impl PluginPage {
             _ => None,
         }
     }
-
-    /// The place, the language or the look of the client is another. The plugin
-    /// on the server hears of another language when the page opens again.
-    ///
-    /// # Errors
-    ///
-    /// [`RunPageError::Language`], and nothing changed.
-    pub fn set_context(&self, context: PageContext) -> Result<(), RunPageError> {
-        check(&context)?;
-        self.board.set_context(context);
-        Ok(())
-    }
-
-    /// Closes the page and waits until nothing of it is left.
-    pub async fn stop(self) {
-        self.board.stop();
-        self.board.over().await;
-    }
 }
 
 impl Drop for PluginPage {
     fn drop(&mut self) {
-        self.board.stop();
+        self.hand.board.stop();
     }
 }
 

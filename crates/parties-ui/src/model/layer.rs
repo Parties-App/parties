@@ -57,10 +57,12 @@ pub enum Popup {
     ActivityMenu,
     /// The menu of the line of an activity.
     ActivityLineMenu,
+    /// The menu in the bar of a narrow page of an activity.
+    PageMenu,
 }
 
 impl Popup {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::List,
         Self::MessageMenu,
         Self::PictureMenu,
@@ -73,6 +75,7 @@ impl Popup {
         Self::HomeMenu,
         Self::ActivityMenu,
         Self::ActivityLineMenu,
+        Self::PageMenu,
     ];
 }
 
@@ -268,6 +271,9 @@ impl ShellState {
         if self.activities.line_menu.is_some() {
             layers.push(Layer::Popup(Popup::ActivityLineMenu));
         }
+        if self.activities.page_menu {
+            layers.push(Layer::Popup(Popup::PageMenu));
+        }
         // Over the picture being adjusted, in whose place it brings another.
         if self.profile.picture_menu.is_some() {
             layers.push(Layer::OwnPictureMenu);
@@ -322,8 +328,10 @@ impl ShellState {
                 layers.push(Layer::Replying);
             }
         }
-        if on_party && self.center == CenterView::Room && self.watching.on_canvas().next().is_some()
-        {
+        let pages = self.activities.page.as_ref();
+        let has_canvas =
+            self.watching.on_canvas().next().is_some() || pages.is_some_and(|page| page.on_canvas);
+        if on_party && self.center == CenterView::Room && has_canvas {
             if self.watching.full_screen.is_some() {
                 layers.push(Layer::Fullscreen);
             }

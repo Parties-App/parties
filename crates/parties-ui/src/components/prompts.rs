@@ -8,6 +8,7 @@
 mod join_qr;
 mod pick;
 pub(super) mod plugin;
+mod question;
 
 use lurq::{
     components::{Button, Column, Row, Spacer},
@@ -29,8 +30,8 @@ use super::{
 use crate::{
     commands::{AdminCommand, Command},
     model::{
-        AdminChannel, Confirm, CreateChannel, ListField, NewJoinCode, Nickname, Prompt,
-        RenameChannel, Role, shown_once,
+        AdminChannel, CreateChannel, ListField, NewJoinCode, Nickname, Prompt, RenameChannel, Role,
+        shown_once,
     },
     msg,
     theme::{
@@ -56,8 +57,6 @@ const CODE_LINE: f32 = 18.0;
 const CODE_BOX_PADDING: f32 = 14.0;
 /// The line under a new join code that says how often it works.
 const VALIDITY_LINE: f32 = 17.0;
-/// The text of a question: two lines.
-const QUESTION: f32 = 40.0;
 /// The line under the title of a list to pick from.
 const EXPLANATION: f32 = 20.0;
 
@@ -89,7 +88,7 @@ pub(crate) fn size(prompt: &Prompt) -> (f32, f32) {
                 + 14.0
                 + VALIDITY_LINE
         }
-        Prompt::Confirm(_) => frame + 10.0 + QUESTION + 20.0 + BUTTON,
+        Prompt::Confirm(confirm) => frame + question::height(confirm) + 20.0 + BUTTON,
         Prompt::Report(report) => frame + report_dialog::height(report),
         Prompt::JoinQr(_) => frame + join_qr::HEIGHT,
         Prompt::Plugin(dialog) => return (plugin::WIDTH, PADDING * 2.0 + plugin::height(dialog)),
@@ -151,7 +150,7 @@ pub(crate) fn content(
         Prompt::RenameChannel(rename) => rename_channel(tokens, model, column, rename),
         Prompt::JoinCode(code) if !code.is_made() => code_draft(tokens, model, column, code, roles),
         Prompt::JoinCode(code) => join_code(tokens, model, column, code, roles),
-        Prompt::Confirm(confirm) => question(tokens, model, column, confirm),
+        Prompt::Confirm(confirm) => question::content(tokens, model, column, confirm),
         Prompt::Pick(picker) => pick::pick(tokens, model, column, picker),
         Prompt::Nickname(nickname) => name_in_party(tokens, model, column, nickname),
         Prompt::JoinQr(qr) => join_qr::content(tokens, model, column, qr),
@@ -551,23 +550,6 @@ pub(super) fn danger_button(tokens: &Tokens, id: &'static str, label: &str) -> B
         tokens.control_danger
     )
     .child(text(TextRole::LabelStrong, tokens.danger_label, label))
-}
-
-/// A question, with the way out first and the way through in red.
-fn question(tokens: &Tokens, model: &ShellModel, column: Column, confirm: &Confirm) -> Column {
-    let accept = danger_button(tokens, "prompt-accept", &confirm.accept)
-        .on_click(model.command(Command::AcceptPrompt));
-    column
-        .child(title(tokens, &confirm.title))
-        .child(Spacer::new().height(10.0))
-        .child(
-            paragraph(TextRole::Detail, tokens.text_secondary, &confirm.body)
-                .id("prompt-body")
-                .width(FILL)
-                .min_height(QUESTION),
-        )
-        .child(Spacer::new().height(20.0))
-        .child(buttons(tokens, model, accept))
 }
 
 /// The name someone goes by in a party: a field, and what an empty one

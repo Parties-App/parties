@@ -227,7 +227,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
         other if fixtures::app::show_updates(model, other) => {}
         other if viewer::open(model, other) => {}
         other if reports::open(model, other) => {}
-        other if activities::open(model, other) => {}
+        other if activities::open(model, other).is_some() => {}
         other if plugins::open(model, other) => {}
         other if party_plugins::open(model, other) => {}
         other => usage(&format!(
@@ -240,7 +240,8 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
              share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, \
              keys-not-on-system, keys-off, no-talk-not-on-system, no-talk-off, keys-on-linux, keys-in-front, \
              talks-in-front, no-talk-in-front, key-<name>, plugin-chat, plugin-pinned, plugin-reply, plugin-menu, \
-             party-plugins[-<state>], activities[-<menu|kinds|many|end|line-menu>], \
+             party-plugins[-<state>], activities[-<menu|kinds|many|end|line-menu|trust[-long]>], \
+             activity-page-[music-|strip-]<width>, activity-page-<what its frame says>, \
              storage-<both|pictures|plugins|nothing|no-place>, \
              report[-person|-ready|-sending|-refused[-long]] or \
              reports-<message|person|settled|deleted|hidden|long|settling|loading|failed|none|none-open|refused>"

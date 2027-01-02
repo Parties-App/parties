@@ -83,8 +83,8 @@ pub(super) fn tool(model: ShellModel, host: Option<HostState>) -> McpTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::{self, FIXTURE_JOIN_CODE, FIXTURE_PHRASE, Pictures};
-    use crate::model::{KeyDialog, Secret};
+    use crate::fixtures::{self, FIXTURE_JOIN_CODE, FIXTURE_PHRASE, Pictures, activities::pages};
+    use crate::model::{KeyDialog, PageStands, Secret};
 
     #[test]
     fn a_secret_is_there_and_not_said() {
@@ -97,6 +97,37 @@ mod tests {
         let hidden = json!({"_type": "Secret", "_more": true});
         assert_eq!(state["join"]["code"], hidden);
         assert_eq!(state["key_dialog"], json!({"RecoveryPhrase": hidden}));
+    }
+
+    /// Which page is open, where, and every word of the client in its frame.
+    #[test]
+    fn the_page_of_an_activity_and_what_its_frame_says_are_there() {
+        for (name, stands) in pages::page_stands() {
+            let state = pages::glass_activity_page(&Pictures::none(), stands.clone());
+            let page = state.activities.page.clone().expect("a page");
+            let text = format!("{:?}", ShellModel::new(state).snapshot());
+            let said = debug_json::debug_to_json(&text)["activities"]["page"].clone();
+            assert_eq!(said["number"]["PageNumber"], page.number.0, "{name}");
+            assert_eq!(said["activity"]["id"], page.activity.id, "{name}");
+            assert_eq!(
+                (&said["on_canvas"], &said["name"]),
+                (&json!(true), &json!(page.name))
+            );
+            let expected = match stands {
+                PageStands::Over(notice) => {
+                    assert_eq!(said["stands"]["Over"]["title"], notice.title, "{name}");
+                    assert_eq!(said["stands"]["Over"]["text"], notice.text, "{name}");
+                    continue;
+                }
+                PageStands::GettingReady { done, waits } => {
+                    json!({"_type": "GettingReady", "done": done, "waits": waits})
+                }
+                PageStands::Opening => json!("Opening"),
+                PageStands::Open => json!("Open"),
+                PageStands::Lost => json!("Lost"),
+            };
+            assert_eq!(said["stands"], expected, "{name}");
+        }
     }
 
     #[test]

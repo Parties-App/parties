@@ -15,6 +15,9 @@ use crate::model::{Activities, ActivityMenu, ActivityRow, ActivityStanding, Shel
 mod ending;
 mod lines;
 mod menu;
+mod page;
+mod page_ends;
+mod page_trust;
 mod party;
 mod starting;
 
@@ -28,6 +31,8 @@ struct Window {
     sources: Sources,
     /// What was asked for and is not answered.
     asked: Vec<PluginAsk>,
+    /// What else was asked of the client, in turn.
+    effects: Vec<Effect>,
 }
 
 impl Window {
@@ -44,6 +49,7 @@ impl Window {
             view,
             sources,
             asked,
+            effects: Vec::new(),
         };
         window.go(Command::ShowRoom);
         window
@@ -69,8 +75,9 @@ impl Window {
         rooms_upkeep(&mut self.view, &self.sources, NOW);
         effects.extend(pages_upkeep(&mut self.view, &self.sources));
         for effect in effects {
-            if let Effect::Plugins(ask) = effect {
-                self.asked.push(*ask);
+            match effect {
+                Effect::Plugins(ask) => self.asked.push(*ask),
+                effect => self.effects.push(effect),
             }
         }
     }

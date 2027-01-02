@@ -27,6 +27,7 @@ impl Driver {
             let until = match standing(&state, self.activity_id) {
                 Standing::Runs(parts) => {
                     self.plugin = Some(parts.plugin.clone());
+                    self.check(&parts)?;
                     return Ok(parts);
                 }
                 Standing::Over(end) => return Err(end),
@@ -42,6 +43,20 @@ impl Driver {
             if changed.map_err(|_| PluginPageEnd::NotFound)?.is_none() {
                 return Err(self.left());
             }
+        }
+    }
+
+    /// Whether the plugin is still the one the page was wanted of, for whoever
+    /// wants no other ([`RunPage::only`](crate::plugin_page::RunPage::only)).
+    fn check(&mut self, parts: &Wanted) -> Result<(), PluginPageEnd> {
+        let Some(only) = self.only else {
+            return Ok(());
+        };
+        let first = self.first.get_or_insert_with(|| parts.clone());
+        if only.0 == parts.code && first == parts {
+            Ok(())
+        } else {
+            Err(PluginPageEnd::Updated)
         }
     }
 
@@ -68,7 +83,9 @@ impl Driver {
         let codes = Arc::clone(&self.place.pages.codes);
         if let Some(during) = codes.ended_with(parts.code).await {
             let code = PageCodeName(parts.code);
-            return Err(PluginPageEnd::PartiesEnded(UnexpectedEnd { during, code }));
+            return Err(PluginPageEnd::PartiesEnded(UnexpectedEnd::new(
+                during, code,
+            )));
         }
         let (code, assets) = match self.fetch(parts).await {
             Ok(fetched) => fetched,
@@ -83,7 +100,16 @@ impl Driver {
         let component = code.component.clone();
         // It has a place among the parts in use until the compiler is done.
         drop(code);
-        let code = match codes.load(parts.code, component).await {
+        let board = Arc::clone(&self.board);
+        let waits = move |waits| {
+            let state = if waits {
+                PluginPageState::Waiting
+            } else {
+                PluginPageState::Preparing
+            };
+            board.say(|plain| plain.stands(state));
+        };
+        let code = match codes.load(parts.code, component, waits).await {
             // What it ran on before may have the room, here and in the other
             // pages of the plugin, which do the same.
             Err(PluginPageEnd::Code(CodeFault::NoRoom)) if self.used.is_some() => {

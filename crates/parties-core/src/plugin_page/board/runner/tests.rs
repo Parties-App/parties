@@ -2,7 +2,7 @@ use core::time::Duration;
 
 use super::*;
 use crate::plugin_page::drawing::{Element, Label, Node, Size, TextAlign, TextRole};
-use crate::plugin_page::{Acted, PluginPage};
+use crate::plugin_page::{Acted, PageHand, PluginPage};
 
 fn context() -> PageContext {
     PageContext {
@@ -22,9 +22,11 @@ fn page() -> (PluginPage, Arc<Board>) {
     let board = Arc::new(Board::new(context()));
     let page = PluginPage {
         activity_id: 1,
-        board: Arc::clone(&board),
-        shown: Arc::default(),
-        run: 0,
+        hand: PageHand {
+            board: Arc::clone(&board),
+            shown: Arc::default(),
+            run: 0,
+        },
     };
     (page, board)
 }

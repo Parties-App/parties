@@ -90,7 +90,7 @@ fn answers(shell: &mut Harness, what: &str, stream: StreamName) {
         }
         "stream-fullscreen" => {
             shell.key("Enter");
-            assert_eq!(shell.model.full_screen(), Some(stream));
+            assert_eq!(shell.model.full_screen(), Some(stream.into()));
         }
         _ => {}
     }
@@ -292,7 +292,7 @@ fn after_the_whole_screen_the_keyboard_is_where_it_was() {
                 tab_on(&mut shell, what, stream);
                 shell.key("Enter");
                 settle(&mut shell);
-                assert_eq!(shell.model.full_screen(), Some(stream));
+                assert_eq!(shell.model.full_screen(), Some(stream.into()));
                 // The keys were used there too.
                 shell.key("Tab");
                 settle(&mut shell);
@@ -354,7 +354,7 @@ fn what_goes_behind_the_whole_screen_takes_the_keyboard_from_nothing() {
         for goes in [named[0], named[2]] {
             end(&mut shell, goes);
             settle(&mut shell);
-            assert_eq!(shell.model.full_screen(), Some(named[1]));
+            assert_eq!(shell.model.full_screen(), Some(named[1].into()));
         }
         escape(&mut shell);
         assert_eq!(keyboard_on(&shell), on("stream-fullscreen", named[1]));

@@ -33,6 +33,9 @@ pub struct ActivityPage {
     /// The user opened it after the streams on the canvas: where there is no room
     /// for both, it is the page that is drawn.
     pub opened_last: bool,
+    /// It has the whole screen: the window draws nothing else, and the shell has made
+    /// it as large as its monitor.
+    pub full_screen: bool,
     pub stands: PageStands,
 }
 

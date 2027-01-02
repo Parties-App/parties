@@ -170,7 +170,7 @@ fn a_finger_brings_the_bar_of_a_stream_before_it_presses_a_button() {
 
 /// The window goes to the whole screen and comes back.
 fn fills_the_screen(shell: &mut Harness, stream: StreamName) {
-    for command in [Some(stream), None].map(Command::SetStreamFullscreen) {
+    for command in [Some(stream.into()), None].map(Command::SetFullscreen) {
         shell.model.dispatch(command);
         settle(shell);
     }

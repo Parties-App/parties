@@ -10,8 +10,10 @@
 //! Each of the two keeps its place in the tree whatever becomes of the other, so that
 //! a page is not drawn anew, and keeps the keyboard, when a picture comes beside it.
 //!
-//! While a stream has the whole screen the window is as large as the monitor, which is
-//! no size of the canvas: what lies under the stream stays as it was ([`InWindow`]).
+//! While a stream or the page has the whole screen the window is as large as the
+//! monitor, which is no size of the canvas: what lies under it stays as it was
+//! ([`InWindow`]). The place of the page is empty while it is there: what draws a page
+//! is made for one view of it.
 
 use std::sync::{
     Arc, Mutex,
@@ -176,19 +178,21 @@ impl Component for RoomCanvas {
         let page = page.filter(|_| drawn.page).map(|page| {
             // By its activity: a page that is opened again stays in its frame.
             let key = format!("activity-page-{}", page.activity.id);
-            let frame = PageFrameProps {
+            let size = (
+                column.unwrap_or(in_window.0),
+                (in_window.1 - under).max(0.0),
+            );
+            let frame = (!page.full_screen).then(|| PageFrameProps {
                 model: model.clone(),
                 page,
-                size: (
-                    column.unwrap_or(in_window.0),
-                    (in_window.1 - under).max(0.0),
-                ),
-            };
+                size,
+            });
+            let frame = frame.map(|frame| Element::component_keyed::<PageFrame>(key, frame));
             let place = Stack::new()
                 .key("page-place")
                 .ref_element(self.page.clone())
                 .height(FILL)
-                .child(Element::component_keyed::<PageFrame>(key, frame));
+                .with_children(frame);
             match column {
                 Some(column) => place.width(column),
                 None => place.flex(1.0),

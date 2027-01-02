@@ -100,7 +100,7 @@ fn enter_and_space_put_the_picture_on_the_whole_screen() {
         tab_to_the_canvas(&mut shell);
         press(&mut shell, "End");
         press(&mut shell, key);
-        assert_eq!(shell.model.full_screen(), Some(named[2]), "{key:?}");
+        assert_eq!(shell.model.full_screen(), Some(named[2].into()), "{key:?}");
         assert_eq!(shell.model.canvas(), named);
     }
 }

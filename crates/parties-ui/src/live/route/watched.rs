@@ -17,9 +17,11 @@ use super::super::source::{PartyData, Sources};
 use super::super::view::{Press, StreamOf, ViewState};
 use super::video::video_kind;
 use super::wishes::room_on_show;
-use super::{front, show_party, voice};
+use super::{activity_page, front, show_party, voice};
 use crate::commands::Command;
-use crate::model::{CanvasDrawn, CenterView, PartyId, StreamName, StreamView, UserId, View};
+use crate::model::{
+    CanvasDrawn, CenterView, PartyId, StreamName, StreamView, UserId, View, WholeScreen,
+};
 
 /// Routes a command about a watched stream.
 pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -> Vec<Effect> {
@@ -31,16 +33,15 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
         Command::LeaveStream(name) => with(name, |stream| view.watched.leave(stream)),
         // The room shows its tiles again.
         Command::CloseStream => view.show_tiles(),
-        Command::SetStreamFullscreen(None) => view.watched.leave_screen(),
-        Command::SetStreamFullscreen(Some(name)) => {
+        Command::SetFullscreen(None) => view.leave_screen(),
+        Command::SetFullscreen(Some(WholeScreen::Page(number))) => {
+            activity_page::fills_screen(view, number);
+        }
+        Command::SetFullscreen(Some(WholeScreen::Stream(name))) => {
             let on_show = front(view, sources)
                 .is_some_and(|(party, session)| room_on_show(view, party, &session.data));
             if let Some(stream) = stream_of(name).filter(|_| on_show) {
-                view.watched.fill_screen(stream);
-                if view.watched.full_screen() == Some(stream) {
-                    view.pressed(Press::Stream);
-                    view.close_menus();
-                }
+                view.fill_screen_with_stream(stream);
             }
         }
         Command::PopOutStream(name) => with(name, |stream| view.watched.pop_out(stream)),

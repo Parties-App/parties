@@ -330,7 +330,7 @@ fn a_watched_stream_is_left_by_its_button_and_by_escape() {
     let mut shell = Harness::with(glass_stream(&pictures));
     shell
         .model
-        .dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
+        .dispatch(Command::SetFullscreen(Some(SCREEN.into())));
     shell.pass();
     // The card of the numbers is no layer: its button shows and hides
     // it, and Escape leaves it alone.

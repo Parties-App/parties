@@ -365,7 +365,7 @@ fn the_whole_screen_for_a_stream_takes_a_start_back() {
         window.go(Command::WatchStream(seen.0, seen.1));
         window.start(POKER);
         if fills {
-            window.go(Command::SetStreamFullscreen(Some(seen)));
+            window.go(Command::SetFullscreen(Some(seen.into())));
         }
         window.party(|party| run(party, vec![activity(7, POKER, LOBBY, ME)]));
         let opened = (!fills).then_some(7);

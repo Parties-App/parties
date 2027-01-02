@@ -22,8 +22,8 @@ use crate::live::source::{PartyData, SessionSource, Sources};
 use crate::live::text::moment;
 use crate::live::view::{StartPlace, ViewState};
 use crate::model::{
-    Activities, ActivityLine, ActivityMenu, ActivityRef, ActivityRow, ActivityStanding, CenterView,
-    PartyId, RoomActivities, RoomId, View,
+    Activities, ActivityLine, ActivityMenu, ActivityRef, ActivityRow, ActivityStanding, PartyId,
+    RoomActivities, RoomId,
 };
 use crate::msg;
 
@@ -36,10 +36,7 @@ pub(in crate::live) fn room_on_show<'a>(
     let party = view.front?;
     let session = sources.session_of(party)?;
     let room = session.data.own_room()?;
-    let is_shown = view.onboarding.is_none()
-        && view.view == View::Party(PartyId(party))
-        && view.party_settings.is_none()
-        && view.middle(true) == CenterView::Room;
+    let is_shown = view.looks_at_the_room_of(party);
     is_shown.then_some((party, session, room))
 }
 

@@ -61,7 +61,7 @@ impl Does {
             Self::Return(stream) => Command::ReturnStream(stream),
             Self::ReturnAll => Command::ReturnStreams,
             Self::PopOut(stream) => Command::PopOutStream(stream),
-            Self::Fill(stream) => Command::SetStreamFullscreen(Some(stream)),
+            Self::Fill(stream) => Command::SetFullscreen(Some(stream.into())),
             Self::Mute(stream, muted) => Command::SetStreamMuted(stream, muted),
             Self::Diagnose(stream, open) => Command::SetStreamDiagnostics(stream, open),
             Self::DiagnoseShare(source, open) => {

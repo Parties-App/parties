@@ -10,7 +10,7 @@
 //!
 //! | Where the stream is | Pictures |
 //! |---|---|
-//! | On the canvas | While the room is in view, the canvas has room for it beside a page, and no other stream has the whole screen |
+//! | On the canvas | While the room is in view, the canvas has room for it beside a page, and nothing else has the whole screen |
 //! | On the whole screen | While the room is in view |
 //! | In a window of its own | Always: that window is on the screen for as long as it is open |
 //! | The camera in the corner of its owner's screen | While its small picture is drawn |
@@ -43,7 +43,7 @@ use super::super::source::{PartyData, SessionSource, Sources};
 use super::super::view::{ViewState, WatchedStream};
 use super::watched::camera_of;
 use super::{front, phone_camera, voice};
-use crate::model::{CenterView, PartyId, SettingsPage, View};
+use crate::model::{SettingsPage, View};
 
 /// What the window wants of the engine for one stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,9 +113,8 @@ fn in_room<'a>(
 
 /// Whether somebody can see the pictures of a watched stream.
 fn is_in_view(view: &ViewState, party: u64, data: &PartyData, watched: &WatchedStream) -> bool {
-    let full_screen = view.watched.full_screen();
-    let uncovered = full_screen.is_none_or(|stream| stream == watched.shared());
-    let has_room = uncovered && view.on_canvas().pictures;
+    let is_covered = view.is_under_the_screen(watched.shared());
+    let has_room = !is_covered && view.on_canvas().pictures;
     watched.popped_out || (has_room && room_in_view(view, party, data))
 }
 
@@ -184,7 +183,7 @@ fn shares_on_tiles(view: &ViewState, sources: &Sources) -> Vec<ShownStream> {
         return Vec::new();
     };
     let data = &session.data;
-    if !room_in_view(view, party, data) {
+    if !room_in_view(view, party, data) || view.has_full_screen() {
         return Vec::new();
     }
     let live = data
@@ -209,11 +208,7 @@ fn shares_on_tiles(view: &ViewState, sources: &Sources) -> Vec<ShownStream> {
 /// Whether the room is what the middle of the window draws, whether or
 /// not the window itself can be seen.
 pub(super) fn room_on_show(view: &ViewState, party: u64, data: &PartyData) -> bool {
-    view.onboarding.is_none()
-        && view.view == View::Party(PartyId(party))
-        && view.party_settings.is_none()
-        && view.center == CenterView::Room
-        && data.in_room()
+    view.looks_at_the_room_of(party) && data.in_room()
 }
 
 /// Whether somebody can see the room: it is what the middle of the window
@@ -222,13 +217,18 @@ pub(super) fn room_in_view(view: &ViewState, party: u64, data: &PartyData) -> bo
     view.shown && room_on_show(view, party, data)
 }
 
-/// Whether the window is to fill the screen with a stream. The shell follows
-/// it ([`LiveOptions::full_screen`](super::super::LiveOptions::full_screen)).
-/// A window that was minimised keeps the wish: it comes back as it was.
+/// Whether the window is to fill the screen with a stream or the page of an
+/// activity. The shell follows it
+/// ([`LiveOptions::full_screen`](super::super::LiveOptions::full_screen)).
+/// A window that was minimised keeps the wish: it comes back as it was. A stream
+/// is over with its connection; a page waits for it where it is.
 pub fn full_screen(view: &ViewState, sources: &Sources) -> bool {
-    view.watched.full_screen().is_some()
-        && front(view, sources)
-            .is_some_and(|(party, session)| room_on_show(view, party, &session.data))
+    let has_stream = || {
+        view.watched.full_screen().is_some()
+            && front(view, sources)
+                .is_some_and(|(party, session)| room_on_show(view, party, &session.data))
+    };
+    view.page_fills_screen() || has_stream()
 }
 
 /// Whether the statistics of the video are on show outside the
@@ -283,6 +283,7 @@ pub fn diagnostics_in_view(view: &ViewState, sources: &Sources) -> DiagnosticsWi
     DiagnosticsWish {
         streams: room
             && view.on_canvas().pictures
+            && !view.page_fills_screen()
             && watched.any(|stream| view.watched.has_card_in_view(stream)),
         share: room && view.watched.is_empty() && view.share_diagnostics.is_some(),
         overlay: sources.client.settings.app.diagnostics_overlay,

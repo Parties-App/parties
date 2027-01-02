@@ -282,7 +282,7 @@ fn a_hold_that_ended_moves_nobody() {
             window
                 .shell
                 .model
-                .dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
+                .dispatch(Command::SetFullscreen(Some(SCREEN.into())));
             window.shell.pass();
             assert!(!window.shell.exists("room-2"));
         }),

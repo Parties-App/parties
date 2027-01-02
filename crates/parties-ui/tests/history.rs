@@ -202,7 +202,7 @@ fn back_leaves_the_whole_screen_and_stays_on_the_stream() {
     let mut shell = Harness::with(by_voice(fixtures::glass_stream(&Pictures::none())));
     shell
         .model
-        .dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
+        .dispatch(Command::SetFullscreen(Some(SCREEN.into())));
     shell.pass();
     let here = place(&shell);
     shell.press("backdrop", 0.5, BACK);

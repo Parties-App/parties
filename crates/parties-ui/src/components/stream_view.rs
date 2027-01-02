@@ -406,7 +406,7 @@ fn double_click_area(model: &ShellModel, stream: StreamName, place: Place<'_>) -
 
 /// Onto the whole screen from the window, and back.
 fn toggle_full_screen(stream: StreamName, place: Place<'_>) -> Command {
-    Command::SetStreamFullscreen((!place.is_screen()).then_some(stream))
+    Command::SetFullscreen((!place.is_screen()).then(|| stream.into()))
 }
 
 /// Why the stream has no picture right now, in the middle of where the

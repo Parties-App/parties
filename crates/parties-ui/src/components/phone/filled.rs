@@ -226,7 +226,7 @@ impl Filled {
         let model = navigation.model();
         let shrink = over_button(tokens, tokens.text, Icon::FullscreenExit)
             .id("phone-stream-shrink")
-            .on_click(model.command(Command::SetStreamFullscreen(None)))
+            .on_click(model.command(Command::SetFullscreen(None)))
             .named(msg::control_leave_fullscreen());
         let shrink = self
             .parts
@@ -305,7 +305,7 @@ impl Filled {
                 // A finger moves a picture that is larger.
                 let whole = zoom.get_untracked() <= 1.0;
                 if whole && event.fingers == 1 && event.direction == SwipeDirection::Down {
-                    shrink.dispatch(Command::SetStreamFullscreen(None));
+                    shrink.dispatch(Command::SetFullscreen(None));
                 }
             })
     }

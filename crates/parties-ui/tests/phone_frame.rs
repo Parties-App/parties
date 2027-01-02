@@ -65,7 +65,7 @@ fn a_stream_on_the_whole_screen_takes_the_whole_window() {
     phone
         .window
         .model
-        .dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
+        .dispatch(Command::SetFullscreen(Some(SCREEN.into())));
     phone.settle();
     assert!(all_close(
         &<[f32; 4]>::from(phone.bounds("phone-stream")),

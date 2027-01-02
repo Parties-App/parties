@@ -175,7 +175,9 @@ pub use self::{
     streams::{StreamSource, Streams},
     text_channel::TextChannel,
     updates::{FeatureList, FeatureRow, UpdateChannel, UpdateState, Updates},
-    watching::{MAX_WATCHED, StreamName, StreamStats, StreamView, Watching, has_room_beside},
+    watching::{
+        MAX_WATCHED, StreamName, StreamStats, StreamView, Watching, WholeScreen, has_room_beside,
+    },
 };
 use parties_l10n::Language;
 

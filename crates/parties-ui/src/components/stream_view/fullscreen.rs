@@ -30,6 +30,7 @@ use super::{
 };
 use crate::{
     components::{surface::FILL, tokens},
+    model::WholeScreen,
     msg,
     theme::{Animated, Enter, Exit, TextRole, Tokens, typography::fixed},
     view_model::ShellModel,
@@ -204,7 +205,10 @@ impl Component for StreamFullscreen {
         let room = me
             .room_here()
             .and_then(|own| rooms.iter().find(|room| room.id == own.id));
-        let watched = model.full_screen().and_then(|name| {
+        let watched = model.full_screen().and_then(|what| {
+            let WholeScreen::Stream(name) = what else {
+                return None;
+            };
             let stream = room?.stream(name)?;
             Some((stream, model.watched(name)?))
         });

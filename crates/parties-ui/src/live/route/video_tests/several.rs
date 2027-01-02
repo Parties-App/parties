@@ -267,7 +267,7 @@ fn a_command_about_one_stream_leaves_the_other_as_it_is() {
         Command::MoveStreamCamera(OWN, Corner::TopRight),
         Command::SetStreamMuted(OWN, true),
         Command::SetStreamVolume(OWN, 10),
-        Command::SetStreamFullscreen(Some(OWN)),
+        Command::SetFullscreen(Some(OWN.into())),
         Command::PopOutStream(OWN),
         Command::ReturnStream(OWN),
         Command::LeaveStream(OWN),
@@ -288,7 +288,11 @@ fn on_the_whole_screen_only_one_is_received_and_the_others_are_heard() {
     let all = [(5, true), (6, true), (8, true), (9, true)];
     assert_eq!(asked(&view, &sources), all);
 
-    go(&mut view, &sources, Command::SetStreamFullscreen(Some(HIS)));
+    go(
+        &mut view,
+        &sources,
+        Command::SetFullscreen(Some(HIS.into())),
+    );
     assert!(full_screen(&view, &sources));
     assert_eq!(asked(&view, &sources), [(5, false), (6, true), (9, true)]);
     assert_eq!(drawn(&view, &sources), [6, 9]);
@@ -305,7 +309,7 @@ fn on_the_whole_screen_only_one_is_received_and_the_others_are_heard() {
     // Back in the window all are there again; and when the one on the
     // screen ends, the window comes back with the others.
     let full = view.clone();
-    go(&mut view, &sources, Command::SetStreamFullscreen(None));
+    go(&mut view, &sources, Command::SetFullscreen(None));
     draw_cells(&mut view, &[JONAS, MARC]);
     assert_eq!(asked(&view, &sources), all);
     let mut view = full;
@@ -326,7 +330,7 @@ fn a_stream_that_is_not_on_the_canvas_takes_the_whole_screen_from_no_other() {
     go(
         &mut view,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     let filled = view.watched.full_screen();
     assert_eq!(filled, Some((JONAS, VideoKind::Screen)));
@@ -343,7 +347,7 @@ fn a_stream_that_is_not_on_the_canvas_takes_the_whole_screen_from_no_other() {
         go(
             &mut view,
             &sources,
-            Command::SetStreamFullscreen(Some(name)),
+            Command::SetFullscreen(Some(name.into())),
         );
         assert_eq!(view.watched.full_screen(), filled, "{which}");
     }
@@ -351,11 +355,11 @@ fn a_stream_that_is_not_on_the_canvas_takes_the_whole_screen_from_no_other() {
     go(
         &mut view,
         &sources,
-        Command::SetStreamFullscreen(Some(camera)),
+        Command::SetFullscreen(Some(camera.into())),
     );
     let filled = view.watched.full_screen();
     assert_eq!(filled, Some((MARC, VideoKind::Camera)));
-    go(&mut view, &sources, Command::SetStreamFullscreen(None));
+    go(&mut view, &sources, Command::SetFullscreen(None));
     assert_eq!(view.watched.full_screen(), None);
 }
 
@@ -499,7 +503,11 @@ fn every_stream_has_a_card_of_its_own() {
     };
     assert_eq!(cards(&view), [SCREEN, HIS]);
     // Under the one that has the whole screen nobody reads another's.
-    go(&mut view, &sources, Command::SetStreamFullscreen(Some(HIS)));
+    go(
+        &mut view,
+        &sources,
+        Command::SetFullscreen(Some(HIS.into())),
+    );
     assert_eq!(cards(&view), [HIS]);
     go(
         &mut view,
@@ -507,6 +515,6 @@ fn every_stream_has_a_card_of_its_own() {
         Command::SetStreamDiagnostics(HIS, false),
     );
     assert!(!diagnostics_in_view(&view, &sources).any());
-    go(&mut view, &sources, Command::SetStreamFullscreen(None));
+    go(&mut view, &sources, Command::SetFullscreen(None));
     assert_eq!(cards(&view), [SCREEN]);
 }

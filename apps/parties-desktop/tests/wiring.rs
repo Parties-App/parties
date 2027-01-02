@@ -602,8 +602,8 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     })
     .await;
     assert!(!fakes.window.full_screen(), "a stream opens in the window");
-    let camera = Some((me, model::StreamSource::Camera));
-    model.dispatch(Command::SetStreamFullscreen(camera));
+    let camera = Some((me, model::StreamSource::Camera).into());
+    model.dispatch(Command::SetFullscreen(camera));
     until("the window on the whole screen", || {
         fakes.window.full_screen()
     })
@@ -615,7 +615,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     shell.window_resized(1920, 1080);
     // Escape, or the button of the bar: back into the window. The stream
     // stays on show.
-    model.dispatch(Command::SetStreamFullscreen(None));
+    model.dispatch(Command::SetFullscreen(None));
     until("the window back from the whole screen", || {
         !fakes.window.full_screen()
     })
@@ -624,7 +624,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     assert_eq!(fakes.window.full_screen_changes(), 2, "told once each way");
     // Once more, and this time the camera goes off while it fills the
     // screen: the window comes back without a command about the screen.
-    model.dispatch(Command::SetStreamFullscreen(camera));
+    model.dispatch(Command::SetFullscreen(camera));
     until("the window on the whole screen again", || {
         fakes.window.full_screen()
     })

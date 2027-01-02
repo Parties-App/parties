@@ -100,7 +100,7 @@ impl FixtureCore {
             | Command::SetStreamDiagnostics(..)
             | Command::SetStreamMuted(..)
             | Command::SetStreamVolume(..)
-            | Command::SetStreamFullscreen(_)
+            | Command::SetFullscreen(_)
             | Command::PopOutStream(_)
             | Command::ReturnStream(_)
             | Command::ReturnStreams

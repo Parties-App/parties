@@ -28,8 +28,8 @@ Source: `design/plugins.mazok`, frames:
 Components are in the same file, in its kit. "Window / ...", "Settings menu", "Phone", "Stream picture" and "Face" are the surroundings and no design of them. The
 people, plugins, tracks and covers in the drawing are invented.
 
-**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, the line under a voice channel, the button and the menu "Activities", and a page on the canvas, alone and beside the pictures of streams: its frame, what the frame says, the question before the first opening and the one after an unexpected end.
-No line has a speaker, for nothing plays yet. Not built, and not shown as if it were: a second page, one in a window of its own or on the whole screen, its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
+**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, the line under a voice channel, the button and the menu "Activities", and a page on the canvas, alone and beside the pictures of streams, and on the whole screen: its frame, what the frame says, the question before the first opening and the one after an unexpected end.
+No line has a speaker, for nothing plays yet. Not built, and not shown as if it were: a second page, one in a window of its own, its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
 
 Brief: what document 21 asks for in its section 10, and the two first plugins: "poker around the table" and "music, now and next".
 
@@ -547,9 +547,9 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
   | "Stop watching", and the arrow in the bar of a stream, which is called that beside a page too | stays | without this one |
   | "Close", "End for everybody" | goes | stay, with the whole canvas |
   | Escape, and a press on the channel that is on show | goes into its line and runs on | none: the tiles are back |
-  | Back and Forward | stays: a page is no place of theirs | the streams of the place, behind the page where that was opened last and there is no room for both |
+  | Back and Forward | stays: a page is no place of theirs. From the whole screen either one brings it back into the window and does nothing else | the streams of the place, behind the page where that was opened last and there is no room for both |
 
-- **"Opened last"** is said by presses only: for the page its line, "Open", "Try again" and a start of one's own; for the pictures "Watch", "Add", "Bring it back" and the whole screen of a stream. A change of the size of the window changes nothing of it, and neither
+- **"Opened last"** is said by presses only: for the page its line, "Open", "Try again" and a start of one's own; for the pictures "Watch", "Add", "Bring it back" and the whole screen of a stream; the whole screen of a page is a press for the page. A change of the size of the window changes nothing of it, and neither
   do "Stop watching", "Close", Back and Forward.
 - **What has no room stays open.** The sound of a stream goes on and nothing of its picture is fetched; a page runs on and nothing of it is drawn. Both are back by themselves when there is room. The way to a page without room is its line, which is lit.
   A page has no tile in the strip.
@@ -562,6 +562,22 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 - **Behind a stream on the whole screen** the page keeps its place and its size, and does not hear of the size of the monitor.
 - **The keyboard.** Tab goes over the pictures, the page and the strip. Who is in the page stays there when a picture comes beside it or goes. When what has the keyboard is not drawn any more for want of room, the keyboard goes to what has the canvas.
 - **Motion.** A picture that comes beside a page comes as beside another picture, and one that goes fades. The page has its new width at once. With less motion all is at once.
+
+### As built: a page on the whole screen
+
+- **The button** is in the bar at every width: before "End for everybody" in the wide one, before the three dots in the narrow one. On the whole screen `Icon::FullscreenExit` is in its place. A page that is over has none: it has nothing to show there.
+- **It is the whole screen of a stream**, with the same command, and the window fills the monitor it is on by the same rules. Nothing of the client is around the page: the bar lies along the upper edge, 44 and its line, without a corner or a line around the
+  two, and the page has all of the rest. At 2560 by 1440 that is 2560 by 1395.
+- **One thing at a time has it, and who asks last.** The button of a page takes it from a stream, and that of a stream from a page. "Watch", "Add", "Bring it back", the line of a page, a start of one's own that opens: what a press asks for would lie under
+  the page, so the window is back. "Stop watching" is no such press.
+- **What leaves it and keeps the page:** the button, Escape, Back and Forward. They do that and nothing else; the next Escape puts the page into its line. Escape in a field of the page is the client's too, as on the canvas.
+- **What leaves it with the page:** its end, "Close", "End for everybody", another channel or none, another view or party. What the frame of a page that is over has to say stands in the window. It does not fill the screen again by itself.
+- **A lost connection** dims the page where it is, and so does a plugin that starts again: the whole screen stays, and the way out with it.
+- **Over it** lie questions, dialogs and notices, and Escape is about them first. Under it nothing is seen, so no picture of a stream on the canvas is fetched; the sound goes on, and a stream in a window of its own is left alone.
+- **The keyboard** is where it was, there and back: in the same field at the same letter, or on the same button of the page. From the bar it is on the button that leads back.
+- **The presses.** The pointer rests while the window becomes another one under it. For half a second the place of the press that did it takes nothing, neither on the page nor of the window: the bar lies where a window that fills the monitor has its own buttons,
+  and twice on "Close" would end Parties. Every other press is heard, also while the window is on its way.
+- **Motion.** None: the page is there at once and back at once, as a stream is.
 
 ## Behaviour
 

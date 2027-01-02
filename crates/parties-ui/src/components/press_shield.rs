@@ -50,7 +50,13 @@ impl Component for PressShield {
         };
         // This is drawn again with every move of its window.
         model.window_stands(window, &handle);
-        let place = model.pressed_elsewhere(window).filter(is_near);
+        let elsewhere = model.pressed_elsewhere(window);
+        let left = || {
+            model
+                .pressed_on_whole_screen()
+                .filter(|_| window == InWindow::Main)
+        };
+        let place = elsewhere.or_else(left).filter(is_near);
         match place {
             Some(place) => over(place).id("press-shield"),
             None => Row::new().width(0.0).height(0.0),

@@ -50,11 +50,11 @@ impl Turning {
     fn ask(&self, model: &ShellModel, fills: bool) {
         *lock(&self.asked) = Some(fills);
         let stream = if fills {
-            model.stream_of_phone().map(|view| view.name())
+            model.stream_of_phone().map(|view| view.name().into())
         } else {
             None
         };
-        model.dispatch(Command::SetStreamFullscreen(stream));
+        model.dispatch(Command::SetFullscreen(stream));
     }
 
     /// Whether the stream fills the phone once all that was asked for is

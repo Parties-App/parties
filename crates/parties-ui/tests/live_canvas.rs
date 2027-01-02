@@ -230,7 +230,7 @@ async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
 
     // ----- One on the whole screen: no pictures of the other, its sound
     // goes on -----
-    viewer.dispatch(Command::SetStreamFullscreen(Some(second)));
+    viewer.dispatch(Command::SetFullscreen(Some(second.into())));
     receives(viewer, &[second]).await;
     tokio::time::sleep(QUIET).await;
     assert!(!drawn(viewer, first), "nothing is drawn of the other");
@@ -239,7 +239,7 @@ async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
     hears(speakers, (true, true)).await;
     // Who shares still counts a viewer: the sound is one.
     told_of(mila, 1).await;
-    viewer.dispatch(Command::SetStreamFullscreen(None));
+    viewer.dispatch(Command::SetFullscreen(None));
     receives(viewer, &[first, second]).await;
     moves(viewer, first, "the first, brought back").await;
     moves(viewer, second, "the second, back in its cell").await;

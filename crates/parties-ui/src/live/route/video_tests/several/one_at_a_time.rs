@@ -23,13 +23,13 @@ fn asked_for(shown: Option<StreamName>) -> Vec<Command> {
     let mut commands: Vec<Command> = [SCREEN, HIS, CAMERA].map(watch).to_vec();
     if let Some(shown) = shown {
         commands.extend([
-            Command::SetStreamFullscreen(Some(shown)),
+            Command::SetFullscreen(Some(shown.into())),
             Command::SetStreamCameraShown(shown, false),
             Command::CloseStream,
         ]);
     }
     commands.extend([
-        Command::SetStreamFullscreen(None),
+        Command::SetFullscreen(None),
         Command::ShowLists,
         Command::ShowRoom,
         Command::GoBack,

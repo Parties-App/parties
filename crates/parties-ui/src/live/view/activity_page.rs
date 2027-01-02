@@ -76,6 +76,8 @@ pub struct OpenPage {
     pub in_front: bool,
     /// The user opened it after the streams that are on the canvas.
     pub opened_last: bool,
+    /// The user gave it the whole screen ([`Self::fills_screen`]).
+    was_given_screen: bool,
     /// The code the user wants although Parties ended while it had it.
     pub all_the_same: Option<PageCodeName>,
     pub stage: PageStage,
@@ -88,6 +90,12 @@ impl OpenPage {
 
     pub const fn is_over(&self) -> bool {
         matches!(self.stage, PageStage::Over(_))
+    }
+
+    /// Whether the page has the whole screen. One that is over says in the window
+    /// what became of it.
+    pub const fn fills_screen(&self) -> bool {
+        self.was_given_screen && self.in_front && !self.is_over()
     }
 
     /// The activity is not there any more. A page that is over for another reason is
@@ -167,6 +175,7 @@ impl PageView {
             of,
             in_front: true,
             opened_last: true,
+            was_given_screen: false,
             all_the_same,
             stage: PageStage::Opening,
         });
@@ -179,9 +188,25 @@ impl PageView {
         }
     }
 
+    /// Gives the whole screen to the page with this number, if it is on the canvas.
+    /// It is what was opened last then.
+    pub(super) fn fill_screen(&mut self, number: PageNumber) {
+        if let Some(page) = self.named(number).filter(|page| page.in_front) {
+            page.was_given_screen = true;
+            page.opened_last = true;
+        }
+    }
+
+    pub(super) const fn leave_screen(&mut self) {
+        if let Some(page) = &mut self.open {
+            page.was_given_screen = false;
+        }
+    }
+
     /// The user pressed a stream: it was opened after the page, and after the one
-    /// that is on its way.
+    /// that is on its way, and is not under a page that has the whole screen.
     pub fn stream_opened(&mut self) {
+        self.leave_screen();
         if let Some(page) = &mut self.open {
             page.opened_last = false;
         }

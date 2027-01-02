@@ -113,6 +113,7 @@ pub(super) fn open_page(view: &ViewState, sources: &Sources, now_ms: i64) -> Opt
         can_end: found.is_some_and(|found| may_end(data, found, now_ms)),
         on_canvas: page.in_front,
         opened_last: page.opened_last,
+        full_screen: page.fills_screen(),
         stands: match &page.stage {
             PageStage::Opening => PageStands::Opening,
             PageStage::GettingReady { done, waits } => PageStands::GettingReady {

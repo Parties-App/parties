@@ -115,7 +115,7 @@ fn with_a_stream_on_show_the_stills_of_the_strip_are_wanted() {
     go(
         &mut full,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     assert!(wanted_stills(&full, &sources).is_empty());
 

@@ -18,7 +18,7 @@ use super::super::project::activity_page::{confirm_open, names_of, offers, page_
 use super::super::source::{PartyData, SessionKey, SessionSource, Sources};
 use super::super::view::{AheadPage, AskedPage, PageEnd, PageOf, PageStage, Press, ViewState};
 use super::{rooms, save, show_party};
-use crate::model::{ActivityRef, CenterView, PageNumber, PageOffer};
+use crate::model::{ActivityRef, PageNumber, PageOffer};
 
 /// The user wants the page of an activity of the party in front. In another
 /// voice channel they go there first, as by a press on the channel, and the page
@@ -127,6 +127,21 @@ fn still_asked(sources: &Sources, asked: &AskedPage, now_ms: i64) -> Option<Page
     (is_there && is_same).then_some(of)
 }
 
+/// The user gives the page with this number the whole screen, where they look at its
+/// channel.
+pub(super) fn fills_screen(view: &mut ViewState, number: PageNumber) {
+    if looks_at_page(view) {
+        view.fill_screen_with_page(number);
+    }
+}
+
+/// Whether the middle of the window is the channel of the page that is open. Also while
+/// the party does not have the user there yet, after a lost connection.
+fn looks_at_page(view: &ViewState) -> bool {
+    let page = view.activities.pages.open();
+    page.is_some_and(|page| view.looks_at_the_room_of(page.of.activity.party.0))
+}
+
 /// "Close": the user wants no page of this activity, neither this one nor one that
 /// is on its way.
 pub(super) fn close(view: &mut ViewState, number: PageNumber) {
@@ -207,12 +222,16 @@ pub fn wanted_page(view: &ViewState, sources: &Sources) -> Option<PageWish> {
     })
 }
 
-/// Whether the window draws the page that is open, which is of `session`: its room is
-/// what the middle shows, the canvas has room for it, and no stream is over it.
+/// Whether the window draws the page that is open, which is of `session`: on the whole
+/// screen, or its room is what the middle shows, the canvas has room for it, and no
+/// stream is over it.
 fn is_drawn(view: &ViewState, sources: &Sources, session: SessionKey) -> bool {
-    room_on_show(view, sources).is_some_and(|(_, it, _)| it.key == session)
-        && view.on_canvas().page
-        && view.watched.full_screen().is_none()
+    let is_in_window = || {
+        room_on_show(view, sources).is_some_and(|(_, it, _)| it.key == session)
+            && view.on_canvas().page
+            && view.watched.full_screen().is_none()
+    };
+    view.page_fills_screen() || is_in_window()
 }
 
 /// Opens the page of what the user started and what began: that is what they
@@ -247,7 +266,7 @@ pub(super) fn begun(view: &mut ViewState, sources: &Sources, now_ms: i64) {
         false
     });
     if let Some(of) = began.and_then(|activity| page_of(sources, activity, now_ms)) {
-        view.watched.leave_screen();
+        view.leave_screen();
         come_in(view, sources, of);
     }
 }
@@ -341,6 +360,11 @@ fn page_upkeep(view: &mut ViewState, sources: &Sources) {
     if page.is_over() && !view.on_canvas().page {
         view.activities.pages.put_away();
     }
+    // Who looks elsewhere has the window back, and it does not fill the screen again by
+    // itself when they return.
+    if view.page_fills_screen() && !looks_at_page(view) {
+        view.leave_screen();
+    }
 }
 
 /// The menu in the bar of the page closes with the last of the bar that is drawn: it
@@ -375,11 +399,7 @@ fn arrival(view: &mut ViewState, sources: &Sources, now_ms: i64) {
         return;
     };
     let party = ahead.activity.party.0;
-    let looks = view.front == Some(party)
-        && view.view == crate::model::View::Party(ahead.activity.party)
-        && view.party_settings.is_none()
-        && !has_dialog
-        && view.center == CenterView::Room;
+    let looks = view.front == Some(party) && !has_dialog && view.looks_at_the_room_of(party);
     let Some(session) = session(sources, ahead.session).filter(|_| looks) else {
         return;
     };

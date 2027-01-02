@@ -141,7 +141,7 @@ fn a_picture_the_pointer_brought_takes_a_double_click_later_in_place() {
         for _ in 0..2 {
             press_here(&mut shell, at);
         }
-        assert_eq!(shell.model.full_screen(), Some(named[0]), "{size:?}");
+        assert_eq!(shell.model.full_screen(), Some(named[0].into()), "{size:?}");
     }
 }
 
@@ -222,7 +222,7 @@ fn a_move_ends_what_a_press_answers_for() {
     for what in ["stream-mute", "stream-diagnostics-toggle"] {
         let mut shell = window(4, &[0, 1], SIZES[0]);
         let stream = shared(&shell)[0];
-        dispatch(&mut shell, Command::SetStreamFullscreen(Some(stream)));
+        dispatch(&mut shell, Command::SetFullscreen(Some(stream.into())));
         let leave = point_at(&mut shell, "stream-fullscreen");
         press_here(&mut shell, leave);
         assert_eq!(shell.model.full_screen(), None);

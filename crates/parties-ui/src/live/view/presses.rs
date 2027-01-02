@@ -4,7 +4,7 @@
 //!
 //! | Press | The way to a page | The question about one | A start that is not answered |
 //! |---|---|---|---|
-//! | For a page: its line, "Try again", "Open" in the question | goes, this one is in its place | stays | opens its line only |
+//! | For a page: its line, "Try again", "Open" in the question, to give it the whole screen | goes, this one is in its place | stays | opens its line only |
 //! | The channel the user is in | goes | stays | stays |
 //! | Another channel, or to leave | goes | goes | opens its line only |
 //! | A stream: to watch or add it, to bring it back from its own window, to give it the whole screen | stays, and comes behind the stream | stays | opens its line only |
@@ -23,13 +23,21 @@
 //!
 //! | Press | The page | The streams of the canvas |
 //! |---|---|---|
-//! | For a page, and a start that opens one | opens, or comes back onto the canvas | stay; none keeps the whole screen |
+//! | For a page, and a start that opens one | opens, or comes back onto the canvas | stay |
 //! | "Watch" | stays | only this one |
 //! | "Add" | stays | this one too |
 //! | "Stop watching", and the way back in the bar of a stream | stays | without this one |
 //! | "Close", "End for everybody" | goes | stay |
 //! | Escape, the channel on show pressed in its block | goes into its line | none |
-//! | Back and Forward: a press for neither | stays | those of the place |
+//! | Back and Forward: a press for neither | stays; from the whole screen it comes back into the window, and nothing else happens | those of the place |
+//! | The whole screen for one of them | stays | stay |
+//!
+//! One of them has the whole screen at most, and who asks last has it. A press for the
+//! page or for a stream that asks for no whole screen takes it from the other kind,
+//! or it would open what it asks for where nobody sees it; "Watch" under a stream on
+//! the whole screen hands it on to the stream that comes. Nor does a page that
+//! opens, or comes back onto the canvas, have it
+//! ([`ViewState::fill_screen_with_page`]).
 //!
 //! Where there is no room for both, what was pressed last of a page and a stream is
 //! drawn ([`ViewState::on_canvas`]). The other is open still: the sound of a stream
@@ -72,7 +80,7 @@ impl ViewState {
             Press::ForPage => {
                 pages.ahead = None;
                 pages.starts = None;
-                self.watched.leave_screen();
+                self.leave_screen();
             }
             Press::OwnRoom => pages.ahead = None,
             Press::OtherRoom => {

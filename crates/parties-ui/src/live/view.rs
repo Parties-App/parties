@@ -44,6 +44,7 @@ mod sound;
 mod start;
 mod typed;
 mod watched;
+mod whole_screen;
 
 use std::collections::{BTreeMap, BTreeSet};
 

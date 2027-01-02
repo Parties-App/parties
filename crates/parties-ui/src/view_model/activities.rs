@@ -15,6 +15,10 @@ use crate::model::{
     VoiceRoom,
 };
 
+mod handover;
+
+pub(crate) use handover::{PageKeyboard, PagePart};
+
 /// The lines of a room; `None` while nothing runs there.
 type Lines = Signal<Option<Arc<RoomActivities>>>;
 
@@ -40,6 +44,7 @@ pub(super) struct ActivitySignals {
     /// What draws the page that is open. No part of the state.
     board: Signal<Option<(PageNumber, PageBoard)>>,
     look: Signal<Option<PageLook>>,
+    handover: handover::Handover,
     /// Whether each of them is open. The toolkit closes one by writing `false`.
     pub(super) menu_open: Signal<bool>,
     pub(super) line_menu_open: Signal<bool>,
@@ -62,6 +67,7 @@ impl ActivitySignals {
             page: Signal::new(state.page.clone().map(Arc::new)),
             board: Signal::new(None),
             look: Signal::new(None),
+            handover: handover::Handover::default(),
             menu_open: Signal::new(state.menu.is_some()),
             line_menu_open: Signal::new(state.line_menu.is_some()),
             page_menu_open: Signal::new(state.page_menu),
@@ -129,6 +135,12 @@ impl ActivitySignals {
         }
     }
 
+    /// Whether the page has the whole screen. Follows nothing.
+    pub(super) fn has_page_on_screen(&self) -> bool {
+        let page = self.page.get_untracked();
+        page.is_some_and(|page| page.full_screen)
+    }
+
     /// The state with the menus as the toolkit has them.
     pub(super) fn now(&self) -> Activities {
         let now = lock(&self.now).clone();
@@ -180,6 +192,16 @@ impl ShellModel {
     /// The page that is open, on the canvas or put away.
     pub(crate) fn activity_page(&self) -> Option<Arc<ActivityPage>> {
         self.inner.signals.activities.page.get()
+    }
+
+    /// The same while it has the whole screen.
+    pub(crate) fn page_on_screen(&self) -> Option<Arc<ActivityPage>> {
+        self.activity_page().filter(|page| page.full_screen)
+    }
+
+    /// The page, for what has to act before it is drawn.
+    pub(crate) fn activity_page_signal(&self) -> Signal<Option<Arc<ActivityPage>>> {
+        self.inner.signals.activities.page.clone()
     }
 
     /// Whether the menu in its bar is open; see [`Self::stream_menu_signal`].

@@ -86,14 +86,14 @@ fn a_stream_that_is_not_on_the_canvas_takes_the_whole_screen_from_no_other() {
         panic!("four streams");
     };
     core.handle(&mut state, Command::PopOutStream(apart));
-    core.handle(&mut state, Command::SetStreamFullscreen(Some(first)));
+    core.handle(&mut state, Command::SetFullscreen(Some(first.into())));
     for other in [apart, unwatched] {
-        core.handle(&mut state, Command::SetStreamFullscreen(Some(other)));
+        core.handle(&mut state, Command::SetFullscreen(Some(other.into())));
         assert_eq!(state.watching.full_screen, Some(first));
     }
-    core.handle(&mut state, Command::SetStreamFullscreen(Some(second)));
+    core.handle(&mut state, Command::SetFullscreen(Some(second.into())));
     assert_eq!(state.watching.full_screen, Some(second));
-    core.handle(&mut state, Command::SetStreamFullscreen(None));
+    core.handle(&mut state, Command::SetFullscreen(None));
     assert_eq!(state.watching.full_screen, None);
 }
 

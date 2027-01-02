@@ -379,7 +379,7 @@ fn escape_and_the_way_back_fold_it_up_before_the_stream_goes() {
             assert_eq!(fills(&phone), is_filled);
             back(&mut phone);
             let next = if is_filled {
-                Command::SetStreamFullscreen(None)
+                Command::SetFullscreen(None)
             } else {
                 Command::CloseStream
             };

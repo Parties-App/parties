@@ -226,8 +226,8 @@ fn a_canvas_that_comes_back_from_the_whole_screen_has_no_bar_to_press() {
             let Some(at) = on_bar(&mut shell, what, named[0]) else {
                 continue;
             };
-            let filled = Some(named[0]);
-            for command in [filled, None].map(Command::SetStreamFullscreen) {
+            let filled = Some(named[0].into());
+            for command in [filled, None].map(Command::SetFullscreen) {
                 shell.model.dispatch(command);
                 settle(&mut shell);
             }
@@ -239,7 +239,7 @@ fn a_canvas_that_comes_back_from_the_whole_screen_has_no_bar_to_press() {
         }
         // And with the pointer where a tile of the strip is.
         let at = point_at(&mut shell, &button(named[1]));
-        for command in [Some(named[0]), None].map(Command::SetStreamFullscreen) {
+        for command in [Some(named[0].into()), None].map(Command::SetFullscreen) {
             shell.model.dispatch(command);
             settle(&mut shell);
         }

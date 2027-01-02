@@ -14,7 +14,7 @@ use lurq::core::{ElementRef, Signal};
 use super::{ShellModel, set_if_changed};
 use crate::model::{
     CanvasDrawn, CenterView, SelfState, ShellState, StreamName, StreamView, UserId, View,
-    VoiceRoom, Watching,
+    VoiceRoom, Watching, WholeScreen,
 };
 
 pub(crate) mod keyboard;
@@ -275,17 +275,23 @@ impl ShellModel {
         self.inner.watched.watching.with(apart)
     }
 
-    /// The stream the window draws alone, over all of itself: it is to fill
-    /// the screen, and its room is what the middle of the window shows. A
-    /// view that reads it is drawn again when any of that changes.
-    pub fn full_screen(&self) -> Option<StreamName> {
+    /// What the window draws alone, over all of itself: it is to fill the
+    /// screen, and its room is what the middle of the window shows. A view
+    /// that reads it is drawn again when any of that changes.
+    ///
+    /// A page has the screen for as long as the state says so: its room may be
+    /// away for a while after a lost connection.
+    pub fn full_screen(&self) -> Option<WholeScreen> {
         let signals = &self.inner.signals;
+        if let Some(page) = self.page_on_screen() {
+            return Some(WholeScreen::Page(page.number));
+        }
         let stream = self.inner.watched.watching.with(|it| it.full_screen)?;
         let shown = !self.onboarding_shown()
             && matches!(signals.switcher.get().view, View::Party(_))
             && signals.party_settings.get().is_none()
             && signals.center.get() == CenterView::Room;
-        shown.then_some(stream)
+        shown.then_some(stream.into())
     }
 
     /// What is watched, for what has to act before any of it is drawn.

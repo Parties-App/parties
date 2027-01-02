@@ -8,16 +8,16 @@ use crate::live::view::{PageEnd, PageStage};
 use crate::model::{CanvasDrawn, StreamName, StreamSource, UserId};
 use parties_core::{PluginPageEnd, ShareKind};
 
-const FIRST: StreamName = (UserId(21), StreamSource::Screen);
-const SECOND: StreamName = (UserId(22), StreamSource::Screen);
-const THIRD: StreamName = (UserId(23), StreamSource::Screen);
+pub const FIRST: StreamName = (UserId(21), StreamSource::Screen);
+pub const SECOND: StreamName = (UserId(22), StreamSource::Screen);
+pub const THIRD: StreamName = (UserId(23), StreamSource::Screen);
 
-const fn watch((owner, source): StreamName) -> Command {
+pub const fn watch((owner, source): StreamName) -> Command {
     Command::WatchStream(owner, source)
 }
 
 /// The page of 1, and two of the three streams beside it.
-fn beside() -> Window {
+pub fn beside() -> Window {
     let mut window = trusting();
     window.streams(3);
     window.go(watch(FIRST));
@@ -32,7 +32,7 @@ fn beside() -> Window {
 
 impl Window {
     /// The window has room for both on its canvas, or for one.
-    fn has_room(&mut self, holds_both: bool) {
+    pub fn has_room(&mut self, holds_both: bool) {
         let drawn = CanvasDrawn {
             holds_both,
             ..CanvasDrawn::default()
@@ -42,7 +42,7 @@ impl Window {
     }
 
     /// Whether the page is drawn, and how many pictures are received.
-    fn receives(&self) -> (bool, usize) {
+    pub fn receives(&self) -> (bool, usize) {
         let seen = self.wish().is_some_and(|wish| wish.seen);
         let wishes = stream_wishes(&self.view, &self.sources);
         // The sound of all of them goes on.
@@ -264,12 +264,12 @@ fn what_was_pressed_last_has_the_room_there_is() {
 #[test]
 fn a_press_for_the_page_gives_the_screen_back() {
     let mut window = beside();
-    window.go(Command::SetStreamFullscreen(Some(FIRST)));
+    window.go(Command::SetFullscreen(Some(FIRST.into())));
     assert_eq!(window.receives(), (false, 1));
-    window.go(Command::SetStreamFullscreen(None));
+    window.go(Command::SetFullscreen(None));
     assert_eq!(window.receives(), (true, 2));
 
-    window.go(Command::SetStreamFullscreen(Some(FIRST)));
+    window.go(Command::SetFullscreen(Some(FIRST.into())));
     window.open_page(1);
     assert_eq!(window.state().watching.full_screen, None);
     assert_eq!(window.receives(), (true, 2));

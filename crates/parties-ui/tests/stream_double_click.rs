@@ -146,7 +146,7 @@ fn it_leads_onto_the_whole_screen_and_back() {
             window.double_click(at);
             assert!(window.on_whole_screen(), "{size:?}: {whose}");
             // What the button asks for, once, and nothing else.
-            assert_eq!(window.asked(), [Command::SetStreamFullscreen(Some(name))]);
+            assert_eq!(window.asked(), [Command::SetFullscreen(Some(name.into()))]);
             assert_eq!(
                 window.shell.bounds("stream-view"),
                 (0.0, 0.0, size.0 as f32, size.1 as f32)
@@ -155,7 +155,7 @@ fn it_leads_onto_the_whole_screen_and_back() {
             // The pointer stands where it stood: over the picture in both.
             window.double_click(at);
             assert!(!window.on_whole_screen(), "{size:?}: {whose}, back");
-            assert_eq!(window.asked(), [Command::SetStreamFullscreen(None)]);
+            assert_eq!(window.asked(), [Command::SetFullscreen(None)]);
             assert_eq!(window.shell.bounds("stream-view"), before);
             // Again, with a pointer that did not move at all.
             for on in [true, false] {

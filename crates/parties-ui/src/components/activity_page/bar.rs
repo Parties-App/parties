@@ -19,7 +19,7 @@ use super::super::{
 };
 use crate::{
     commands::{ActivityCommand, Command},
-    model::ActivityPage,
+    model::{ActivityPage, PageStands, WholeScreen},
     msg,
     theme::{
         Animated, TextRole, Tokens,
@@ -44,7 +44,7 @@ pub(super) fn bar(
     tokens: &Tokens,
     model: &ShellModel,
     (page, width): (&ActivityPage, f32),
-    more: &ElementRef,
+    (more, fill): (&ElementRef, &ElementRef),
 ) -> Row {
     let sign: Element = match &page.picture {
         Some(picture) => sign(tokens, Some(picture), SIGN),
@@ -69,7 +69,8 @@ pub(super) fn bar(
         .spacing(10.0)
         .align_items(Alignment::Center)
         .child(sign)
-        .child(words);
+        .child(words)
+        .with_children(screen_button(tokens, model, page, fill));
     let bar = if is_wide {
         // The window grew while it was open.
         set_if_changed(&model.page_menu_signal(), false);
@@ -96,6 +97,41 @@ pub(super) fn bar(
             Placement::Top,
         ),
     )
+}
+
+/// "Whole screen", and the way back from there. A page that is over has nothing to show
+/// there.
+fn screen_button(
+    tokens: &Tokens,
+    model: &ShellModel,
+    page: &ActivityPage,
+    fill: &ElementRef,
+) -> Option<Element> {
+    if matches!(page.stands, PageStands::Over(_)) {
+        return None;
+    }
+    let (glyph, words, to) = if page.full_screen {
+        let words = msg::activities_page_leave_screen();
+        (Icon::FullscreenExit, words, None)
+    } else {
+        let words = msg::activities_page_whole_screen();
+        let to = WholeScreen::Page(page.number);
+        (Icon::Fullscreen, words, Some(to))
+    };
+    let button = icon_button(
+        tokens,
+        glyph,
+        18.0,
+        tokens.text_secondary,
+        (ACTION, ACTION),
+        RADIUS_CONTROL,
+        tokens.row_hover.fill,
+    );
+    let button = button
+        .id("activity-page-screen")
+        .ref_element(fill.clone())
+        .on_click(model.command_once(Command::SetFullscreen(to)));
+    Some(button.named_among(words, "screen", Placement::Top))
 }
 
 fn end_button(tokens: &Tokens, model: &ShellModel, page: &ActivityPage) -> Button {

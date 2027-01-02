@@ -8,7 +8,7 @@ use crate::{
     commands::Command,
     model::{
         CameraInset, CenterView, Corner, ShareKind, ShellState, StreamName, StreamSource,
-        StreamView, View, has_room_beside,
+        StreamView, View, WholeScreen, has_room_beside,
     },
 };
 
@@ -97,16 +97,7 @@ pub(super) fn apply(state: &mut ShellState, command: Command, camera_corner: &mu
         }
         // The window draws the stream alone; making the window as large as
         // its screen is the shell's.
-        Command::SetStreamFullscreen(None) => state.watching.full_screen = None,
-        Command::SetStreamFullscreen(Some(name)) => {
-            let in_view = state.center == CenterView::Room
-                && matches!(state.switcher.view, View::Party(_))
-                && state.party_settings.is_none();
-            if in_view && state.watching.on_canvas().any(|view| view.name() == name) {
-                state.watching.full_screen = Some(name);
-                super::activities::stream_opened(state);
-            }
-        }
+        Command::SetFullscreen(what) => fill_screen(state, what),
         // The window on the screen is the shell's; the state says that the
         // stream is in one of its own.
         Command::PopOutStream(name) => {
@@ -136,6 +127,32 @@ pub(super) fn apply(state: &mut ShellState, command: Command, camera_corner: &mu
         _ => {}
     }
     follow_cameras(state, *camera_corner);
+}
+
+/// Whether the middle of the window is the voice room.
+pub(super) fn is_room_in_view(state: &ShellState) -> bool {
+    state.center == CenterView::Room
+        && matches!(state.switcher.view, View::Party(_))
+        && state.party_settings.is_none()
+}
+
+/// One thing at a time has the whole screen.
+fn fill_screen(state: &mut ShellState, what: Option<WholeScreen>) {
+    let in_view = is_room_in_view(state);
+    match what {
+        None => {
+            state.watching.full_screen = None;
+            super::activities::leave_screen(state);
+        }
+        Some(_) if !in_view => {}
+        Some(WholeScreen::Page(page)) => super::activities::fill_screen(state, page),
+        Some(WholeScreen::Stream(name)) => {
+            if state.watching.on_canvas().any(|view| view.name() == name) {
+                state.watching.full_screen = Some(name);
+                super::activities::stream_opened(state);
+            }
+        }
+    }
 }
 
 fn with(state: &mut ShellState, name: StreamName, change: impl FnOnce(&mut StreamView)) {

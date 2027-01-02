@@ -231,10 +231,10 @@ fn a_picture_that_stays_is_the_same_one_whatever_comes_and_goes() {
     send(&mut shell, Command::AddStream(streams[1]));
     same(&shell, &three, "one came");
     // One fills the screen and comes back; the others were never away.
-    send(&mut shell, Command::SetStreamFullscreen(Some(streams[2])));
+    send(&mut shell, Command::SetFullscreen(Some(streams[2].into())));
     assert!(has(&mut shell, "stream-view"));
     assert!(!shell.exists("title-bar"), "the panels are not drawn");
-    send(&mut shell, Command::SetStreamFullscreen(None));
+    send(&mut shell, Command::SetFullscreen(None));
     same(&shell, &three, "back from the whole screen");
     // One goes out to a window of its own, and one ends.
     send(&mut shell, Command::PopOutStream(streams[2]));
@@ -406,7 +406,7 @@ fn the_way_back_says_where_it_leads() {
 fn escape_leaves_the_whole_canvas_and_the_whole_screen_first() {
     let mut shell = wide(3);
     let streams = names(&shell);
-    send(&mut shell, Command::SetStreamFullscreen(Some(streams[1])));
+    send(&mut shell, Command::SetFullscreen(Some(streams[1].into())));
     shell.key("Escape");
     assert_eq!(names(&shell), streams);
     assert_eq!(shell.model.full_screen(), None);

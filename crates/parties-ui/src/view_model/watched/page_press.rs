@@ -30,9 +30,17 @@ use super::{
 };
 use crate::view_model::{ShellModel, set_if_changed};
 
+/// A press of the client whose second half may come.
+#[derive(Clone, Copy, PartialEq)]
+struct Pressed {
+    at: Place,
+    /// The page left the whole screen since.
+    left_screen: bool,
+}
+
 pub(super) struct PagePress {
-    /// Where the client was pressed last, as long as a second half may come.
-    place: Signal<Option<Place>>,
+    /// The last one, as long as it may.
+    place: Signal<Option<Pressed>>,
     /// Where a page is pressed, until the root of the window hears of that press too.
     on_page: Mutex<Option<(f32, f32)>>,
     /// Forgets the place.
@@ -66,7 +74,10 @@ impl ShellModel {
             return;
         }
         let standing = self.inner.watched.presses.standing(InWindow::Main);
-        press.place.set(Some(Place::of(event, standing)));
+        press.place.set(Some(Pressed {
+            at: Place::of(event, standing),
+            left_screen: false,
+        }));
         if let Some(ends) = &*lock(&press.ends) {
             ends.restart();
         }
@@ -78,7 +89,7 @@ impl ShellModel {
         let now = Place::of(event, watched.presses.standing(InWindow::Main));
         let place = &watched.page_press.place;
         let pressed = place.get_untracked();
-        if pressed.is_some_and(|pressed| pressed.is_left_on_screen_by(now)) {
+        if pressed.is_some_and(|pressed| pressed.at.is_left_on_screen_by(now)) {
             place.set(None);
         }
     }
@@ -94,7 +105,32 @@ impl ShellModel {
         let watched = &self.inner.watched;
         let pressed = watched.page_press.place.get()?;
         self.window_stands(InWindow::Main, &window());
-        Some(pressed.on_screen_from(watched.presses.standing(InWindow::Main)))
+        Some(self.in_main(pressed))
+    }
+
+    /// The page that had the whole screen gives it back, or is gone.
+    pub(crate) fn page_leaves_the_screen(&self) {
+        let place = &self.inner.watched.page_press.place;
+        if let Some(pressed) = place.get_untracked() {
+            place.set(Some(Pressed {
+                left_screen: true,
+                ..pressed
+            }));
+        }
+    }
+
+    /// Where in the main window nothing takes a press now, for the page left the whole
+    /// screen by one there. Its bar was at the edge of the monitor, and so are the
+    /// buttons of a window that fills it: twice on "Close" would close both. Whoever
+    /// reads it said before where the window is.
+    pub(crate) fn pressed_on_whole_screen(&self) -> Option<(f32, f32)> {
+        let pressed = self.inner.watched.page_press.place.get()?;
+        pressed.left_screen.then(|| self.in_main(pressed))
+    }
+
+    fn in_main(&self, pressed: Pressed) -> (f32, f32) {
+        let presses = &self.inner.watched.presses;
+        pressed.at.on_screen_from(presses.standing(InWindow::Main))
     }
 
     /// Gives it the clock of the main window.

@@ -16,6 +16,7 @@ use parties_plugin_api::page::{Length, Style, TextField};
 use super::{
     board::PageBoard,
     controls::{Change, FieldNote, FieldParts, Typed, change, has_phrase, put_in},
+    focus::choose,
     holders::padding,
     look::Dressed,
     node::{Drawing, NodeView, id_of},
@@ -139,11 +140,7 @@ fn written_in(
         .on_focus(move || {
             let chosen = focus_of.board().focus.chosen_before();
             comes();
-            // What is written in it by now may have no such place.
-            if let Some(chosen) = chosen {
-                let anchor = chosen.anchor.unwrap_or(chosen.caret);
-                let _ = chooses.select(anchor, chosen.caret);
-            }
+            chosen.iter().for_each(|chosen| choose(&chooses, chosen));
         })
         .on_blur(focused(view, of, false))
         .on_input(move |event: TextInputEvent| {

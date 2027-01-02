@@ -3,8 +3,9 @@
 //! the two are the same throughout, so whatever forgets the party is found out.
 //! Whatever came before: nothing runs that the user did not say yes to and ask
 //! for, no page is where the user is not, a press for a page or a stream leaves the
-//! other alone, and what was pressed last has the canvas. The seeds are fixed, so a walk that fails fails again; it says its
-//! seed and its steps.
+//! other alone, what was pressed last has the canvas, and who asked last has the whole
+//! screen. The seeds are fixed, so a walk that fails fails again; it says its seed and
+//! its steps.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,9 +19,11 @@ use parties_core::{PageCodeName, ShareKind as VideoKind};
 use parties_store::settings::TrustedPlugin;
 
 mod canvas;
+mod person;
+mod screen;
 mod steps;
 
-use self::canvas::Presses;
+use self::person::Person;
 use self::steps::{Becomes, Late, Step};
 
 const WALKS: u64 = 600;
@@ -41,40 +44,6 @@ fn party_of(id: PartyId) -> Party {
     usize::try_from(id.0 - 1).unwrap()
 }
 
-/// What the user wants, as far as they can know it themselves.
-#[derive(Default)]
-struct Person {
-    /// The plugins and makers they said yes to, each in its party.
-    agreed: BTreeSet<(Party, String, String)>,
-    /// The activity whose page they asked for last, until it is there, or they
-    /// closed it, said no or turned elsewhere.
-    wants: Option<(Party, u64)>,
-    wanted_at: u32,
-    /// What they started last, until they pressed what leads elsewhere.
-    started: Option<(Party, u64, String)>,
-    started_at: u32,
-    /// The party they watch a stream in.
-    watches: Option<Party>,
-    /// The press for a channel that is not answered, and where it leads.
-    way: Option<(u32, Party, u64)>,
-    /// The channel they left, until the party says that they are elsewhere.
-    left: Option<(Party, u64)>,
-    /// What the question on show asks about.
-    asked: Option<(Party, u64)>,
-    /// The page that is on the canvas.
-    front: Option<u64>,
-    presses: Presses,
-}
-
-impl Person {
-    /// They asked for this page, and for nothing they asked for before.
-    fn wants(&mut self, activity: (Party, u64)) {
-        self.wants = Some(activity);
-        self.wanted_at = self.presses.now();
-        self.started = None;
-    }
-}
-
 /// How often what the walks are about came up.
 #[derive(Debug, Default)]
 struct Seen {
@@ -87,6 +56,10 @@ struct Seen {
     ended: u32,
     /// Steps after which a page and a stream were on the canvas.
     both: u32,
+    /// Steps after which a page had the whole screen.
+    on_screen: u32,
+    /// Ways Back and Forward again, or the other way round, to where they were.
+    round_trips: u32,
 }
 
 struct Walk {
@@ -242,6 +215,7 @@ impl Walk {
                 self.person.wants = None;
                 self.person.started = None;
                 self.person.left = self.voice_room();
+                self.person.fills = None;
             }
             Command::ShowChat | Command::ShowView(View::Home) => self.person.wants = None,
             Command::ShowView(View::Party(party)) if *party != id_of(front) => {
@@ -252,6 +226,8 @@ impl Walk {
             }
             _ => {}
         }
+        let looked_at = self.place();
+        let fills = self.page_fills(&command);
         // What they want is still to come, or is asked: a start is beside it.
         let has = self.window.page().filter(|page| page.on_canvas);
         let has = has.map(|page| (party_of(page.activity.party), page.activity.id));
@@ -260,9 +236,10 @@ impl Walk {
         let is_beside = comes || self.person.asked.is_some();
         self.window.go(command.clone());
         if matches!(command, Command::GoBack | Command::GoForward) {
-            self.travelled(front);
+            self.travelled(front, looked_at);
         }
         self.leaves_alone(&command, &before);
+        self.asked_for_the_screen(&command, fills);
         // A start that is under way is not pressed again.
         if self.takes_effects() {
             self.person.started = started.filter(|_| !is_beside);
@@ -272,138 +249,8 @@ impl Walk {
             let page = self.window.page().filter(|page| page.on_canvas);
             let page = page.expect("it opens at once");
             assert_eq!((page.activity.party, page.activity.id), (id_of(front), id));
+            self.person.presses.page_came(self.person.presses.now());
         }
-    }
-
-    /// They went back or forward from the party `front`. What they see now is where
-    /// they look, and the streams of the place are of the channel they are in.
-    fn travelled(&mut self, front: Party) {
-        let state = self.window.state();
-        let is_here = state.switcher.view == View::Party(id_of(front));
-        let looks = is_here && state.party_settings.is_none() && state.center == CenterView::Room;
-        if !looks {
-            self.person.wants = None;
-        }
-        if !self.canvas().streams.is_empty() {
-            self.person.watches = self.voice_room().map(|(party, _)| party);
-        }
-    }
-
-    /// The voice channel the parties have them in.
-    fn voice_room(&self) -> Option<(Party, u64)> {
-        let sessions = self.window.sources.sessions.iter().enumerate();
-        let mut rooms = sessions.filter_map(|(at, one)| Some((at, one.data.own_room()?)));
-        rooms.next()
-    }
-
-    /// The channel of this party they are going to, or are in and did not leave.
-    fn heads_for(&mut self, party: Party) -> Option<u64> {
-        let (at, room) = match self.person.way {
-            Some((_, at, room)) => (at, room),
-            None => (party, self.data(party).own_room()?),
-        };
-        let is_left = self.person.way.is_none() && self.person.left == Some((party, room));
-        (at == party && !is_left).then_some(room)
-    }
-
-    fn wants_no_more(&mut self, activity: (Party, u64)) {
-        self.person.wants.take_if(|wanted| *wanted == activity);
-    }
-
-    /// The page that is open leaves the middle of the room.
-    fn puts_away(&mut self) {
-        if let Some(page) = self.window.page().filter(|page| page.on_canvas) {
-            self.wants_no_more((party_of(page.activity.party), page.activity.id));
-        }
-    }
-
-    /// What the user sees happen: a question is there or gone, and a page is in the
-    /// middle of the room. What they asked for is not asked for any more when they
-    /// have it.
-    fn sees(&mut self, state: &ShellState) {
-        let asks = match &state.prompt {
-            Some(Prompt::Confirm(Confirm {
-                action: ConfirmAction::OpenActivity(of),
-                ..
-            })) => Some((party_of(of.party), of.id)),
-            _ => None,
-        };
-        let before = std::mem::replace(&mut self.person.asked, asks);
-        if asks.is_some() && asks != before {
-            self.person.started = None;
-        }
-        let page = self.window.view.activities.pages.open();
-        let page = page.map(|page| {
-            let party = party_of(page.of.activity.party);
-            (page.number().0, page.in_front, (party, page.of.activity.id))
-        });
-        let has_opened = page.is_some_and(|(number, ..)| number != self.last);
-        if let Some(before) = before.filter(|_| asks.is_none() && !has_opened) {
-            self.wants_no_more(before);
-        }
-        let in_front = page.filter(|(_, in_front, _)| *in_front);
-        if let Some((number, _, activity)) = in_front.filter(|_| !has_opened) {
-            let is_back = self.person.front != Some(number);
-            let is_asked_for = self.person.wants == Some(activity);
-            assert!(!is_back || is_asked_for, "{activity:?} comes back");
-            if is_asked_for {
-                self.person.presses.page_came(self.person.wanted_at);
-            }
-            if !self.is_on_the_way() {
-                self.wants_no_more(activity);
-            }
-        }
-        self.person.front = in_front.map(|(number, ..)| number);
-    }
-
-    /// The user reads the question and says yes to what it names.
-    fn says_yes(&mut self) {
-        let Some(Prompt::Confirm(confirm)) = self.window.state().prompt else {
-            return;
-        };
-        let of = match confirm.action {
-            ConfirmAction::OpenActivity(of) => of,
-            ConfirmAction::EndActivity(of) => {
-                return self.wants_no_more((party_of(of.party), of.id));
-            }
-            _ => return,
-        };
-        let party = party_of(of.party);
-        let (_, after) = confirm.body.split_once(" was made by ").expect("its maker");
-        let (maker, _) = after.split_once(" and comes from ").expect("its party");
-        let found = self.data(party).plugins.activities.get(of.id);
-        let plugin = found.expect("it is still there").plugin_id.clone();
-        let yes = (party, plugin, maker.to_owned());
-        // What they said of the same plugin of another maker is over.
-        let agreed = &mut self.person.agreed;
-        agreed.retain(|(at, plugin, _)| (*at, plugin) != (yes.0, &yes.1));
-        agreed.insert(yes);
-        self.person.wants((party, of.id));
-        self.seen.questions += 1;
-    }
-
-    /// The activity of a press that has nothing to wait for: the user is in its
-    /// channel, may use it, and said yes to what it is now.
-    fn goes_straight(&mut self, command: &Command) -> Option<u64> {
-        let Command::Activities(ActivityCommand::Open(of)) = command else {
-            return None;
-        };
-        if self.window.view.front != Some(of.party.0) || self.person.way.is_some() {
-            return None;
-        }
-        let party = self.in_front();
-        let data = self.data(party);
-        let activity = data.plugins.activities.get(of.id)?.clone();
-        let code = code_of(data.plugins.running.get(&activity.plugin_id)?)?;
-        let is_connected = data.connection.is_connected();
-        let role = data.roles.get(data.everyone_role_id)?;
-        let may = Permissions::from_bits_truncate(role.permissions);
-        let may = may.contains(Permissions::USE_ACTIVITIES);
-        let is_here = is_connected && self.heads_for(party) == Some(activity.channel_id);
-        let maker = (*self.makers.get(&(party, code))?).to_owned();
-        let yes = (party, activity.plugin_id.clone(), maker);
-        let is_agreed = self.person.agreed.contains(&yes);
-        (is_here && may && is_agreed).then_some(of.id)
     }
 
     fn holds(&mut self) {
@@ -417,6 +264,7 @@ impl Walk {
             let of = self.person.watches.map(id_of);
             assert_eq!(of, Some(party), "streams of another party");
         }
+        self.is_on_the_screen();
         let canvas = self.canvas();
         let has_both = canvas.page.is_some() && !canvas.streams.is_empty();
         self.seen.both += u32::from(has_both);
@@ -487,30 +335,6 @@ impl Walk {
             "nobody said yes: {yes:?}"
         );
     }
-
-    /// A page that opened now is one the user asked for.
-    fn is_wanted(&mut self, party: Party, (id, room): (u64, u64), plugin: &str) {
-        // What they started opens only under their eyes, and nothing under a dialog
-        // but what they pressed just now.
-        assert!(!self.has_dialog || self.presses, "under a dialog");
-        let looks = self.window.wish().is_some_and(|wish| wish.seen);
-        let is_asked_for = self.person.wants == Some((party, id));
-        let place = (party, room, plugin.to_owned());
-        let activity = self.data(party).plugins.activities.get(id).cloned();
-        let is_mine = activity.is_some_and(|one| one.started_by == ME);
-        let has_begun = is_mine && self.person.started.as_ref() == Some(&place) && looks;
-        assert!(is_asked_for || has_begun, "nobody asked for {party} {id}");
-        let press = if is_asked_for {
-            self.person.wanted_at
-        } else {
-            self.person.started_at
-        };
-        self.person.presses.page_came(press);
-        self.wants_no_more((party, id));
-        self.person.started = None;
-        self.seen.opened += 1;
-        self.seen.begun += u32::from(!is_asked_for);
-    }
 }
 
 /// The first byte of the hash of its code, which are all the same here.
@@ -554,6 +378,8 @@ fn whatever_happens_no_page_is_where_it_was_not_asked_for() {
         seen.from_afar += walk.seen.from_afar;
         seen.ended += walk.seen.ended;
         seen.both += walk.seen.both;
+        seen.on_screen += walk.seen.on_screen;
+        seen.round_trips += walk.seen.round_trips;
     }
     let least = [
         (seen.opened, 500),
@@ -562,6 +388,8 @@ fn whatever_happens_no_page_is_where_it_was_not_asked_for() {
         (seen.from_afar, 30),
         (seen.ended, 20),
         (seen.both, 500),
+        (seen.on_screen, 300),
+        (seen.round_trips, 50),
     ];
     assert!(least.iter().all(|(had, least)| had >= least), "{seen:?}");
 }

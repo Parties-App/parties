@@ -173,6 +173,17 @@ fn parts_that_are_compiled_already_give_the_same_package() {
     assert!(output.status.success(), "{}", said(&output));
     assert!(fs::read(&file).expect("a package") == *bytes);
 
+    // Nor is it refused where the home is called as a folder of the code is, or
+    // is all of a disk.
+    for home in ["/build", "/src", "/root", "D:\\"] {
+        let arguments: [&dyn AsRef<Path>; 6] =
+            [&folder, &file, &"--server", &server, &"--client", &client];
+        let mut pack = command(place.path(), &arguments);
+        let output = pack.env("HOME", home).env("USERPROFILE", home).output();
+        let output = output.expect("parties-pack");
+        assert!(output.status.success(), "{home}: {}", said(&output));
+    }
+
     fs::remove_file(&file).expect("it was written");
     let module = place.path().join("module.wasm");
     for (code, why) in [
@@ -284,6 +295,7 @@ fn what_an_author_has_to_know_of_is_no_package() {
         "cards 0.1.0: no text of its licence",
         "taken for somebody else's",
         "give it the same `authors` and `license`",
+        "package/LICENSES.txt",
     ]);
 
     // A lock file of before.

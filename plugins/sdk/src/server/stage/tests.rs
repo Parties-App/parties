@@ -16,6 +16,9 @@ impl Talk for Words {
     type FromServer = String;
 }
 
+/// How many alarms "crowd" sets.
+const CROWD: u32 = 20;
+
 /// Writes down what it hears and when, and does what it is told to.
 struct Diary {
     /// The names of the events, and what was in them.
@@ -25,14 +28,15 @@ struct Diary {
 
 impl ServerPart for Diary {
     type Talk = Words;
-    type Alarm = u32;
+    /// After how many milliseconds it is set again, and which of them it is.
+    type Alarm = (u32, u32);
 
     fn start(party: &mut Party<Self>) -> crate::Result<Self> {
         if party.setting("broken").is_some() {
             Err("it is broken")?;
         }
         if party.setting("impatient").is_some() {
-            party.wake_at(0, party.now())?;
+            party.wake_at((0, 0), party.now())?;
         }
         Ok(Self {
             heard: Vec::new(),
@@ -50,7 +54,7 @@ impl ServerPart for Diary {
         let what = match &event {
             Event::Message(view, text) => format!("{} says {text}", view.member.id),
             Event::Garbled(view, why) => format!("{} says none: {why}", view.member.id),
-            Event::Alarm(alarm) => format!("alarm {alarm}"),
+            Event::Alarm((ms, _)) => format!("alarm {ms}"),
             Event::ActivityStarted(activity) => format!("{name}, resumed: {}", activity.resumed),
             _ => name,
         };
@@ -58,7 +62,13 @@ impl ServerPart for Diary {
         match event {
             Event::Message(_, text) => match text.split_once(' ') {
                 // "every 100": an alarm that sets itself again.
-                Some(("every", ms)) => party.wake_at(ms.parse()?, party.now())?,
+                Some(("every", ms)) => party.wake_at((ms.parse()?, 0), party.now())?,
+                // "crowd 0": twenty of them at once.
+                Some(("crowd", ms)) => {
+                    for number in 0..CROWD {
+                        party.wake_at((ms.parse()?, number), party.now())?;
+                    }
+                }
                 Some(("fail", why)) => Err(why)?,
                 Some(("start", channel)) => {
                     party
@@ -67,7 +77,9 @@ impl ServerPart for Diary {
                 }
                 _ => {}
             },
-            Event::Alarm(ms) => party.wake_at(ms, party.now() + u64::from(ms))?,
+            Event::Alarm((ms, number)) => {
+                party.wake_at((ms, number), party.now() + u64::from(ms))?;
+            }
             Event::Stopping => self.is_last_heard = true,
             _ => {}
         }
@@ -330,6 +342,41 @@ fn each_gets_its_turn() {
         };
         assert_eq!(count("3 says number"), 50);
         assert!(count("alarm 0") >= 50, "{}", count("alarm 0"));
+    }
+}
+
+/// A turn of the server takes 15 ms on some systems. Many alarms at one moment do
+/// not wait for one each.
+#[test]
+fn alarms_at_one_moment_come_at_that_moment() {
+    let party = TestParty::new();
+    let begin = party.now();
+    let events = vec![
+        (begin, opened(3)),
+        (begin, said(3, "crowd 50")),
+        (begin + 120, Given::Stopping),
+    ];
+    let heard = live_through(&party, events, true);
+    let rings = heard.iter().filter(|(_, what)| what == "alarm 50");
+    let rings: Vec<u64> = rings.map(|(at, _)| at - begin).collect();
+    // Each round is all of them: the one behind the event, and two that wait.
+    let expected = [0, 50, 100].map(|at| [at; CROWD as usize]);
+    assert_eq!(rings, expected.concat());
+}
+
+/// As many that are always due are one round between two events.
+#[test]
+fn an_event_comes_after_every_round() {
+    for is_ready in [false, true] {
+        let party = TestParty::new();
+        let begin = party.now();
+        let mut events = vec![(begin, opened(3)), (begin, said(3, "crowd 0"))];
+        events.extend((0..50).map(|_| (begin, said(3, "next"))));
+        events.push((begin, Given::Stopping));
+        let heard = live_through(&party, events, is_ready);
+        let rounds = heard.split(|(_, what)| what != "alarm 0");
+        let rounds: Vec<usize> = rounds.map(<[_]>::len).filter(|len| *len > 0).collect();
+        assert_eq!(rounds, [CROWD as usize; 51], "{is_ready}");
     }
 }
 

@@ -26,15 +26,17 @@ impl<S: ServerPart> Stage<S> {
         }
     }
 
-    /// Hands on the earliest alarm whose time has come. False when there is
-    /// none.
+    /// Hands on every alarm whose time has come. One that is set meanwhile waits
+    /// for the next round, or there might be no end to this one. False when there
+    /// is none.
     pub(crate) async fn ring(&mut self) -> bool {
-        let now = self.party.now();
-        let Some(alarm) = self.party.alarms.take_due(now) else {
-            return false;
-        };
-        self.hand_on(Event::Alarm(alarm)).await;
-        true
+        let round = self.party.alarms.round(self.party.now());
+        let mut has_rung = false;
+        while let Some(alarm) = self.party.alarms.take(&round) {
+            self.hand_on(Event::Alarm(alarm)).await;
+            has_rung = true;
+        }
+        has_rung
     }
 
     /// How long it is until the next alarm.
@@ -129,9 +131,11 @@ pub async fn run<S: ServerPart>(mut events: super::Events) -> Result<(), String>
 #[cfg(any(target_family = "wasm", test))]
 const LONGEST_SLEEP_MS: u64 = 3_600_000;
 
-/// How long an alarm waits that is due already. The next event is there only
-/// after the part has stood still for a moment, so this is a turn of the server:
-/// without it an alarm that is always due keeps every event from coming.
+/// How long a round of alarms waits that are due already. The next event is there
+/// only after the part has stood still for a moment, so this is a turn of the
+/// server: without it an alarm that is always due keeps every event from coming.
+/// It is the least that can be asked for. On Windows it becomes about 15 ms, and
+/// so there is one for a round and not for each alarm.
 #[cfg(any(target_family = "wasm", test))]
 const TURN_MS: u64 = 1;
 
@@ -150,15 +154,15 @@ async fn live<S: ServerPart>(
         if is_last {
             return;
         }
-        // One of them, and then the next event: many events do not keep an
-        // alarm from coming.
+        // A round of them, and then the next event: many events do not keep the
+        // alarms from coming.
         stage.ring().await;
         came = until_event(stage, next(), &sleep).await;
     }
 }
 
-/// Waits for the next event and hands on the alarms until then, each after a
-/// turn of the server. The wait for the event is never given up: what it has
+/// Waits for the next event and hands on the alarms until then, each round after
+/// a turn of the server. The wait for the event is never given up: what it has
 /// already would be lost.
 #[cfg(any(target_family = "wasm", test))]
 async fn until_event<S: ServerPart>(

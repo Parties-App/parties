@@ -81,8 +81,9 @@ pub(crate) fn check(part: &'static str, code: &[u8]) -> Result<(), Error> {
 /// The most bytes of a path that are looked at and shown.
 const MAX_SHOWN: usize = 200;
 
-/// The first path in the code that has the home folder in it, or a folder that
-/// is called as the home folder is: most are called as their owner.
+/// The first path in the code that has the home folder in it, or, in one of the
+/// usual places ([`is_in_a_path`]), a folder that is called as the home folder
+/// is: most are called as their owner.
 ///
 /// Slashes of both kinds are the same here, and so are large and small letters:
 /// Windows takes either, and programs write either.
@@ -94,14 +95,22 @@ fn trace_of(home: &str, code: &[u8]) -> Option<String> {
     let text: Vec<u8> = code.iter().map(plain).collect();
     let home: Vec<u8> = home.trim_end_matches(['/', '\\']).bytes().collect();
     let home: Vec<u8> = home.iter().map(plain).collect();
-    let name = home.rsplit(|byte| *byte == b'/').next()?;
-    if name.is_empty() {
-        return None;
-    }
+    // A home that is all of a disk, as in some containers, is in every path.
+    let last = home.iter().rposition(|byte| *byte == b'/')?;
+    let (above, name) = (&home[..last], &home[last + 1..]);
     // `/home/ann` is not the folder of Annika.
     let goes_on = |byte: &u8| byte.is_ascii_alphanumeric() || b"_-".contains(byte) || *byte >= 0x80;
     let is_whole = |at: &usize| !text.get(at + home.len()).is_some_and(goes_on);
-    let of_home = places(&text, &home).find(is_whole).map(|at| (at, at));
+    // `/build` is a home in some containers, and is in `target/build/` too. So a
+    // single folder has to begin a path. `c:/users/ann` and `/home/ann` are
+    // nothing else, and are found behind a letter as well: texts lie in the code
+    // side by side, and one may have its length as a byte before it.
+    let begins = |at: &usize| {
+        let before = at.checked_sub(1).map(|before| &text[before]);
+        !above.is_empty() || !before.is_some_and(|byte| goes_on(byte) || b"./".contains(byte))
+    };
+    let of_home = places(&text, &home).find(|at| is_whole(at) && begins(at));
+    let of_home = of_home.map(|at| (at, at));
     let folder = [b"/", name, b"/"].concat();
     let of_name = places(&text, &folder).map(|at| (begin(&text, at), at));
     let mut of_name = of_name.filter(|(begin, at)| is_in_a_path(&text[*begin..*at]));
@@ -217,6 +226,19 @@ mod tests {
         );
         assert!(trace("/root", "/root/a.rs").is_some());
         assert!(trace("/root", "/root").is_some());
+        for home in ["/build", "/src", "/root"] {
+            let path = format!("{home}/a.rs");
+            assert_eq!(trace(home, &path).as_deref(), Some(&*path));
+        }
+        // Texts lie side by side. Before one of 97 bytes may stand an `a`.
+        for (home, code) in [
+            (home, "a valueC:\\Users\\Olena"),
+            (home, "a valueC:\\Users\\Olena\\a.rs"),
+            ("/home/ann", "a/home/ann/a.rs"),
+            ("/data/ann", "a/data/ann/a.rs"),
+        ] {
+            assert!(trace(home, code).is_some(), "{code}");
+        }
     }
 
     /// People are called as folders of a program are.
@@ -237,7 +259,23 @@ mod tests {
         }
         assert_eq!(trace("/home/ann", "/home/annika/a.rs"), None);
         assert_eq!(trace("/root", "https://example.org/rooted"), None);
-        // A computer may say nothing of a home.
-        assert_eq!(trace("/", "/home/olena/a.rs"), None);
+        // Homes of containers, which are called as folders of a build are.
+        for (home, code) in [
+            (
+                "/build",
+                "target\\wasm32-wasip2\\release\\build\\sdk\\out/server.rs",
+            ),
+            ("/src", "/rustc/0123/library/core/src/str/lossy.rs"),
+            ("/root", "a tree/root/a.rs"),
+            ("/src", "https://src/a"),
+        ] {
+            assert_eq!(trace(home, code), None, "{home}");
+        }
+        // A computer may say nothing of a home, or that it is all of a disk.
+        for home in ["", "/", "D:\\", "D:"] {
+            for code in ["/home/olena/a.rs", "D:\\work\\a.rs", "d: match edge {"] {
+                assert_eq!(trace(home, code), None, "{home}");
+            }
+        }
     }
 }

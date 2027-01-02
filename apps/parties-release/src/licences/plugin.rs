@@ -107,17 +107,26 @@ fn shown((name, version): &Id) -> String {
     format!("{name} {version}")
 }
 
-/// What is missing may be missing from a crate the author wrote.
+/// The error is written for who makes Parties. This says what the author of a
+/// plugin can do. What is missing may also be missing from a crate they wrote.
 fn with_advice(error: ReleaseError, others: &[String]) -> ReleaseError {
-    if others.is_empty() {
+    let ReleaseError::Refused(what) = error else {
         return error;
+    };
+    let mut said = format!(
+        "{what}\nFor a plugin of your own, leave the source of Parties as it is and write \
+         `package/LICENSES.txt` yourself, with the licences of everything that is compiled in. It is \
+         then taken in place of this one"
+    );
+    if !others.is_empty() {
+        let others = others.join(", ");
+        said += &format!(
+            "\nIn the folder of the plugin and taken for somebody else's, because the authors or \
+             the licence are not those of the plugin: {others}. If you wrote it, give it the same \
+             `authors` and `license` as the plugin"
+        );
     }
-    let others = others.join(", ");
-    ReleaseError::refused(format!(
-        "{error}\nIn the folder of the plugin and taken for somebody else's, because the authors or \
-         the licence are not those of the plugin: {others}. If you wrote it, give it the same \
-         `authors` and `license` as the plugin"
-    ))
+    ReleaseError::refused(said)
 }
 
 /// Whose a crate is.
@@ -222,6 +231,20 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn who_writes_a_plugin_is_told_what_they_can_do() {
+        let error = || ReleaseError::refused("one 1.0.0: no text of its licence");
+        for (others, is_beside) in [(&[][..], false), (&["cards 0.1.0".to_owned()], true)] {
+            let said = with_advice(error(), others).to_string();
+            assert!(said.starts_with("one 1.0.0: no text of its licence\n"));
+            assert!(
+                said.contains("write `package/LICENSES.txt` yourself"),
+                "{said}"
+            );
+            assert_eq!(said.contains("If you wrote it"), is_beside, "{said}");
+        }
+    }
 
     #[test]
     fn what_lies_with_the_plugin_is_the_authors_when_nothing_speaks_against_it() {

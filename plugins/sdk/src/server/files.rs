@@ -53,8 +53,8 @@ impl std::fmt::Display for FileError {
             Self::Name(name) => write!(
                 formatter,
                 "nothing can be kept under the name {name:?}: one has 1 to {MAX_FILE_NAME_LEN} \
-                 letters from a to z, digits, `-`, `_` and `.`, without a dot at either end, and is \
-                 no device of Windows (con, nul, com1)"
+                 letters from a to z, digits, `-`, `_` and `.`, without a dot at either end and \
+                 without `{BESIDE}` at the end, and is no device of Windows (con, nul, com1)"
             ),
             Self::Io(path, error) => write!(formatter, "{}: {error}", path.display()),
             Self::Damaged(path) => write!(formatter, "{} is damaged", path.display()),
@@ -84,8 +84,8 @@ pub(super) fn place_of(folder: &Path, name: &str) -> Result<PathBuf, FileError> 
         && name.bytes().all(letter)
         && !name.starts_with('.')
         && !name.ends_with('.')
-        // The next value of another one.
-        && !name.ends_with(BESIDE)
+        // The next value of another one. Windows takes large letters for small.
+        && !name.to_ascii_lowercase().ends_with(BESIDE)
         && !is_device(name);
     if is_one {
         Ok(folder.join(name))
@@ -182,7 +182,7 @@ mod tests {
         let long = "x".repeat(MAX_FILE_NAME_LEN + 1);
         let wrong = [
             "", ".", "..", "../x", "a/b", "/a", "a\\b", "c:", "a:b", ".a", "a.", "a ", "a\n", "ж",
-            "con", "NUL.txt", "com1", "a.new", ".new", &long,
+            "con", "NUL.txt", "com1", "a.new", "a.NEW", "a.New", ".new", &long,
         ];
         for name in wrong {
             let refused = place_of(folder, name);
@@ -190,6 +190,8 @@ mod tests {
                 matches!(&refused, Err(FileError::Name(one)) if one == name),
                 "{name}"
             );
+            let said = refused.expect_err("it is refused").to_string();
+            assert!(said.contains("without `.new` at the end"), "{said}");
         }
     }
 

@@ -106,8 +106,8 @@ fn serve(
         transport: server_transport(CongestionControl::default()),
         // A refused sign-in must not slow the next attempt of a test down.
         limits: NetLimits {
-            auth_backoff_base: Duration::from_millis(1),
-            auth_backoff_max: Duration::from_millis(1),
+            auth_backoff_base: Duration::ZERO,
+            auth_backoff_max: Duration::ZERO,
             ..NetLimits::default()
         },
         files_dir: dir.path().join("files"),

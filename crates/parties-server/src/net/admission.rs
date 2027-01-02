@@ -67,11 +67,14 @@
 //! right; so for passwords the lockout of everyone stays, and a server
 //! that fears being kept from growing that way uses join codes.
 
+mod address;
+
 use core::net::IpAddr;
 use std::collections::{BTreeMap, HashMap};
 
 use tokio::sync::oneshot;
 
+pub use self::address::AddressKey;
 use super::limits::{NEW_IDENTITY_WINDOW, NetLimits, UNAUTHENTICATED_GRACE};
 
 /// What to do with a connection attempt.
@@ -158,48 +161,6 @@ pub struct Lockout {
     pub until_us: i64,
 }
 
-/// The key of an address: IPv4 as it is, IPv6 by its /64, an IPv4 address
-/// mapped into IPv6 as IPv4.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum AddressKey {
-    /// An IPv4 address.
-    V4([u8; 4]),
-    /// The first 64 bits of an IPv6 address.
-    V6([u8; 8]),
-}
-
-impl AddressKey {
-    /// The key of an address.
-    #[must_use]
-    pub fn of(address: IpAddr) -> Self {
-        match address {
-            IpAddr::V4(v4) => Self::V4(v4.octets()),
-            IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-                Some(v4) => Self::V4(v4.octets()),
-                None => {
-                    let octets = v6.octets();
-                    let mut prefix = [0; 8];
-                    prefix.copy_from_slice(&octets[..8]);
-                    Self::V6(prefix)
-                }
-            },
-        }
-    }
-
-    /// The address range as text, for the audit log.
-    #[must_use]
-    pub fn describe(&self) -> String {
-        match self {
-            Self::V4(octets) => IpAddr::from(*octets).to_string(),
-            Self::V6(prefix) => {
-                let mut octets = [0; 16];
-                octets[..8].copy_from_slice(prefix);
-                format!("{}/64", IpAddr::from(octets))
-            }
-        }
-    }
-}
-
 /// A count of events within a window that starts at the first of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Window {
@@ -233,10 +194,9 @@ impl Window {
 pub enum HandshakeEnd {
     /// The session was admitted.
     Session,
-    /// The login was refused for what the peer is or presented, or did not
-    /// verify: this starts or lengthens the delay of the address.
-    Failed,
-    /// Neither: a deadline, a client that went away, a full server.
+    /// It was not: a deadline, a client that went away, a full server, a
+    /// refused login. One that is held against the address was counted when
+    /// it was refused ([`AddressTable::login_failed`]).
     Abandoned,
 }
 
@@ -507,8 +467,6 @@ impl AddressTable {
 
     /// What the end of a handshake says about `key`.
     fn outcome(&mut self, key: AddressKey, end: HandshakeEnd, now_us: i64) {
-        let base = micros(self.limits.auth_backoff_base);
-        let max = micros(self.limits.auth_backoff_max);
         // Made again if a place that was taken was all it said.
         let Some(entry) = self.entry(key, now_us) else {
             return;
@@ -520,15 +478,27 @@ impl AddressTable {
                 entry.auth_failures = 0;
                 entry.backoff_until_us = None;
             }
-            HandshakeEnd::Failed => {
-                entry.auth_failures = entry.auth_failures.saturating_add(1);
-                let doublings = entry.auth_failures.saturating_sub(1).min(32);
-                let delay = base.saturating_mul(1_i64 << doublings).min(max);
-                entry.backoff_until_us = Some(now_us.saturating_add(delay));
-            }
             HandshakeEnd::Abandoned => {}
         }
         self.forget_blank(key);
+    }
+
+    /// A login from `address` was refused for what the peer is or presented,
+    /// or did not verify: this starts or lengthens the delay of the address.
+    ///
+    /// Said when the login is refused, not when its handshake has ended:
+    /// that waits for the client to take the answer, and by then somebody
+    /// else behind the address may have signed in, who would be delayed.
+    pub fn login_failed(&mut self, address: IpAddr, now_us: i64) {
+        let base = micros(self.limits.auth_backoff_base);
+        let max = micros(self.limits.auth_backoff_max);
+        let Some(entry) = self.entry(AddressKey::of(address), now_us) else {
+            return;
+        };
+        entry.auth_failures = entry.auth_failures.saturating_add(1);
+        let doublings = entry.auth_failures.saturating_sub(1).min(32);
+        let delay = base.saturating_mul(1_i64 << doublings).min(max);
+        entry.backoff_until_us = Some(now_us.saturating_add(delay));
     }
 
     /// An authenticated connection ended.
@@ -678,13 +648,15 @@ mod tests {
         // The world told it `BANNED` (a banned key): a failed
         // authentication.
         assert_eq!(table.attempt(banned, true, 0), Attempt::Accept);
-        table.handshake_ended(banned, true, HandshakeEnd::Failed, 0);
+        table.login_failed(banned, 0);
+        table.handshake_ended(banned, true, HandshakeEnd::Abandoned, 0);
         assert_eq!(
             table.attempt(banned, true, base - 1),
             Attempt::Refuse(RefuseReason::Backoff)
         );
         assert_eq!(table.attempt(banned, true, base), Attempt::Accept);
-        table.handshake_ended(banned, true, HandshakeEnd::Failed, base);
+        table.login_failed(banned, base);
+        table.handshake_ended(banned, true, HandshakeEnd::Abandoned, base);
         // The delay doubles.
         assert_eq!(
             table.attempt(banned, true, base * 3 - 1),
@@ -816,7 +788,8 @@ mod tests {
         assert_eq!(table.unauthenticated(), 4);
 
         let _taker = take(&mut table, ip("192.0.2.5"), grace + 1);
-        table.place_ended(&guess, HandshakeEnd::Failed, grace + 1);
+        table.login_failed(guesser, grace + 1);
+        table.place_ended(&guess, HandshakeEnd::Abandoned, grace + 1);
         assert_eq!(
             table.attempt(guesser, true, grace + 2),
             Attempt::Refuse(RefuseReason::Backoff)
@@ -867,7 +840,8 @@ mod tests {
         let mut now = 0;
         for expected in [1, 2, 4, 8, 16, 32, 60, 60] {
             assert_eq!(table.attempt(a, true, now), Attempt::Accept);
-            table.handshake_ended(a, true, HandshakeEnd::Failed, now);
+            table.login_failed(a, now);
+            table.handshake_ended(a, true, HandshakeEnd::Abandoned, now);
             assert_eq!(
                 table.attempt(a, true, now + expected * S - 1),
                 Attempt::Refuse(RefuseReason::Backoff)
@@ -882,6 +856,21 @@ mod tests {
         table.handshake_ended(a, true, HandshakeEnd::Abandoned, now);
         // A deadline is no failed authentication.
         assert_eq!(table.attempt(a, true, now), Attempt::Accept);
+    }
+
+    #[test]
+    fn the_end_of_a_refused_handshake_delays_nobody_who_came_after_it() {
+        let mut table = table();
+        let home = ip("192.0.2.1");
+        let base = micros(table.limits.auth_backoff_base);
+        assert_eq!(table.attempt(home, true, 0), Attempt::Accept);
+        table.login_failed(home, 0);
+        // The client is gone without a word, so the server still waits for
+        // it to take the answer, while somebody else at home signs in.
+        assert_eq!(table.attempt(home, true, base), Attempt::Accept);
+        table.handshake_ended(home, true, HandshakeEnd::Session, base);
+        table.handshake_ended(home, true, HandshakeEnd::Abandoned, base + 1);
+        assert_eq!(table.attempt(home, true, base + 2), Attempt::Accept);
     }
 
     const PASSWORD: CredentialKind = CredentialKind::Password;

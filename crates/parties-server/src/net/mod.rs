@@ -229,7 +229,7 @@ pub(crate) struct Counters {
     pub newcomers_refused: AtomicU64,
     /// Handshakes that ended in a session.
     pub sessions_admitted: AtomicU64,
-    /// Handshakes that ended in a failed authentication.
+    /// Connections turned down for their login, counted before they are told.
     pub auth_failed: AtomicU64,
     /// Handshakes that ended otherwise: a deadline, a client that left.
     pub handshakes_abandoned: AtomicU64,

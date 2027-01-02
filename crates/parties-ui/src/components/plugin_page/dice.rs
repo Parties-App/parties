@@ -15,4 +15,8 @@ impl Dice {
     pub fn hits(&mut self, percent: u64) -> bool {
         self.throw(100) < percent
     }
+
+    pub fn one_of<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.throw(of.len() as u64) as usize]
+    }
 }

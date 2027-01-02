@@ -15,6 +15,7 @@
 mod kept;
 
 use std::{
+    collections::HashSet,
     sync::{
         Arc, Mutex, OnceLock, Weak,
         mpsc::{Receiver, Sender, channel},
@@ -23,7 +24,7 @@ use std::{
 };
 
 use lurq::images::{ImageData, ImageSizeCap, ImageSource, decode_image};
-use parties_plugin_api::page::{Element, Page};
+use parties_plugin_api::page::Element;
 
 use self::kept::{Asked, Job, Kept, Shows};
 use super::{
@@ -120,14 +121,24 @@ fn work(all: &Mutex<Receiver<Weak<Mutex<Kept>>>>) {
     }
 }
 
-/// Of each node, whether it lies in a scene: nothing of those is drawn yet.
-fn in_scenes(page: &Page) -> Vec<bool> {
-    let mut all = vec![false; page.nodes().len()];
+/// How large each node is drawn, as far as a picture is made for that. `None` for
+/// what lies in a scene of which that is not known yet.
+fn zooms(shown: &Shown, board: &Board) -> Vec<Option<f32>> {
+    let nodes = shown.page.nodes();
+    let mut all = vec![Some(1.0); nodes.len()];
     // What holds something comes before it.
-    for (at, node) in page.nodes().iter().enumerate() {
-        let is_in_one = all[at] || matches!(node.element, Element::Scene(_));
-        for child in node.children.iter().filter(|_| is_in_one) {
-            all[*child as usize] = true;
+    for (at, node) in (0..).zip(nodes) {
+        let own = all[at as usize];
+        let is_scene = matches!(node.element, Element::Scene(_));
+        let scene = is_scene.then(|| {
+            let key = shown.key_at(at)?;
+            Some(board.flights.zoom_of(&key)?.most)
+        });
+        let zoom = scene.unwrap_or(own);
+        for child in &node.children {
+            let place = nodes[*child as usize].style.place.filter(|_| is_scene);
+            let scale = place.map_or(1.0, |place| place.scale);
+            all[*child as usize] = zoom.map(|zoom| zoom * scale);
         }
     }
     all
@@ -137,34 +148,40 @@ impl Board {
     /// The window draws this page from now on, in this turn and in some after it:
     /// so its members, and no others, are what the board shows.
     pub fn shows_faces_of(self: &Arc<Self>, shown: &Shown) {
-        let in_scenes = in_scenes(&shown.page);
-        let nodes = (0..).zip(shown.page.nodes()).zip(in_scenes);
-        let faces = nodes.filter_map(|((index, node), is_in_a_scene)| {
-            let member = match node.element {
-                Element::Avatar(member) if !is_in_a_scene => member,
-                _ => return None,
+        let (mut faces, mut unmeasured) = (Vec::new(), HashSet::new());
+        for ((index, node), zoom) in (0..).zip(shown.page.nodes()).zip(zooms(shown, self)) {
+            let Element::Avatar(member) = node.element else {
+                continue;
             };
-            let picture = shown.people.get(&member)?.avatar.picture.as_ref()?;
-            Some(Shows {
-                node: shown.key_at(index)?,
+            let person = shown.people.get(&member);
+            let picture = person.and_then(|person| person.avatar.picture.as_ref());
+            let Some((node_key, picture)) = shown.key_at(index).zip(picture) else {
+                continue;
+            };
+            let Some(zoom) = zoom else {
+                unmeasured.insert(node_key);
+                continue;
+            };
+            faces.push(Shows {
+                node: node_key,
                 asked: Asked {
                     picture: picture.key,
-                    side: decode_size(face_size(node)),
+                    side: decode_size(face_size(node) * zoom),
                 },
                 file: Arc::clone(&picture.bytes),
-            })
-        });
-        self.shows_these(faces.collect());
+            });
+        }
+        self.shows_these(faces, unmeasured);
     }
 
     /// The board is not drawn any more.
     pub fn shows_no_faces(self: &Arc<Self>) {
-        self.shows_these(Vec::new());
+        self.shows_these(Vec::new(), HashSet::new());
     }
 
-    fn shows_these(self: &Arc<Self>, faces: Vec<Shows>) {
+    fn shows_these(self: &Arc<Self>, faces: Vec<Shows>, unmeasured: HashSet<Arc<str>>) {
         let all = self.turns.faces();
-        all.changes(|kept| kept.shows(self, faces));
+        all.changes(|kept| kept.shows(self, faces, unmeasured));
     }
 
     /// What there is to draw for the node of a member. While it is not there yet

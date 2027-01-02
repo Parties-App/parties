@@ -68,7 +68,7 @@ pub(crate) fn control(tokens: &Tokens) -> Button {
 
 /// A [`control`] whose ring is not its own but that of what is in it
 /// ([`Animated::ringed_while`]): one larger than what it shows, or one that
-/// a picture fills to its edge.
+/// a picture fills to its edge. Or the ring is made for the size it is drawn in.
 pub(crate) fn control_around() -> Button {
     stop_around().cursor(CursorIcon::Pointer).pressable()
 }

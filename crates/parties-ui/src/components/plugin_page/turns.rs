@@ -5,6 +5,8 @@
 //! window did for it included, and then all pages of the client together are
 //! left alone for [`REST`] times as long. However many there are, they have a
 //! third of the thread's time, as long as no turn is longer than [`LONGEST`].
+//! What moves in their scenes has the window draw in between, and that counts as
+//! well ([`PageTurns::frame_ends`]).
 //! What keeps turns that short is how a page is drawn: many nodes that changed
 //! as one ([`MAX_BY_THEMSELVES`](super::shown::MAX_BY_THEMSELVES)), and members
 //! without a component of their own ([`faces`](super::faces)). The numbers are
@@ -25,6 +27,7 @@ use std::{
 use super::{
     board::{Board, locked},
     faces::Faces,
+    flights::air::Air,
 };
 
 /// How many times as long as a turn took nobody has one after it.
@@ -41,7 +44,7 @@ const PATIENCE: Duration = Duration::from_millis(100);
 type WindowTime = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 /// The turns of the pages that share the thread of a window, and the room they
-/// have together for the pictures of members. Every copy is the same.
+/// have together for the pictures of members and for what moves in scenes. Every copy is the same.
 #[derive(Clone)]
 pub struct PageTurns(Arc<Turns>);
 
@@ -49,10 +52,15 @@ struct Turns {
     time: WindowTime,
     line: Mutex<Line>,
     faces: Faces,
+    air: Air,
 }
 
 struct Line {
     free_at: Instant,
+    /// When the last turn was over.
+    ended: Instant,
+    /// A picture of the window in which something moves is being drawn since then.
+    frame: Option<Instant>,
     taken: Option<Taken>,
     waiting: VecDeque<Waiting>,
 }
@@ -71,8 +79,11 @@ struct Waiting {
 impl PageTurns {
     /// A line that goes by this time.
     pub fn by(time: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
+        let now = time();
         let line = Line {
-            free_at: time(),
+            free_at: now,
+            ended: now,
+            frame: None,
             taken: None,
             waiting: VecDeque::new(),
         };
@@ -80,6 +91,7 @@ impl PageTurns {
             time: Arc::new(time),
             line: Mutex::new(line),
             faces: Faces::default(),
+            air: Air::default(),
         }))
     }
 
@@ -91,6 +103,10 @@ impl PageTurns {
 
     pub(super) fn faces(&self) -> &Faces {
         &self.0.faces
+    }
+
+    pub(super) fn air(&self) -> &Air {
+        &self.0.air
     }
 
     pub(super) fn now(&self) -> Instant {
@@ -127,7 +143,30 @@ impl PageTurns {
         let taken = line.taken.take_if(|taken| is(&taken.by, board))?;
         let took = now.saturating_duration_since(taken.since);
         line.free_at = now + REST * took.min(LONGEST);
+        line.ended = now;
+        line.frame = None;
         line.next()
+    }
+
+    /// The window begins to draw a picture in which something of a page moves. Every
+    /// page of which something does says so, and the first counts.
+    pub(super) fn frame_begins(&self) {
+        let now = self.now();
+        locked(&self.0.line).frame.get_or_insert(now);
+    }
+
+    /// It is done. Unless it was the turn of a page, which has its own count, the
+    /// next turn is later for it: but never much, or something that moves for long
+    /// would hold up every page there is.
+    pub(super) fn frame_ends(&self) {
+        let now = self.now();
+        let mut line = locked(&self.0.line);
+        let Some(since) = line.frame.take().filter(|_| line.taken.is_none()) else {
+            return;
+        };
+        let took = now.saturating_duration_since(since).min(LONGEST);
+        let later = line.free_at + (REST + 1) * took;
+        line.free_at = later.min(line.ended + LONGEST).max(line.free_at);
     }
 
     /// `board` has nothing to draw any more. If it stood in the line, this

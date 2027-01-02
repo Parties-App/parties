@@ -26,15 +26,14 @@ use super::{
 };
 use crate::{
     components::{
-        control::{INERT, Off, Said, control, edgeless_stop, filled},
+        control::{INERT, Off, Said, control_around, stop_around},
         icon::{Icon, icon},
         surface::FILL,
     },
     theme::{
         Animated, Surface, TextRole, Tokens,
-        motion::{self, clear},
+        motion::{self, animated::Ring, clear},
         tokens::{RADIUS_CHIP, RADIUS_CONTROL},
-        typography::text_at_once,
     },
 };
 
@@ -64,7 +63,12 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
     let is_bare = button.bare && face.is_none() && sign.is_some();
     let label = of.seen.text();
 
-    let (mut place, own_ink) = weighed(view, of, button);
+    let (place, own_ink) = weighed(view, of, button);
+    let ring = match button.weight {
+        Weight::Primary => of.paint.on_accent,
+        Weight::Normal | Weight::Quiet | Weight::Danger => of.paint.focus_ring,
+    };
+    let mut place = of.ringed(place, ring, Ring::Within);
     // What the page gives stands in the place of what the client has.
     if of.node.style.radius <= 0.0 {
         place = place.rounded(RADIUS_CONTROL);
@@ -93,7 +97,7 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
         .spacing(if gap > 0.0 { gap } else { BUTTON_GAP })
         .align_items(Alignment::Center)
         .justify(Justify::Center)
-        .sized(sides.at_least(least(is_touch), least(is_touch)))
+        .sized(sides.at_least(of.least(), of.least()))
         .called(of.seen.name().unwrap_or(label))
         .ref_element(view.place())
         .on_focus(focused(view, of, true))
@@ -105,7 +109,7 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
     } else {
         of.paint.ink(&of.node.style, own_ink)
     };
-    place = place.dressed(&of.look);
+    place = place.dressed(of);
     if let Some(face) = face {
         let radius = of.node.style.radius;
         let radius = if radius > 0.0 { radius } else { RADIUS_CONTROL };
@@ -122,7 +126,7 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
         place = place.with_children(sign.map(|sign| icon(sign, ICON, ink)));
         if !is_bare {
             let role = label_role(is_touch, button.weight);
-            place = place.child(text_at_once(role, ink, label));
+            place = place.child(of.letters.line(role, ink, label));
         }
     }
     place = if button.enabled {
@@ -150,18 +154,18 @@ const fn label_role(is_touch: bool, weight: Weight) -> TextRole {
 fn weighed(view: &NodeView, of: &Drawing<'_>, button: &Button) -> (Pressed, Color) {
     let tokens: &Tokens = &of.paint;
     let on = |surface: Surface, hover: Color| {
-        let place = control(tokens)
+        let place = control_around()
             .background(surface.fill)
             .border_inside(1.0, surface.border)
             .rounded(surface.radius);
         hovered(place, view, of, button, hover)
     };
     match button.weight {
-        Weight::Primary => (filled(tokens), tokens.on_accent),
+        Weight::Primary => (control_around().background(tokens.accent), tokens.on_accent),
         Weight::Normal => (on(tokens.control, tokens.control_hover.fill), tokens.text),
         Weight::Quiet => {
             let fill = tokens.control_hover.fill;
-            let place = control(tokens).background(clear(fill));
+            let place = control_around().background(clear(fill));
             (
                 hovered(place, view, of, button, fill),
                 tokens.text_secondary,
@@ -205,8 +209,8 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
     let ink = of.paint.ink(&of.node.style, of.paint.accent_text);
     let is_lit = view.lit.get();
     let line = if is_lit { ink } else { clear(ink) };
-    let words = text_at_once(role(link.role), ink, of.seen.text())
-        .underline(TextUnderline::new().color(line));
+    let words = of.letters.line(role(link.role), ink, of.seen.text());
+    let words = words.underline(TextUnderline::new().color(line));
     let glyph = if is_touch { LINK_ICON_TOUCH } else { LINK_ICON };
     let lights = |is_lit: bool| {
         let lit = view.lit.clone();
@@ -214,14 +218,15 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
     };
     // Its words stand where the page puts it, and nothing around them takes
     // room: so the ring is around it and not in it, as with a line of text.
-    let place = edgeless_stop(&of.paint)
+    let place = of.ringed(stop_around(), of.paint.focus_ring, Ring::Apart);
+    let place = place
         .cursor(CursorIcon::Pointer)
         .pressable()
         .spacing(LINK_GAP)
         .align_items(Alignment::Center)
         .rounded(RADIUS_CHIP)
-        .sized(of.sides.at_least(0.0, least(is_touch)))
-        .dressed(&of.look)
+        .sized(of.sides.at_least(0.0, of.least()))
+        .dressed(of)
         .called(of.seen.name().unwrap_or_else(|| of.seen.text()))
         .on_mouse_enter(lights(true))
         .on_mouse_leave(lights(false))

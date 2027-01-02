@@ -966,7 +966,9 @@ Each thing of the two plugins was held against the types on 2026-12-31. These ar
 - **A text that is only for those who see it** (the bet in front of a seat, whose name says it already). It is so with an empty name, or in a group.
 - **Room for what lies outside a node.** The ring of whoever speaks and the ring of a link are drawn around them, and a scroll and everything with a `radius` cut what they hold. So a page leaves at least 4 between them and such an edge.
 - **Room for the scroll bar.** It is the client's thin one and lies over the content. Under a row that scrolls sideways a page leaves 8 in the scroll; in a queue no text and no symbol stands in the last 8 at the right.
-- **Something dimmed as a whole.** `opacity` makes each thing in a node paler for itself, so where two of them lie on each other the lower one shows through a little. A page dims the picture and leaves plate and words as they are.
+- **Something dimmed as a whole.** `opacity` makes each thing in a node paler for itself, so where two of them lie on each other the lower one shows through a little. A page dims the picture and leaves plate and words as they are. What lies directly in a scene is dimmed as one, 64 things of a page at once.
+- **A line wider than 1.** `border` has a colour and no width. The rim of the table is one line of 1 in its scene, or a second shape behind the cloth.
+- **A card that turns over.** A thing turns in its plane only. One lays the face over the back with a higher `above`, or has the next page show the face, which is there at once.
 - **How a colour goes over into another.** What a new page changes is there at once: colours, lines, opacity and fills do not blend. Only what the person does (hover, press, focus) blends, on that one control.
 
 **What a page is not told:** where the pointer is. So the handle and the cross of a track are always seen by whoever may use them, and do not appear under the pointer.

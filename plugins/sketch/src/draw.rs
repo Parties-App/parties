@@ -2,8 +2,8 @@
 
 use crate::bindings::parties::plugin::types::Text;
 use crate::bindings::parties::plugin::ui::{
-    Align, Button, Element, Justify, Label, Length, Link, Node, Picture, Style, TextAlign,
-    TextField, TextRole, Toggle, Weight,
+    Align, Button, Color, Curve, Element, Entrance, Fill, Justify, Label, Length, Link, Motion,
+    Node, Picture, Place, Size, Style, TextAlign, TextField, TextRole, Toggle, Weight,
 };
 use crate::list::List;
 
@@ -26,6 +26,9 @@ pub enum Drawing {
     Table(Vec<String>),
     /// Rows with these keys, which can be moved.
     List(List),
+    /// A card on a table, with its middle so far from the left. It is dealt from
+    /// above, and goes where the next page has it.
+    Card(f32),
 }
 
 impl Drawing {
@@ -42,6 +45,7 @@ impl Drawing {
             "lines" => Self::Lines(count, 0),
             "twins" => Self::Twins,
             "long" => Self::Long(count),
+            "card" => Self::Card(count as f32),
             _ => Self::Greeting,
         }
     }
@@ -90,8 +94,44 @@ impl Drawing {
                 [root, answer].into_iter().chain(named).collect()
             }
             Self::List(list) => list.page(answer),
+            Self::Card(x) => table(*x, answer),
         }
     }
+}
+
+/// A scene of 400 by 300 with the card and what it was answered.
+fn table(x: f32, answer: &str) -> Vec<Node> {
+    let size = Size {
+        width: 400.0,
+        height: 300.0,
+    };
+    let mut table = node("table", Element::Scene(size), vec![1, 2]);
+    table.style.width = Length::Share(1.0);
+    table.style.height = Length::Share(1.0);
+    let place = |x: f32, y: f32| Place {
+        x,
+        y,
+        degrees: 0.0,
+        scale: 1.0,
+        above: 0,
+    };
+    let mut card = node("card", button("Card"), Vec::new());
+    card.style.width = Length::Pixels(60.0);
+    card.style.height = Length::Pixels(80.0);
+    card.style.fill = Some(Fill::Solid(Color::Rgba((1, 2, 3, 255))));
+    card.style.place = Some(place(x, 150.0));
+    card.style.motion = Some(Motion {
+        ms: 400,
+        delay_ms: 0,
+        curve: Curve::Linear,
+    });
+    card.style.entrance = Some(Entrance {
+        place: Some(place(200.0, 50.0)),
+        opacity: 0.0,
+    });
+    let mut said = node("answer", text(answer), Vec::new());
+    said.style.place = Some(place(200.0, 280.0));
+    vec![table, card, said]
 }
 
 fn named(word: &str) -> Element {

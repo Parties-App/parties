@@ -110,6 +110,15 @@ pub mod easing {
         x2: 0.2,
         y2: 1.0,
     };
+    /// What is thrown and comes to lie: it goes a little past its end, some
+    /// five parts of a hundred of its way, and comes back. Only for what a
+    /// plugin moves: nothing of the client does that.
+    pub const SETTLE: Easing = Easing::CubicBezier {
+        x1: 0.3,
+        y1: 0.5,
+        x2: 0.45,
+        y2: 1.25,
+    };
 }
 
 /// How much the interface moves.

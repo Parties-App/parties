@@ -11,7 +11,7 @@ use lurq::{
     layout::{Alignment, text_style::TextAlign},
     node::{Element as Built, HitTestBehavior, padding::Padding},
 };
-use parties_plugin_api::page::{Length, TextField};
+use parties_plugin_api::page::{Length, Style, TextField};
 
 use super::{
     board::PageBoard,
@@ -19,9 +19,10 @@ use super::{
     holders::padding,
     look::Dressed,
     node::{Drawing, NodeView, id_of},
+    on_screen::Beside,
     place::Placed,
     symbols::symbol,
-    used::{LEAST_TOUCH, focused, least},
+    used::{LEAST_TOUCH, focused},
 };
 use crate::{
     components::{
@@ -34,7 +35,7 @@ use crate::{
     theme::{
         TextRole,
         tokens::{RADIUS_CHIP, RADIUS_CONTROL},
-        typography::{paragraph, text_input},
+        typography::paragraph,
     },
 };
 
@@ -81,9 +82,9 @@ pub(super) fn field(
         .background(surface.fill)
         .border_inside(1.0, surface.border)
         .rounded(RADIUS_CONTROL)
-        .sized(sides.at_least(NARROWEST, least(is_touch)))
-        .dressed(&of.look);
-    place = if style.padding == Default::default() {
+        .sized(sides.at_least(NARROWEST, of.least()))
+        .dressed(of);
+    place = if has_own_padding(style) {
         place.padding_horizontal(PADDING)
     } else {
         place.padding_custom(padding(style))
@@ -97,10 +98,17 @@ pub(super) fn field(
     if can_be_emptied {
         place = place.child(empties(ctx, of, parts).key("clear"));
     }
-    if let Some(says) = parts.note.get().filter(|_| of.paint.seen > 0.0) {
-        place = place.child(note(view, of, says));
+    if let Some(says) = parts.note.get().filter(|_| of.is_seen)
+        && let Some((note, probe)) = note(view, of, says)
+    {
+        place = place.child(note).with_children(probe);
     }
     place.into()
+}
+
+/// The client's, where the page says nothing.
+fn has_own_padding(style: &Style) -> bool {
+    style.padding == Default::default()
 }
 
 fn written_in(
@@ -116,7 +124,8 @@ fn written_in(
     let (edits, most) = (parts.edits.clone(), field.most);
     let (chooses, comes) = (parts.edits.clone(), focused(view, of, true));
     let focus_of = of.board.clone();
-    let input = text_input(TextRole::Body, ink, of.paint.text_muted, parts.text.clone())
+    let input = (of.letters)
+        .input(TextRole::Body, ink, of.paint.text_muted, parts.text.clone())
         .controller(parts.edits.clone())
         // Every node begins with another word, so this is never one of them.
         .id(format!("in {}-field", id_of(of.key)))
@@ -189,7 +198,7 @@ fn writes(
 /// The button that empties the field. Tab does not stop at it: the keyboard has
 /// keys for that.
 fn empties(ctx: &Ctx, of: &Drawing<'_>, parts: &FieldParts) -> Button {
-    let side = least(of.board.touch());
+    let side = of.least();
     let (board, key) = (of.board.clone(), Arc::clone(of.key));
     let (focus, field) = (ctx.focus_handle(), parts.edits.element_ref());
     icon_button(
@@ -214,12 +223,19 @@ fn empties(ctx: &Ctx, of: &Drawing<'_>, parts: &FieldParts) -> Button {
 
 /// Why nobody is told what is in the field. It lies over the page, for it is not
 /// a part of that, and what it says is never dimmed.
-fn note(view: &NodeView, of: &Drawing<'_>, says: FieldNote) -> Overlay {
+fn note(view: &NodeView, of: &Drawing<'_>, says: FieldNote) -> Option<(Overlay, Option<Built>)> {
     let page = &of.board.board().place;
     let tokens = of.paint.full;
     let menu = tokens.menu.opaque();
     let most = (page.width() - 2.0 * NOTE_OFF).max(NOTE_LEAST);
-    let wide = view.place().width().clamp(NOTE_LEAST, most);
+    let style = &of.node.style;
+    let within = if has_own_padding(style) {
+        (PADDING, 0.0)
+    } else {
+        (style.padding.left, style.padding.top)
+    };
+    let beside = Beside::of(view, of, within)?;
+    let wide = beside.width.clamp(NOTE_LEAST, most);
     let words = match says {
         FieldNote::HeldBack => msg::plugin_field_phrase(),
         FieldNote::NoRoom => msg::plugin_field_phrase_no_room(),
@@ -237,10 +253,10 @@ fn note(view: &NodeView, of: &Drawing<'_>, says: FieldNote) -> Overlay {
         .rounded(RADIUS_CHIP)
         .child(icon(Icon::Warning, NOTE_SIGN, tokens.danger_icon))
         .child(paragraph(TextRole::Caption, tokens.danger_label, words).flex(1.0));
-    Overlay::new(note)
-        .anchor(view.place())
+    let note = Overlay::new(note)
         .placement(Placement::BottomStart)
         .offset(0.0, NOTE_OFF)
         .within_inset(page.clone(), NOTE_OFF, NOTE_OFF, NOTE_OFF, NOTE_OFF)
-        .hit_test(HitTestBehavior::None)
+        .hit_test(HitTestBehavior::None);
+    Some(beside.put(note))
 }

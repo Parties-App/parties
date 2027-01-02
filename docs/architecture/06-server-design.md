@@ -577,6 +577,7 @@ always_retry = false     # true: every connection proves its address first, for 
 
 [plugins]
 enabled = true           # false: no plugins on this server; what is installed is kept and not read
+included = "/usr/share/parties-server/plugins"   # packages the owner can add without a file; read once after the start, never written to
 memory_mb = 1024         # what all plugins together may take, this and the next five
 disk_mb = 4096
 open_files = 512         # on unix the server asks for its own and these at its start

@@ -6,7 +6,7 @@ use clap::{ArgAction, ArgMatches, Command as Grammar};
 use parties_plugin_api::manifest::PluginId;
 
 use super::{group, is_set, leaf, many, no_duplicates, one, positional, required, switch};
-use crate::command::{PluginCommand, Secret, SetTo};
+use crate::command::{PackageFrom, PluginCommand, Secret, SetTo};
 use crate::values;
 
 fn plugin_arg() -> clap::Arg {
@@ -24,6 +24,17 @@ fn plugin_id(text: &str) -> Result<String, String> {
         .ok_or_else(|| "not the id of a plugin, such as org.example.music".to_owned())
 }
 
+/// An id says nothing of a file: a file with such a name is taken when a slash
+/// stands before it. But `music.pplug` could be an id as well, and is what
+/// people call a package.
+fn package_from(named: PathBuf) -> PackageFrom {
+    let id = named.to_str().and_then(PluginId::parse);
+    match id.filter(|id| !id.as_str().ends_with(".pplug")) {
+        Some(id) => PackageFrom::Server(id.to_string()),
+        None => PackageFrom::File(named),
+    }
+}
+
 pub(super) fn grammar() -> Grammar {
     group("plugins", "Plugins of the server")
         .subcommand(leaf(
@@ -36,8 +47,13 @@ pub(super) fn grammar() -> Grammar {
                 "Install a plugin, or a newer version of one that is installed (the owner)",
             )
             .arg(
-                positional("file", "The package: a file that ends in .pplug")
-                    .value_parser(clap::value_parser!(PathBuf)),
+                positional(
+                    "package",
+                    "A file that ends in .pplug, or the id of a plugin that comes with the \
+                     server, as `plugins list` names it. What ends in .pplug or has a slash \
+                     in it is a file",
+                )
+                .value_parser(clap::value_parser!(PathBuf)),
             ),
         )
         .subcommand(
@@ -137,7 +153,7 @@ pub(super) fn command(name: &str, leaf: &ArgMatches) -> Result<PluginCommand, St
     Ok(match name {
         "list" => PluginCommand::List,
         "install" => PluginCommand::Install {
-            file: required(leaf, "file")?,
+            package: package_from(required(leaf, "package")?),
         },
         "approve" => PluginCommand::Approve {
             id: id()?,
@@ -220,12 +236,18 @@ mod tests {
             id: id(),
             channels: channels.to_vec(),
         };
-        let install = PluginCommand::Install {
-            file: PathBuf::from("music.pplug"),
-        };
+        let install = |package| PluginCommand::Install { package };
+        let file = |path: &str| install(PackageFrom::File(PathBuf::from(path)));
         for (args, command) in [
             ("list", PluginCommand::List),
-            ("install music.pplug", install),
+            ("install music.pplug", file("music.pplug")),
+            ("install ./org.example.music", file("./org.example.music")),
+            ("install packages/music", file("packages/music")),
+            ("install Music", file("Music")),
+            (
+                "install org.example.music",
+                install(PackageFrom::Server(id())),
+            ),
             ("approve org.example.music", approve(false)),
             ("approve org.example.music --yes", approve(true)),
             ("set org.example.music volume 7", set(given("7"))),

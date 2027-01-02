@@ -14,16 +14,16 @@ use parties_proto::limits::{
 };
 use parties_proto::plugins::{
     self, PluginError, check_approve, check_channels, check_configure, check_id, check_install,
-    check_plugin, fits_a_request,
+    check_install_included, check_plugin, fits_a_request,
 };
 use parties_proto::prost::Message as _;
 use parties_proto::snapshot::{ReadyAssembler, ReadyFrames};
 use parties_proto::v2::{
-    ApprovePlugin, ClientFrame, ConfigurePlugin, FetchPluginLogResult, InstallPlugin, ListPlugins,
-    PluginLogLine, PluginPackageFault, PluginSecret, PluginSettingChange, PluginSettingFault,
-    PluginSettingRefusal, Ready, Response, ServerFrame, ServerHandshake, SetPluginChannels, Status,
-    client_frame::Body, plugin_setting_change::Value, response::Payload, server_frame,
-    server_handshake,
+    ApprovePlugin, ClientFrame, ConfigurePlugin, FetchPluginLogResult, InstallIncludedPlugin,
+    InstallPlugin, ListPlugins, PluginConflict, PluginLogLine, PluginPackageFault, PluginSecret,
+    PluginSettingChange, PluginSettingFault, PluginSettingRefusal, Ready, Response, ServerFrame,
+    ServerHandshake, SetPluginChannels, Status, client_frame::Body, plugin_setting_change::Value,
+    response::Payload, server_frame, server_handshake,
 };
 
 const ID: &str = "org.example.quiz";
@@ -68,6 +68,16 @@ fn the_requests_have_these_bytes() {
     };
     assert_eq!(list(""), hex("08 03 b2 10 00"));
     assert_eq!(list("de"), hex("08 03 b2 10 04 0a 02 64 65"));
+    // install_included_plugin = 267: key da 10.
+    let included = Body::InstallIncludedPlugin(InstallIncludedPlugin {
+        plugin_id: "a.b".to_owned(),
+        sha512: Bytes::from_static(&[7]),
+        installed_sha512: Bytes::from_static(&[8]),
+    });
+    assert_eq!(
+        request(4, included).encode_to_vec(),
+        hex("08 04 da 10 0b 0a 03 61 2e 62 12 01 07 1a 01 08")
+    );
 }
 
 /// What a refusal says about plugins stands behind what older clients read.
@@ -86,6 +96,19 @@ fn a_refusal_names_the_setting_and_what_is_wrong_with_a_package() {
     assert_eq!(bytes, hex("08 04 32 05 0a 01 6b 10 05 38 04"));
     let older = OlderStatus::decode(&bytes[..]).expect("a status");
     assert_eq!((older.code, older.message), (4, String::new()));
+}
+
+#[test]
+fn a_conflict_says_what_is_in_the_way_of_a_plugin() {
+    let status = Status {
+        code: 5,
+        plugin_conflict: PluginConflict::PackageChanged.into(),
+        ..Status::default()
+    };
+    let bytes = status.encode_to_vec();
+    assert_eq!(bytes, hex("08 05 40 02"));
+    let older = OlderStatus::decode(&bytes[..]).expect("a status");
+    assert_eq!(older.code, 5);
 }
 
 /// A status as a client had it before there were plugins.
@@ -113,6 +136,26 @@ fn a_package_is_announced_with_its_size_and_its_hash() {
     }
     for len in [0, 63, 65] {
         assert_eq!(install(1, len), Err(PluginError::BadHash { len }));
+    }
+}
+
+/// Both packages are named by their hash, and the one that goes is the only one
+/// that may not be there.
+#[test]
+fn one_that_comes_with_the_server_is_named_by_its_id_and_its_hash() {
+    let install = |plugin_id: &str, sha512: usize, installed: usize| {
+        check_install_included(&InstallIncludedPlugin {
+            plugin_id: plugin_id.to_owned(),
+            sha512: Bytes::from(vec![1; sha512]),
+            installed_sha512: Bytes::from(vec![2; installed]),
+        })
+    };
+    assert_eq!(install(ID, 64, 0), Ok(()));
+    assert_eq!(install(ID, 64, 64), Ok(()));
+    assert!(matches!(install("", 64, 0), Err(PluginError::Missing(_))));
+    for (sha512, installed, len) in [(0, 0, 0), (63, 64, 63), (64, 65, 65)] {
+        let refused = Err(PluginError::BadHash { len });
+        assert_eq!(install(ID, sha512, installed), refused);
     }
 }
 

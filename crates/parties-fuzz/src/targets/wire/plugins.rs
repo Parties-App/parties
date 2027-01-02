@@ -6,7 +6,7 @@ use core::mem::discriminant;
 use parties_proto::limits::{
     MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_ANSWER_CHARS, MAX_PLUGIN_COMMAND_ARGUMENT_CHARS,
     MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_LOG_LINE_LEN, MAX_PLUGIN_LOG_LINES,
-    MAX_PLUGIN_TEXT_ARGUMENTS, MAX_PLUGINS,
+    MAX_PLUGIN_TEXT_ARGUMENTS, MAX_PLUGINS, MAX_PLUGINS_INCLUDED,
 };
 use parties_proto::plugins;
 use parties_proto::v2::event::Body;
@@ -25,7 +25,8 @@ use crate::alloc::bounded;
 pub(super) fn list(len: usize, page: PluginPage) -> Reached {
     let read = bounded(room(len, FROM_SERVER), || plugins::listed(page));
     if let Ok(read) = &read {
-        assert!(read.len() <= MAX_PLUGINS);
+        assert!(read.plugins.len() <= MAX_PLUGINS);
+        assert!(read.included.len() <= MAX_PLUGINS_INCLUDED);
         let again = plugins::listed(plugins::page(read.clone()));
         assert_eq!(again.as_ref(), Ok(read), "a list changed on its way");
     }

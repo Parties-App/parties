@@ -1,5 +1,6 @@
-//! Adding a plugin from a file: what is in it, before anything is sent, and
-//! then all that makes it a plugin of the party.
+//! Adding a plugin: what is in a file, before anything is sent, and then all
+//! that makes it a plugin of the party. One that comes with the server has no
+//! file here and goes the same way ([`included`](super::included)).
 
 use std::fs::File;
 use std::io::{ErrorKind, Read as _};
@@ -9,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use parties_plugin_api::{Package, PackageError};
 use parties_proto::limits::MAX_PLUGIN_PACKAGE_LEN;
-use parties_proto::v2::{PluginInfo, PluginPackageFault};
+use parties_proto::v2::{PluginConflict, PluginInfo, PluginPackageFault};
 use sha2::{Digest as _, Sha512};
 use tokio::sync::Semaphore;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
@@ -21,7 +22,6 @@ use crate::limits::plugin_admin::{
     PLUGIN_ANNOUNCE_AGAIN, PLUGIN_ANNOUNCE_TRIES, PLUGIN_READ_TIMEOUT,
 };
 use crate::plugins::{AddPluginError, AddStep, InstalledPlugin, PluginFile, PluginFileError};
-use crate::transfer::worker::{Hashed, Token};
 use crate::transfer::{TransferError, UploadSource};
 
 /// One package is read at a time in this process: it can take 64 MiB of memory,
@@ -56,11 +56,11 @@ impl SessionHandle {
         Ok(infos.find(|info| info.id == id))
     }
 
-    /// Adds the plugin a person was shown, or updates it: sends the file,
-    /// waits until the server has checked it, and approves what was shown.
-    /// `on_step` is told of every step, and at most every
-    /// [`TRANSFER_PROGRESS_INTERVAL`]
-    /// how much was sent. This does not turn on a plugin that is new.
+    /// Adds the plugin a person was shown, or updates it: sends the file, or asks
+    /// for what comes with the server, waits until the server has checked it, and
+    /// approves what was shown. `on_step` is told of every step, and at most
+    /// every [`TRANSFER_PROGRESS_INTERVAL`] how much was sent. This does not turn
+    /// on a plugin that is new.
     ///
     /// What the party has of the plugin has to be what it had when the file was
     /// read: a person was asked about that. If it is not, nothing is sent
@@ -68,9 +68,9 @@ impl SessionHandle {
     /// came meanwhile, as after an answer that was lost, and that person has
     /// answered all there is to ask of it, it is only approved.
     ///
-    /// Dropping the call stops it. What the server had whole by then may be
-    /// installed, and from [`AddStep::Approving`] on it may be approved as well:
-    /// the list says.
+    /// Dropping the call stops it. What the server had whole by then, or was
+    /// asked to take of its own, may be installed, and from
+    /// [`AddStep::Approving`] on it may be approved as well: the list says.
     ///
     /// # Errors
     ///
@@ -80,8 +80,35 @@ impl SessionHandle {
         file: &PluginFile,
         mut on_step: impl FnMut(AddStep),
     ) -> Result<(), AddPluginError> {
+        match &file.path {
+            Some(path) => self.install_file(path, file, &mut on_step).await?,
+            None => {
+                on_step(AddStep::Checking);
+                self.install_included(file).await?;
+            }
+        }
+        on_step(AddStep::Approving);
+        let approved = self.request(file.approval()).await;
+        approved.map_err(|error| match error {
+            RequestError::Conflict { .. } | RequestError::NotFound { .. } => {
+                AddPluginError::NotWhatWasShown
+            }
+            RequestError::Disconnected
+            | RequestError::NotConnected
+            | RequestError::NoSuchSession => AddPluginError::Disconnected,
+            other => AddPluginError::NotApproved(other),
+        })
+    }
+
+    /// Sends the file, and says how much of it went.
+    async fn install_file(
+        &self,
+        path: &Path,
+        file: &PluginFile,
+        on_step: &mut impl FnMut(AddStep),
+    ) -> Result<(), AddPluginError> {
         let sent = Arc::new(AtomicU64::new(0));
-        let source = UploadSource::Path(file.path.clone());
+        let source = UploadSource::Path(path.to_path_buf());
         let mut installing = core::pin::pin!(self.install(source, file, Arc::clone(&sent)));
         let mut ticks = interval(TRANSFER_PROGRESS_INTERVAL);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -101,17 +128,22 @@ impl SessionHandle {
         if installed? != file.id {
             return Err(AddPluginError::Failed(TransferError::Malformed));
         }
-        on_step(AddStep::Approving);
-        let approved = self.request(file.approval()).await;
-        approved.map_err(|error| match error {
-            RequestError::Conflict { .. } | RequestError::NotFound { .. } => {
-                AddPluginError::NotWhatWasShown
-            }
-            RequestError::Disconnected
-            | RequestError::NotConnected
-            | RequestError::NoSuchSession => AddPluginError::Disconnected,
-            other => AddPluginError::NotApproved(other),
-        })
+        Ok(())
+    }
+
+    /// Whether the party has this very package already, and nothing is left but
+    /// to approve it. If not, it has what the person was shown.
+    pub(super) async fn has_arrived(&self, file: &PluginFile) -> Result<bool, AddPluginError> {
+        // Nothing that depends on the language is looked at.
+        let listed = self.listed(&file.id, "en").await;
+        let listed = listed.map_err(super::refused)?;
+        if listed.as_ref().map(InstalledPlugin::from) == file.installed {
+            return Ok(false);
+        }
+        match listed.is_some_and(|now| file.has_arrived(&now)) {
+            true => Ok(true),
+            false => Err(AddPluginError::PartyChanged),
+        }
     }
 
     async fn install(
@@ -121,41 +153,49 @@ impl SessionHandle {
         sent: Arc<AtomicU64>,
     ) -> Result<String, AddPluginError> {
         let read = file.read();
-        let token = self.announce_in_turn(read).await?;
+        let token = in_turn(|| self.announce_plugin(read)).await;
+        let token = token.map_err(not_announced)?;
         // Asked after the announcement: whatever arrived before it is in the
         // list, and another package that is announced after it takes its place,
         // so that the server does not know the token any more.
-        // Nothing that depends on the language is looked at.
-        let listed = self.listed(&file.id, "en").await;
-        let listed = listed.map_err(super::refused)?;
-        if listed.as_ref().map(InstalledPlugin::from) != file.installed {
-            let has_arrived = listed.is_some_and(|now| file.has_arrived(&now));
-            return match has_arrived {
-                true => Ok(file.id.clone()),
-                false => Err(AddPluginError::PartyChanged),
-            };
+        if self.has_arrived(file).await? {
+            return Ok(file.id.clone());
         }
         let installed = self.send_package(package, read, token, sent).await;
         installed.map_err(not_taken)
     }
+}
 
-    /// Announces a package, once more a little later when another is on its
-    /// way: it may be one that was stopped just now, of which the server hears
-    /// on another stream than of this.
-    async fn announce_in_turn(&self, read: Hashed) -> Result<Token, AddPluginError> {
-        for _ in 1..PLUGIN_ANNOUNCE_TRIES {
-            match self.announce_plugin(read).await {
-                Err(RequestError::Conflict { .. }) => sleep(PLUGIN_ANNOUNCE_AGAIN).await,
-                announced => return announced.map_err(not_announced),
-            }
+/// Asks for the place a package has while it is on its way, once more a little
+/// later when another has it: that may be one that was stopped just now, of
+/// which the server hears on another stream than of this.
+pub(super) async fn in_turn<T, Asked: Future<Output = Result<T, RequestError>>>(
+    ask: impl Fn() -> Asked,
+) -> Result<T, RequestError> {
+    for _ in 1..PLUGIN_ANNOUNCE_TRIES {
+        match ask().await {
+            Err(error) if is_another_on_its_way(&error) => sleep(PLUGIN_ANNOUNCE_AGAIN).await,
+            answered => return answered,
         }
-        self.announce_plugin(read).await.map_err(not_announced)
     }
+    ask().await
+}
+
+fn is_another_on_its_way(error: &RequestError) -> bool {
+    use PluginConflict::AnotherOnItsWay;
+    matches!(
+        error,
+        // A server that says no more has nothing else in the way.
+        RequestError::Conflict { .. }
+            | RequestError::PluginConflict {
+                conflict: AnotherOnItsWay,
+                ..
+            }
+    )
 }
 
 fn not_announced(error: RequestError) -> AddPluginError {
-    // Nothing else is in the way of an announcement.
-    if matches!(error, RequestError::Conflict { .. }) {
+    if is_another_on_its_way(&error) {
         AddPluginError::AnotherOnItsWay
     } else {
         super::refused(error).into()
@@ -186,7 +226,9 @@ impl From<TransferError> for AddPluginError {
             TransferError::Refused(RequestError::RefusedPackage { fault, .. }) => {
                 Self::Refused { fault }
             }
-            TransferError::Refused(RequestError::Conflict { .. }) => Self::StillRemoving,
+            TransferError::Refused(
+                RequestError::Conflict { .. } | RequestError::PluginConflict { .. },
+            ) => Self::StillRemoving,
             TransferError::Refused(RequestError::LimitExceeded { .. }) => Self::Full,
             TransferError::SourceChanged | TransferError::Io(_) => Self::FileChanged,
             TransferError::Disconnected => Self::Disconnected,
@@ -232,7 +274,7 @@ fn read(path: PathBuf, language: &str) -> Result<PluginFile, PluginFileError> {
         installed: None,
         sha512: Sha512::digest(&bytes).into(),
         size: bytes.len() as u64,
-        path,
+        path: Some(path),
     })
 }
 

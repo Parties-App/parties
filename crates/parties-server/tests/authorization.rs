@@ -522,6 +522,7 @@ fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
             Body::FetchTrackPreview(v2::FetchTrackPreview { track_id: track.0 })
         }
         RequestKind::InstallPlugin
+        | RequestKind::InstallIncludedPlugin
         | RequestKind::ApprovePlugin
         | RequestKind::ConfigurePlugin
         | RequestKind::SetPluginChannels
@@ -535,13 +536,9 @@ fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
     }
 }
 
-fn audit_len(h: &Harness) -> u64 {
-    h.world.storage().audit_len().expect("audit log")
-}
-
 #[test]
 fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
-    assert_eq!(RequestKind::ALL.len(), 75, "the whole catalogue");
+    assert_eq!(RequestKind::ALL.len(), 76, "the whole catalogue");
     let mut answered_by_the_world = 0;
     for &kind in RequestKind::ALL {
         let mut f = fixture();
@@ -589,7 +586,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
             let everyone = f.h.everyone();
             let without = f.everyone_permissions() - needed;
             f.set_permissions(everyone, without);
-            let before = (f.h.durable().clone(), audit_len(&f.h));
+            let before = (f.h.durable().clone(), f.h.audit_len());
             let response = send(&mut f.h, f.actor, body.clone(), "because");
             assert_eq!(
                 code(&response),
@@ -608,7 +605,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
             );
             assert_eq!(rule(&status), HierarchyRule::Unspecified, "{}", kind.name());
             assert_eq!(
-                (f.h.durable(), audit_len(&f.h)),
+                (f.h.durable(), f.h.audit_len()),
                 (&before.0, before.1),
                 "{}: a refused request changes nothing and logs nothing",
                 kind.name()
@@ -618,7 +615,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
         }
 
         let by = plugins::who_may(&mut f, &body);
-        let entries_before = audit_len(&f.h);
+        let entries_before = f.h.audit_len();
         let response = send(&mut f.h, by, body, "because");
         assert_eq!(
             code(&response),
@@ -633,7 +630,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
         // A package is in the log once it is installed.
         if is_administrative(kind) && kind != RequestKind::InstallPlugin {
             assert_eq!(
-                audit_len(&f.h),
+                f.h.audit_len(),
                 entries_before + 1,
                 "{}: one audit entry",
                 kind.name()
@@ -643,7 +640,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
             assert_eq!(entry.reason, "because", "{}", kind.name());
         } else {
             assert_eq!(
-                audit_len(&f.h),
+                f.h.audit_len(),
                 entries_before,
                 "{}: no audit entry",
                 kind.name()
@@ -652,7 +649,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
         f.h.check();
         f.h.check_chat();
     }
-    assert_eq!(answered_by_the_world, 74, "all but `LinkReport`");
+    assert_eq!(answered_by_the_world, 75, "all but `LinkReport`");
 }
 
 #[test]
@@ -664,7 +661,7 @@ fn an_administrative_request_with_a_reason_that_breaks_the_rule_is_refused() {
         let mut f = fixture();
         let body = prepare(&mut f, kind);
         f.set_permissions(f.granted, Permissions::ADMINISTRATOR);
-        let before = (f.h.durable().clone(), audit_len(&f.h));
+        let before = (f.h.durable().clone(), f.h.audit_len());
         // A right-to-left override, and a reason of two lines.
         for reason in ["tidy\u{202e} up", "one\ntwo"] {
             let response = f.h.request_with_reason(f.actor, body.clone(), reason);
@@ -680,7 +677,7 @@ fn an_administrative_request_with_a_reason_that_breaks_the_rule_is_refused() {
             );
         }
         assert_eq!(
-            (f.h.durable(), audit_len(&f.h)),
+            (f.h.durable(), f.h.audit_len()),
             (&before.0, before.1),
             "{}: nothing changed",
             kind.name()
@@ -1549,7 +1546,7 @@ fn the_audit_log_records_what_changed_and_never_a_secret() {
     assert_eq!(written, f.h.now.0);
 
     // A request that changes nothing writes nothing.
-    let entries = audit_len(&f.h);
+    let entries = f.h.audit_len();
     let base_revision = f.h.durable().roles[&f.low].revision;
     f.h.ok(
         f.owner,
@@ -1560,7 +1557,7 @@ fn the_audit_log_records_what_changed_and_never_a_secret() {
             ..Default::default()
         }),
     );
-    assert_eq!(audit_len(&f.h), entries);
+    assert_eq!(f.h.audit_len(), entries);
     assert_eq!(
         f.h.durable().roles[&f.low].revision,
         base_revision,

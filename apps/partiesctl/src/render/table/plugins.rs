@@ -1,8 +1,9 @@
 //! Plugins and their settings.
 
-use parties_proto::plugins::ListedPlugin;
+use parties_proto::plugins::{ListedPlugin, PluginListing};
 use parties_proto::v2::{
-    Activity, PluginAbility, PluginLogLine, PluginSetting, PluginSettingKind, PluginUsage,
+    Activity, PluginAbility, PluginIncluded, PluginLogLine, PluginSetting, PluginSettingKind,
+    PluginUsage,
 };
 
 use super::{NONE, columns, fields, named, text_or_none, yes_no};
@@ -10,11 +11,15 @@ use crate::output::{Names, PluginOutput};
 use crate::render::json::plugins::{line_of, log_source_name, setting_kind_name, state_name};
 use crate::text::{duration, time, visible};
 
+/// What stands before the plugins that come with the server.
+const INCLUDED: &str =
+    "\nThese come with the server. `plugins install ID` adds one, or updates it:\n";
+
 const HEADERS: [&str; 5] = ["ID", "NAME", "VERSION", "ON", "STATE"];
 
 pub(super) fn output(names: &Names, output: &PluginOutput) -> String {
     match output {
-        PluginOutput::List(plugins) => list(names, plugins),
+        PluginOutput::List(listing) => list(names, listing),
         PluginOutput::One(plugin) => one(names, plugin),
         PluginOutput::Log(lines) => lines.iter().map(log_line).collect(),
         PluginOutput::Activities(running) => activities(names, running),
@@ -43,9 +48,10 @@ fn log_line(line: &PluginLogLine) -> String {
     format!("{}  {who:<6}  {}\n", time(line.at_ms), visible(&line.text))
 }
 
-/// Every plugin on a line.
-fn list(names: &Names, plugins: &[ListedPlugin]) -> String {
-    let rows: Vec<Vec<String>> = plugins
+/// Every plugin on a line, and behind them what comes with the server.
+fn list(names: &Names, listing: &PluginListing) -> String {
+    let rows: Vec<Vec<String>> = listing
+        .plugins
         .iter()
         .map(|plugin| {
             let info = &plugin.info;
@@ -59,11 +65,37 @@ fn list(names: &Names, plugins: &[ListedPlugin]) -> String {
         })
         .collect();
     let mut text = columns(&HEADERS, &rows);
-    for plugin in plugins {
+    for plugin in &listing.plugins {
         text.push('\n');
         text.push_str(&one(names, plugin));
     }
+    if !listing.included.is_empty() {
+        text.push_str(INCLUDED);
+    }
+    for included in &listing.included {
+        text.push('\n');
+        text.push_str(&one_included(included));
+    }
     text
+}
+
+fn one_included(included: &PluginIncluded) -> String {
+    fields(&[
+        ("id", visible(&included.id).into_owned()),
+        ("name", text_or_none(&included.name)),
+        ("summary", text_or_none(&included.summary)),
+        ("publisher", text_or_none(&included.publisher)),
+        ("version", text_or_none(&included.version)),
+        ("is an update", yes_no(included.is_update)),
+        ("size", format!("{} MiB", mebibytes(included.size))),
+        ("asks for", capabilities(&included.abilities)),
+    ])
+}
+
+/// What plugins ask for, in writing.
+fn capabilities<'a>(abilities: impl IntoIterator<Item = &'a PluginAbility>) -> String {
+    let written = abilities.into_iter().map(|one| one.capability.as_str());
+    text_or_none(&written.collect::<Vec<_>>().join(", "))
 }
 
 const fn mebibytes(bytes: u64) -> u64 {
@@ -87,10 +119,6 @@ fn usage(usage: &PluginUsage) -> String {
 /// Everything about one plugin.
 fn one(names: &Names, plugin: &ListedPlugin) -> String {
     let info = &plugin.info;
-    let joined = |abilities: Vec<&PluginAbility>| {
-        let written = abilities.iter().map(|one| one.capability.as_str());
-        text_or_none(&written.collect::<Vec<_>>().join(", "))
-    };
     let unapproved = info.abilities.iter().filter(|one| !one.approved);
     let mut channels: Vec<String> = info
         .channel_ids
@@ -128,8 +156,8 @@ fn one(names: &Names, plugin: &ListedPlugin) -> String {
                 |size| format!("{} MiB", mebibytes(size)),
             ),
         ),
-        ("asks for", joined(info.abilities.iter().collect())),
-        ("not approved", joined(unapproved.collect())),
+        ("asks for", capabilities(&info.abilities)),
+        ("not approved", capabilities(unapproved)),
         // Each name is made safe to print already.
         (
             "channels",
@@ -213,6 +241,37 @@ mod tests {
         plugin.info.works_elsewhere = true;
         let shown = one(&Names::default(), &plugin);
         for part in ["failed", "30s", "5 MiB", "others you do not see"] {
+            assert!(shown.contains(part), "{shown}");
+        }
+    }
+
+    /// The owner sees there what they can add, and how.
+    #[test]
+    fn what_comes_with_the_server_stands_behind_the_plugins() {
+        let mut listing = PluginListing::default();
+        let shown = |listing| super::output(&Names::default(), &PluginOutput::List(listing));
+        assert!(!shown(listing.clone()).contains("come with the server"));
+        listing.included.push(PluginIncluded {
+            id: "org.example.quiz".to_owned(),
+            name: "Qu\u{1b}[2Jiz".to_owned(),
+            version: "1.2.0".to_owned(),
+            size: (1 << 20) + 1,
+            abilities: vec![PluginAbility {
+                capability: "chat-post".to_owned(),
+                ..PluginAbility::default()
+            }],
+            is_update: true,
+            ..PluginIncluded::default()
+        });
+        let shown = shown(listing);
+        assert!(!shown.contains('\u{1b}'));
+        for part in [
+            "plugins install ID",
+            "org.example.quiz",
+            "1.2.0",
+            "2 MiB",
+            "chat-post",
+        ] {
             assert!(shown.contains(part), "{shown}");
         }
     }

@@ -145,6 +145,7 @@ message ClientFrame {
     EndActivity end_activity = 264;
     RunCommand run_command = 265;
     FetchPluginLog fetch_plugin_log = 266;
+    InstallIncludedPlugin install_included_plugin = 267;
   }
 }
 
@@ -213,6 +214,8 @@ message Status {
   PluginSettingRefusal plugin_setting = 6;
   // Invalid: what is wrong with the package of a plugin.
   PluginPackageFault plugin_package = 7;
+  // Conflict: what is in the way of a plugin that comes with the server.
+  PluginConflict plugin_conflict = 8;
 }
 
 // The response to one request. On the control stream every request gets

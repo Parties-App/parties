@@ -4,8 +4,8 @@ use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::plugin_argument::Value as Argument;
 use parties_proto::v2::plugin_text::Kind;
 use parties_proto::v2::{
-    Activity, ActivityStatus, PluginAbility, PluginCause, PluginLogLine, PluginLogSource,
-    PluginSetting, PluginSettingKind, PluginState, PluginUsage,
+    Activity, ActivityStatus, PluginAbility, PluginCause, PluginIncluded, PluginLogLine,
+    PluginLogSource, PluginSetting, PluginSettingKind, PluginState, PluginUsage,
 };
 use serde_json::{Value, json};
 
@@ -107,9 +107,10 @@ fn log_line(line: &PluginLogLine) -> Value {
 
 pub(super) fn output(output: &PluginOutput) -> Value {
     match output {
-        PluginOutput::List(list) => {
-            json!({ "plugins": list.iter().map(plugin).collect::<Vec<_>>() })
-        }
+        PluginOutput::List(list) => json!({
+            "plugins": list.plugins.iter().map(plugin).collect::<Vec<_>>(),
+            "included": list.included.iter().map(included).collect::<Vec<_>>(),
+        }),
         PluginOutput::One(one) => json!({ "plugin": plugin(one) }),
         PluginOutput::Log(lines) => {
             json!({ "lines": lines.iter().map(log_line).collect::<Vec<_>>() })
@@ -155,10 +156,26 @@ pub(in crate::render) fn line_of(status: &ActivityStatus) -> String {
     }
 }
 
+fn written(ability: &PluginAbility) -> &str {
+    &ability.capability
+}
+
+fn included(included: &PluginIncluded) -> Value {
+    json!({
+        "id": included.id,
+        "version": included.version,
+        "name": included.name,
+        "summary": included.summary,
+        "publisher": included.publisher,
+        "size": included.size,
+        "capabilities": included.abilities.iter().map(written).collect::<Vec<_>>(),
+        "is_update": included.is_update,
+    })
+}
+
 fn plugin(plugin: &ListedPlugin) -> Value {
     let info = &plugin.info;
     let abilities = info.abilities.iter();
-    let written = |one: &PluginAbility| one.capability.clone();
     json!({
         "id": info.id,
         "version": info.version,

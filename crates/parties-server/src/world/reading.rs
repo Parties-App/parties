@@ -53,6 +53,16 @@ impl World {
         hello_info(&self.d.settings)
     }
 
+    /// What [`World::hello_info`] says, if that is new since this was asked last.
+    pub(super) fn new_hello(&mut self) -> Option<HelloInfo> {
+        let hello = self.hello_info();
+        if hello == self.hello {
+            return None;
+        }
+        self.hello.clone_from(&hello);
+        Some(hello)
+    }
+
     /// What the server query may say, before the operator's setting is
     /// applied, and that setting (`docs/architecture/03-protocol-v2.md`
     /// section 8). The network part caches it and answers queries from the

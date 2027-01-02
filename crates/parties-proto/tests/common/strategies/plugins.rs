@@ -2,13 +2,13 @@
 
 use parties_proto::v2::{
     Activity, ActivityEnded, ActivityStarted, ActivityStatus, ActivityUpdated, ApprovePlugin,
-    ConfigurePlugin, EnablePlugin, EndActivity, FetchPluginLog, InstallPlugin, ListPlugins, Plugin,
-    PluginAbility, PluginArgument, PluginChanged, PluginChoice, PluginEntry, PluginInfo,
-    PluginMessage, PluginMoment, PluginPage, PluginPart, PluginReach, PluginRemoved, PluginSecret,
-    PluginSetting, PluginSettingChange, PluginText, PluginTimed, PluginUsage, RemovePlugin,
-    RunCommand, RunCommandResult, SetPluginChannels, StartActivity, StartActivityResult,
-    client_frame, event, plugin_argument, plugin_entry, plugin_setting_change, plugin_text,
-    response,
+    ConfigurePlugin, EnablePlugin, EndActivity, FetchPluginLog, InstallIncludedPlugin,
+    InstallPlugin, ListPlugins, Plugin, PluginAbility, PluginArgument, PluginChanged, PluginChoice,
+    PluginEntry, PluginIncluded, PluginInfo, PluginMessage, PluginMoment, PluginPage, PluginPart,
+    PluginReach, PluginRemoved, PluginSecret, PluginSetting, PluginSettingChange, PluginText,
+    PluginTimed, PluginUsage, RemovePlugin, RunCommand, RunCommandResult, SetPluginChannels,
+    StartActivity, StartActivityResult, client_frame, event, plugin_argument, plugin_entry,
+    plugin_setting_change, plugin_text, response,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -103,6 +103,13 @@ pub fn plugin_request() -> BoxedStrategy<client_frame::Body> {
     prop_oneof![
         (any::<u64>(), blob(64)).prop_map(|(size, sha512)| {
             client_frame::Body::InstallPlugin(InstallPlugin { size, sha512 })
+        }),
+        (text(64), blob(64), blob(64)).prop_map(|(plugin_id, sha512, installed_sha512)| {
+            client_frame::Body::InstallIncludedPlugin(InstallIncludedPlugin {
+                plugin_id,
+                sha512,
+                installed_sha512,
+            })
         }),
         (text(64), text(20), vec(text(60), 0..6), blob(64)).prop_map(
             |(plugin_id, version, capabilities, sha512)| {
@@ -276,6 +283,28 @@ fn info() -> impl Strategy<Value = PluginInfo> {
         )
 }
 
+fn included() -> impl Strategy<Value = PluginIncluded> {
+    (
+        (text(64), text(20), text(64), text(200), text(64)),
+        (any::<u64>(), blob(64), vec(ability(), 0..6), any::<bool>()),
+    )
+        .prop_map(
+            |((id, version, name, summary, publisher), (size, sha512, abilities, is_update))| {
+                PluginIncluded {
+                    id,
+                    version,
+                    name,
+                    summary,
+                    publisher,
+                    size,
+                    sha512,
+                    abilities,
+                    is_update,
+                }
+            },
+        )
+}
+
 fn choice() -> impl Strategy<Value = PluginChoice> {
     (text(32), text(200)).prop_map(|(value, label)| PluginChoice { value, label })
 }
@@ -336,6 +365,7 @@ pub fn plugin_page() -> BoxedStrategy<response::Payload> {
     let kind = option::of(prop_oneof![
         info().prop_map(plugin_entry::Kind::Plugin),
         setting().prop_map(plugin_entry::Kind::Setting),
+        included().prop_map(plugin_entry::Kind::Included),
     ]);
     vec(kind.prop_map(|kind| PluginEntry { kind }), 0..12)
         .prop_map(|entries| response::Payload::ListPlugins(PluginPage { entries }))

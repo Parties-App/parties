@@ -1,6 +1,8 @@
 //! Plugins in a world without a network and without files: what the network
 //! part would tell it, told by the test.
 
+mod included;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use parties_perm::Timestamp;
@@ -8,12 +10,13 @@ use parties_plugin_api::Package;
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::world::Passage;
 use parties_plugin_host::{Busy, Usage};
-use parties_proto::ids::SessionId;
-use parties_proto::plugins::{ListedPlugin, listed};
+use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::{self, StatusCode, client_frame::Body, response::Payload};
 use parties_server::World;
+use parties_server::outcome::{IncludedInstall, LateAnswer};
 use parties_server::plugins::{
-    Ear, Gauge, News, OffBecause, Packages, PluginFacts, PluginRuns, RunId, RunState,
+    Ear, Gauge, IncludedPlugin, News, OffBecause, Packages, PluginFacts, PluginRuns, RunId,
+    RunState,
 };
 use parties_server::world::AskingPlugin;
 use parties_testkit::TestPlugin;
@@ -39,7 +42,11 @@ pub struct Shelf {
     /// The runs that go on.
     pub playing: BTreeMap<PluginId, Playing>,
     /// The answers to commands, until somebody looks at them.
-    pub answers: Vec<(SessionId, v2::Response)>,
+    pub answers: Vec<LateAnswer>,
+    /// What the server comes with.
+    pub included: Vec<IncludedPlugin>,
+    /// The one of these the network part is to install.
+    pub to_install: Option<IncludedInstall>,
     /// The commands nobody waited for the answer of.
     pub left_open: Vec<LeftOpen>,
     /// All pages that were opened.
@@ -58,6 +65,8 @@ impl Default for Shelf {
             offered: true,
             playing: BTreeMap::new(),
             answers: Vec::new(),
+            included: Vec::new(),
+            to_install: None,
             left_open: Vec::new(),
             pages: Vec::new(),
             given_up: BTreeSet::new(),
@@ -71,6 +80,7 @@ impl Shelf {
         // What ran has ended with the world before, and so has every session.
         self.playing.clear();
         self.answers.clear();
+        self.to_install = None;
         self.left_open.clear();
         self.pages.clear();
         self.given_up.clear();
@@ -99,12 +109,21 @@ impl Shelf {
         assert!(outcome.storage_error.is_none());
         assert!(outcome.events.is_empty());
         assert!(outcome.plugins.is_some(), "the start says who is to run");
-        self.heard(outcome.plugins, outcome.answers);
+        world.included_plugins_read(self.included.clone());
+        self.heard(outcome.plugins, outcome.answers, outcome.included);
     }
 
     /// What the runner of the plugins and the connections hear.
-    pub fn heard(&mut self, runs: Option<PluginRuns>, answers: Vec<(SessionId, v2::Response)>) {
+    pub fn heard(
+        &mut self,
+        runs: Option<PluginRuns>,
+        answers: Vec<LateAnswer>,
+        included: Option<IncludedInstall>,
+    ) {
         self.answers.extend(answers);
+        if included.is_some() {
+            self.to_install = included;
+        }
         let Some(runs) = runs else { return };
         for plugin in runs.gone.keys() {
             self.packages.remove(plugin);
@@ -237,23 +256,21 @@ impl Harness {
 
     /// The plugins as a member is told of them.
     pub fn plugin_list(&mut self, by: Client) -> Vec<ListedPlugin> {
-        match self.page(by, Body::ListPlugins(v2::ListPlugins::default())) {
-            Payload::ListPlugins(page) => listed(page).expect("within the limits"),
-            other => panic!("ListPlugins answers with a list, not {other:?}"),
-        }
+        self.plugin_listing(by).plugins
+    }
+
+    /// How many entries the audit log has.
+    pub fn audit_len(&self) -> u64 {
+        self.world.storage().audit_len().expect("the log")
     }
 
     /// Checks that a request is refused and changes nothing.
     pub fn refused_whole(&mut self, by: Client, body: Body, expected: StatusCode) -> v2::Status {
         let before = self.durable().clone();
-        let entries = self.world.storage().audit_len().expect("the log");
+        let entries = self.audit_len();
         let status = self.refused(by, body, expected);
         assert_eq!(self.durable(), &before, "a refused request changes nothing");
-        assert_eq!(
-            self.world.storage().audit_len().expect("the log"),
-            entries,
-            "and logs nothing"
-        );
+        assert_eq!(self.audit_len(), entries, "and logs nothing");
         status
     }
 }

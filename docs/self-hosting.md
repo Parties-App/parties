@@ -174,6 +174,7 @@ A directory of the host in its place has to belong to that user:
 | `PARTIES_PORT` | `port` under `[listen]` |
 | `PARTIES_OWNER_KEY` | `key` under `[owner]` |
 | `PARTIES_LOG_LEVEL` | `level` under `[log]` |
+| `PARTIES_PLUGINS_INCLUDED` | `included` under `[plugins]`: the folder of the [plugins that come with the server](#plugins) |
 | `PARTIES_METRICS_LISTEN` | `listen` under `[metrics]`; the image sets it to `127.0.0.1:9187` for its health check |
 | `PARTIES_CRASH_REPORTS` | `send` under `[crash_reports]`: `true` turns [crash reports](#crash-reports) on |
 
@@ -285,6 +286,26 @@ plugin updates it; it stays off until you approve it when it asks for more than
 before. `off` turns a plugin off, `remove` deletes it with its settings and all it keeps;
 `--keep-files` leaves its folder.
 
+**Plugins can come with the server.** Packages that lie in a folder beside it
+are at the end of `list`, and you add one by its id, without a file:
+
+```sh
+sudo partiesctl --local --identity admin.key plugins install app.example.quiz
+```
+
+Then it goes on as above, with `approve`. Nothing is installed or turned on
+before you do it. When a newer server comes with a newer version, `list` shows
+that one too, and the same command takes it. A name that ends in `.pplug` or has
+a slash in it is always a file; write `./app.example.quiz` for a file that is
+called like that.
+
+The folder is `/usr/share/parties-server/plugins` on Linux and
+`included-plugins` beside `parties-server.exe` on Windows, or the one you name as
+`included` under `[plugins]`. The downloads of the server have no plugins in them
+yet. The server reads the folder when it starts and only then: restart it after
+you put something there. What it leaves out and why is in its log, and
+`parties-server check-config` says it too.
+
 **The sure way for a secret is a pipe.** What you paste or type after the
 question of `set` is refused, never changed, when the window cannot hand over
 every character: on Windows when the paste has one that your keyboard layout
@@ -349,6 +370,7 @@ What the pages of plugins cost in upload is under
 
 | Key | |
 |---|---|
+| `included = "/usr/share/parties-server/plugins"` | The folder of the plugins that come with the server. Elsewhere than on Linux: `included-plugins` beside the program |
 | `memory_mb = 1024`, `disk_mb = 4096` | Memory, and the files the plugins keep |
 | `open_files = 512` | Files and connections open at a time |
 | `in_mbit = 128`, `out_mbit = 32` | Traffic from and to the internet |

@@ -9,7 +9,9 @@ use parties_identity::{Fingerprint, KeyHash, PublicKey, SixWords};
 use parties_perm::{Permissions, Rule};
 use parties_proto::codes::StreamResetCode;
 use parties_proto::limits::RateClass;
-use parties_proto::v2::{self, HierarchyRule, PluginPackageFault, PluginSettingFault, StatusCode};
+use parties_proto::v2::{
+    self, HierarchyRule, PluginConflict, PluginPackageFault, PluginSettingFault, StatusCode,
+};
 use parties_store::{StoreError, Timestamp};
 use parties_transport::handshake::client::ServerGreeting;
 use parties_transport::{ClientHandshakeError, EndpointError, Refusal};
@@ -72,6 +74,14 @@ pub enum RequestError {
     RefusedPackage {
         /// What is wrong with it.
         fault: PluginPackageFault,
+        /// The server's message.
+        message: String,
+    },
+    /// Something is in the way of a plugin.
+    #[error("the plugin is not installed: {message}")]
+    PluginConflict {
+        /// What it is.
+        conflict: PluginConflict,
         /// The server's message.
         message: String,
     },
@@ -168,7 +178,7 @@ impl RequestError {
                 class,
             },
             Ok(StatusCode::Invalid) => Self::invalid(status),
-            Ok(StatusCode::Conflict) => Self::Conflict { message },
+            Ok(StatusCode::Conflict) => Self::conflict(status),
             Ok(StatusCode::LimitExceeded) => Self::LimitExceeded { message },
             Ok(StatusCode::FailedPrecondition) => Self::FailedPrecondition { message },
             Ok(StatusCode::Unsupported) => Self::Unsupported,
@@ -197,6 +207,15 @@ impl RequestError {
         }
     }
 
+    fn conflict(status: &v2::Status) -> Self {
+        let message = status.message.clone();
+        match status.plugin_conflict() {
+            // None, or one this version does not know.
+            PluginConflict::Unspecified => Self::Conflict { message },
+            conflict => Self::PluginConflict { conflict, message },
+        }
+    }
+
     /// What the server wrote with its refusal, for a developer. Untrusted.
     /// Empty for what is no refusal, and for one it writes nothing with.
     #[must_use]
@@ -207,6 +226,7 @@ impl RequestError {
             | Self::Invalid { message }
             | Self::RefusedSetting { message, .. }
             | Self::RefusedPackage { message, .. }
+            | Self::PluginConflict { message, .. }
             | Self::Conflict { message }
             | Self::LimitExceeded { message }
             | Self::FailedPrecondition { message }
@@ -228,6 +248,7 @@ impl RequestError {
                 | Self::Invalid { .. }
                 | Self::RefusedSetting { .. }
                 | Self::RefusedPackage { .. }
+                | Self::PluginConflict { .. }
                 | Self::Conflict { .. }
                 | Self::LimitExceeded { .. }
                 | Self::FailedPrecondition { .. }

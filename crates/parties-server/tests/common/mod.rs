@@ -339,7 +339,7 @@ impl Harness {
         }
         self.removed_attachments
             .extend(outcome.removed_attachments.iter().copied());
-        self.plugins.heard(outcome.plugins, outcome.answers);
+        (self.plugins).heard(outcome.plugins, outcome.answers, outcome.included);
         if let Some(routing) = outcome.routing {
             self.published_routing = Some(routing);
         }

@@ -96,7 +96,6 @@ use core::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use parties_identity::{Host, PublicKey};
-use parties_server::net::HostOptions;
 use parties_server::net::limits::MAX_NEW_IDENTITIES_PER_ADDRESS;
 use parties_transport::CongestionControl;
 use thiserror::Error;
@@ -113,7 +112,7 @@ pub use backup::{
 };
 pub use log::{LogFormat, LogLevel};
 use log::{format, level};
-use values::{int_in, string, switch};
+use values::{int_in, path, string, switch};
 
 /// The most addresses `[listen] addresses` may name.
 pub const MAX_LISTEN_ADDRESSES: usize = 16;
@@ -179,7 +178,7 @@ pub struct Config {
     /// `[crash_reports] send`, `PARTIES_CRASH_REPORTS`.
     pub crash_reports: bool,
     /// `[plugins]`; `None` for a server that offers none.
-    pub plugins: Option<HostOptions>,
+    pub plugins: Option<plugins::PluginSettings>,
     /// The file the configuration was read from: the one `--config` names,
     /// or `server.toml` in the data directory. `None` when no file was
     /// read. Not a key of the file: the command line sets it.
@@ -337,17 +336,7 @@ pub fn parse(
     };
     let mut data_dir = match get("storage", "data_dir") {
         None => None,
-        Some(value) => {
-            let text = string(value, "storage.data_dir")?;
-            if text.is_empty() {
-                return Err(error("storage.data_dir", Problem::Empty));
-            }
-            let path = PathBuf::from(text);
-            Some(match base {
-                Some(base) if path.is_relative() => base.join(path),
-                _ => path,
-            })
-        }
+        Some(value) => Some(path(value, "storage.data_dir", base)?),
     };
     let mut log_level = match get("log", "level") {
         None => LogLevel::Info,
@@ -407,7 +396,6 @@ pub fn parse(
 
     let backup_interval_hours = backup::interval_hours(get("backup", "interval_hours"))?;
     let backup_keep = backup::keep(get("backup", "keep"))?;
-    let plugins = plugins::read(|key| get("plugins", key))?;
     let allow_remote = switch(
         get("metrics", "allow_remote"),
         "metrics.allow_remote",
@@ -442,6 +430,8 @@ pub fn parse(
                 .ok_or_else(|| error("PARTIES_PUBLIC_PORT", Problem::Range(1, 65_535)))?,
         );
     }
+    let included = env("PARTIES_PLUGINS_INCLUDED").map(PathBuf::from);
+    let plugins = plugins::read(|key| get("plugins", key), base, included)?;
     // A port alone names no place.
     if public_port.is_some() && public_address.is_none() {
         return Err(error("public.address", Problem::Required));
@@ -624,8 +614,10 @@ mod tests {
         let known: usize = SECTIONS.iter().map(|(_, keys)| keys.len()).sum();
         let named = all.iter().filter(|line| line.contains(" = ")).count();
         // Left out: the data directory, which this file lies in, the
-        // congestion control and the metrics for the whole network.
-        assert_eq!(named, known - 3);
+        // congestion control, the metrics for the whole network, and the folder
+        // of the plugins that come with the server, which is another one on
+        // each system.
+        assert_eq!(named, known - 4);
         assert_eq!(
             config,
             Config {

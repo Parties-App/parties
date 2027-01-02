@@ -164,6 +164,13 @@ enum parties.v2.PluginCommandOutcome
   2 PLUGIN_COMMAND_OUTCOME_FAILED
   3 PLUGIN_COMMAND_OUTCOME_NO_ANSWER
 
+enum parties.v2.PluginConflict
+  0 PLUGIN_CONFLICT_UNSPECIFIED
+  1 PLUGIN_CONFLICT_ANOTHER_ON_ITS_WAY
+  2 PLUGIN_CONFLICT_PACKAGE_CHANGED
+  3 PLUGIN_CONFLICT_PARTY_CHANGED
+  4 PLUGIN_CONFLICT_STILL_REMOVING
+
 enum parties.v2.PluginLogSource
   0 PLUGIN_LOG_SOURCE_UNSPECIFIED
   1 PLUGIN_LOG_SOURCE_OUTPUT
@@ -534,6 +541,7 @@ message parties.v2.ClientFrame
   264 end_activity: message parties.v2.EndActivity (oneof body)
   265 run_command: message parties.v2.RunCommand (oneof body)
   266 fetch_plugin_log: message parties.v2.FetchPluginLog (oneof body)
+  267 install_included_plugin: message parties.v2.InstallIncludedPlugin (oneof body)
   reserved 197
   reserved name list_sessions
 
@@ -750,6 +758,11 @@ message parties.v2.HostConfiguration
 message parties.v2.IdentityKey
   1 algorithm: enum parties.v2.KeyAlgorithm
   2 public_key: bytes
+
+message parties.v2.InstallIncludedPlugin
+  1 plugin_id: string
+  2 sha512: bytes
+  3 installed_sha512: bytes
 
 message parties.v2.InstallPlugin
   1 size: uint64
@@ -1048,6 +1061,18 @@ message parties.v2.PluginChoice
 message parties.v2.PluginEntry
   1 plugin: message parties.v2.PluginInfo (oneof kind)
   2 setting: message parties.v2.PluginSetting (oneof kind)
+  3 included: message parties.v2.PluginIncluded (oneof kind)
+
+message parties.v2.PluginIncluded
+  1 id: string
+  2 version: string
+  3 name: string
+  4 summary: string
+  5 publisher: string
+  6 size: uint64
+  7 sha512: bytes
+  8 abilities: repeated message parties.v2.PluginAbility
+  9 is_update: bool
 
 message parties.v2.PluginInfo
   1 id: string
@@ -1465,6 +1490,7 @@ message parties.v2.Status
   5 rule: enum parties.v2.HierarchyRule
   6 plugin_setting: message parties.v2.PluginSettingRefusal
   7 plugin_package: enum parties.v2.PluginPackageFault
+  8 plugin_conflict: enum parties.v2.PluginConflict
 
 message parties.v2.SubmitReport
   1 message_id: uint64 (oneof subject)

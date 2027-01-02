@@ -1,10 +1,11 @@
-//! `[plugins]`: whether the server offers plugins, and what all of them
-//! together may take of the machine
-//! (`docs/architecture/21-plugins.md` section 8).
+//! `[plugins]`: whether the server offers plugins, which come with it, and what
+//! all of them together may take of the machine
+//! (`docs/architecture/21-plugins.md` sections 6.2 and 8).
 //!
 //! ```toml
 //! [plugins]
 //! enabled = true          # false: no plugins, and nothing of them is read
+//! included = "/usr/share/parties-server/plugins"  # see below
 //! memory_mb = 1024
 //! disk_mb = 4096
 //! open_files = 512
@@ -14,19 +15,27 @@
 //! allow_addresses = []    # such as "192.0.2.10:8080": not on the internet, and open to them
 //! listen_ports = []       # ports a plugin may listen on
 //! ```
+//!
+//! `included` is the folder with the packages the owner can add without sending
+//! a file. The server only reads it, once at its start, and installs nothing of
+//! it by itself. When nobody names one it is the folder a package for Linux
+//! puts there, and elsewhere [`INCLUDED_BESIDE`] beside the program; that one
+//! need not exist. `PARTIES_PLUGINS_INCLUDED` names it from the environment.
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 
-use parties_server::net::HostOptions;
+use parties_server::net::{HostOptions, IncludedFolder};
 use toml::Value;
 
-use super::values::{int_in, string, switch};
+use super::values::{int_in, path, string, switch};
 use super::{ConfigError, Problem, error, socket_address};
 
 /// The keys of the section.
 pub(super) const KEYS: &[&str] = &[
     "enabled",
+    "included",
     "memory_mb",
     "disk_mb",
     "open_files",
@@ -51,11 +60,50 @@ pub const PROCESSOR_PERCENT_RANGE: (i64, i64) = (0, 25_600);
 /// The most entries of `allow_addresses` and of `listen_ports`.
 pub const MAX_ENTRIES: usize = 64;
 
-/// What `section` says, the value of `[plugins]` by its key. `None`: the
-/// server offers no plugins. What is wrong is an error also then.
+/// Where a package for Linux puts the plugins that come with the server.
+pub const INCLUDED_ON_LINUX: &str = "/usr/share/parties-server/plugins";
+/// What their folder is called elsewhere, beside the program.
+pub const INCLUDED_BESIDE: &str = "included-plugins";
+
+/// What `[plugins]` says of a server that offers plugins.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginSettings {
+    /// What all of them together may take.
+    pub options: HostOptions,
+    /// `[plugins] included`, `PARTIES_PLUGINS_INCLUDED`; `None` when nobody
+    /// names it.
+    pub included: Option<PathBuf>,
+}
+
+impl PluginSettings {
+    /// The folder with the plugins that come with the server. `None`: nobody
+    /// names one, and where the program is cannot be found out.
+    #[must_use]
+    pub fn included_folder(&self) -> Option<IncludedFolder> {
+        let dir = self.included.clone().or_else(default_included);
+        dir.map(|dir| IncludedFolder {
+            dir,
+            is_named: self.included.is_some(),
+        })
+    }
+}
+
+fn default_included() -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        return Some(PathBuf::from(INCLUDED_ON_LINUX));
+    }
+    let program = std::env::current_exe().ok()?;
+    Some(program.parent()?.join(INCLUDED_BESIDE))
+}
+
+/// What `section` says, the value of `[plugins]` by its key, and the folder the
+/// environment names. `base` is the directory of the file. `None`: the server
+/// offers no plugins. What is wrong is an error also then.
 pub(super) fn read<'a>(
     section: impl Fn(&str) -> Option<&'a Value>,
-) -> Result<Option<HostOptions>, ConfigError> {
+    base: Option<&Path>,
+    included: Option<PathBuf>,
+) -> Result<Option<PluginSettings>, ConfigError> {
     let default = HostOptions::default();
     let number = |key: &str, range, default| match section(key) {
         Some(value) => int_in(value, &named(key), range),
@@ -78,8 +126,11 @@ pub(super) fn read<'a>(
         })?,
         authorities: default.authorities,
     };
+    let of_the_file = section("included");
+    let of_the_file = of_the_file.map(|value| path(value, "plugins.included", base));
+    let included = included.or(of_the_file.transpose()?);
     let is_on = switch(section("enabled"), "plugins.enabled", true)?;
-    Ok(is_on.then_some(options))
+    Ok(is_on.then_some(PluginSettings { options, included }))
 }
 
 fn named(key: &str) -> String {
@@ -139,7 +190,46 @@ mod tests {
     }
 
     fn options(plugins: &str) -> Option<HostOptions> {
-        read(plugins).expect("a configuration").plugins
+        let settings = read(plugins).expect("a configuration").plugins;
+        settings.map(|settings| settings.options)
+    }
+
+    /// As every path: of the file it is beside the file, and the environment
+    /// comes before it.
+    #[test]
+    fn the_folder_of_what_comes_with_the_server_is_where_somebody_says() {
+        let folder = |text: &str, variable: Option<&str>| {
+            let env = |name: &str| {
+                let asked = name == "PARTIES_PLUGINS_INCLUDED";
+                variable.filter(|_| asked).map(str::to_owned)
+            };
+            let base = Some(Path::new("etc"));
+            let config = parse(text, base, env, None, Some(PathBuf::from("default")));
+            let plugins = config.expect("a configuration").plugins;
+            let folder = plugins.expect("plugins").included_folder();
+            let folder = folder.expect("a folder");
+            (folder.dir, folder.is_named)
+        };
+        let named = "[plugins]\nincluded = \"extra\"";
+        assert_eq!(folder(named, None), (Path::new("etc").join("extra"), true));
+        for text in [named, ""] {
+            let other = (PathBuf::from("other"), true);
+            assert_eq!(folder(text, Some("other")), other);
+        }
+        let (default, is_named) = folder("", Some(""));
+        assert!(!is_named);
+        if cfg!(target_os = "linux") {
+            assert_eq!(default, Path::new("/usr/share/parties-server/plugins"));
+        } else {
+            let program = std::env::current_exe().expect("this test");
+            assert_eq!(default, program.with_file_name("included-plugins"));
+        }
+        assert_eq!(
+            read("enabled = false\nincluded = \"x\"")
+                .expect("read")
+                .plugins,
+            None
+        );
     }
 
     #[test]
@@ -178,6 +268,8 @@ mod tests {
         for (text, words) in [
             ("enabled = 0", "plugins.enabled: must be true or false"),
             ("hosted_pages = 1", "plugins.hosted_pages: unknown key"),
+            ("included = 1", "plugins.included: must be a string"),
+            ("included = \"\"", "plugins.included: must not be empty"),
             (
                 "memory_mb = 63",
                 "plugins.memory_mb: must be between 64 and 1048576",

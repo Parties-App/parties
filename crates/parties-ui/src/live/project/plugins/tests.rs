@@ -41,7 +41,11 @@ fn page_of(sources: &Sources, plugins: Vec<ListedPlugin>) -> PartyPlugins {
     let PluginCall::List(number) = ask.call else {
         panic!("a list: {:?}", ask.call);
     };
-    let list = PluginList { plugins, number: 1 };
+    let list = PluginList {
+        plugins,
+        included: Vec::new(),
+        number: 1,
+    };
     held.listed(SessionKey(1), number, Some(list), NOW);
     let state = project(sources, &view, NOW);
     PartyPlugins::clone(&state.party_admin.plugins)

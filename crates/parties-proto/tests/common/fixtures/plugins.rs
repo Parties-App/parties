@@ -4,9 +4,9 @@ use bytes::Bytes;
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::{
     Activity, ActivityStatus, ChannelKind, Plugin, PluginAbility, PluginAbilityKind,
-    PluginArgument, PluginChoice, PluginInfo, PluginMessage, PluginMoment, PluginMomentPart,
-    PluginOpens, PluginPart, PluginReach, PluginSetting, PluginSettingKind, PluginState,
-    PluginText, PluginTimed, PluginTransport, Ready, plugin_argument, plugin_text,
+    PluginArgument, PluginChoice, PluginIncluded, PluginInfo, PluginMessage, PluginMoment,
+    PluginMomentPart, PluginOpens, PluginPart, PluginReach, PluginSetting, PluginSettingKind,
+    PluginState, PluginText, PluginTimed, PluginTransport, Ready, plugin_argument, plugin_text,
 };
 
 fn part(first: u8, size: u64) -> PluginPart {
@@ -100,6 +100,21 @@ fn abilities() -> Vec<PluginAbility> {
             ..PluginAbility::default()
         },
     ]
+}
+
+/// A game that comes with the server.
+pub fn included_quiz() -> PluginIncluded {
+    PluginIncluded {
+        id: "app.parties.quiz".to_owned(),
+        version: "1.2.0".to_owned(),
+        name: "Quiz".to_owned(),
+        summary: "Questions for a room".to_owned(),
+        publisher: "Parties".to_owned(),
+        size: 800_000,
+        sha512: Bytes::from(vec![0xC4; 64]),
+        abilities: abilities(),
+        is_update: true,
+    }
 }
 
 /// The plugin in the list, with a secret, a number and a choice to set.

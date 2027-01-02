@@ -124,7 +124,7 @@ use parties_proto::limits::{MAX_PICTURE_LEN, MAX_PLUGIN_PACKAGE_LEN};
 use crate::ask::{Asker, HiddenLine};
 pub use crate::cli::{Parsed, UsageError};
 pub use crate::command::{Command, Invocation};
-use crate::command::{JoinSecret, PluginCommand, Source};
+use crate::command::{JoinSecret, PackageFrom, PluginCommand, Source};
 use crate::connect::{Join, KeystoreFactory};
 pub use crate::error::CtlError;
 use crate::error::{EXIT_OK, EXIT_USAGE};
@@ -249,7 +249,9 @@ fn secrets(
     }
     match &invocation.command {
         Command::PictureSet { file } => secrets.picture = Some(read_picture(file)?),
-        Command::Plugins(PluginCommand::Install { file }) => {
+        Command::Plugins(PluginCommand::Install {
+            package: PackageFrom::File(file),
+        }) => {
             secrets.package = Some(read_package(file)?);
         }
         // Said before anything is sent, not after the picture came.

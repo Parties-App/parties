@@ -12,6 +12,8 @@ mod ends;
 mod flood;
 #[path = "../../parties-plugin-host/tests/common/guest.rs"]
 mod guest;
+#[path = "net_plugins/included.rs"]
+mod included;
 #[path = "net_plugins/kept.rs"]
 mod kept;
 #[path = "net_plugins/large.rs"]
@@ -52,7 +54,7 @@ use std::time::Instant;
 
 use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::frame::FrameCodec;
-use parties_proto::plugins::{ListedPlugin, listed};
+use parties_proto::plugins::{ListedPlugin, PluginListing, listed};
 use parties_proto::stream::StreamType;
 use parties_proto::transfer;
 use parties_proto::v2::plugin_setting_change::Value;
@@ -265,6 +267,10 @@ async fn list(by: &mut Raw) -> Vec<ListedPlugin> {
 }
 
 async fn list_now(by: &mut Raw) -> Vec<ListedPlugin> {
+    listing_now(by).await.plugins
+}
+
+async fn listing_now(by: &mut Raw) -> PluginListing {
     let begin = Instant::now();
     loop {
         let mut frames = by.bulk(Body::ListPlugins(v2::ListPlugins::default())).await;

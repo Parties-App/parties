@@ -37,7 +37,7 @@ fn told(plugin: &TestPlugin) -> Option<(PluginFacts, ListedPlugin)> {
         now: Timestamp(0),
     };
     let sent = installed.listed(PackageState::Read(&facts), None, None, &viewer);
-    let read = listed(page(vec![sent.clone()])).expect("a list");
+    let read = listed(page(vec![sent.clone()])).expect("a list").plugins;
     assert_eq!(
         read,
         std::slice::from_ref(&sent),

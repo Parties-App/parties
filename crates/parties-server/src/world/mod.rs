@@ -88,7 +88,7 @@ use crate::ids::{IdGenerator, TrackIds};
 use crate::model::{
     Durable, JoinCodeStatus, MemberState, PendingUpload, PictureCacheKey, PictureHash, RoleState,
 };
-use crate::outcome::{BulkHandled, Handled, HelloInfo, Outcome, SessionClose};
+use crate::outcome::{BulkHandled, Handled, HelloInfo, LateAnswer, Outcome, SessionClose};
 use crate::reports::ReportBook;
 use crate::routing::{RoutingTable, TrackKind};
 use crate::settings::{QueryVisibility, Settings, WorldConfig};
@@ -317,7 +317,7 @@ pub struct World {
     // What the call in progress has caused so far.
     outbox: Outbox,
     /// Answers to requests of earlier calls.
-    answers: Vec<(SessionId, v2::Response)>,
+    answers: Vec<LateAnswer>,
     closes: Vec<SessionClose>,
     perm_dirty: Option<(Scope<UserId>, Scope<ChannelId>)>,
     /// Channels whose content changed together with someone's permissions.
@@ -811,6 +811,9 @@ impl World {
             Body::FetchServerStats(_) => self.fetch_server_stats(),
 
             Body::InstallPlugin(request) => self.install_plugin(auth, &request, reason),
+            Body::InstallIncludedPlugin(request) => {
+                self.install_included_plugin(auth, &request, reason, request_id)
+            }
             Body::ApprovePlugin(request) => self.approve_plugin(auth, &request, reason),
             Body::ConfigurePlugin(request) => self.configure_plugin(auth, &request, reason),
             Body::SetPluginChannels(request) => self.set_plugin_channels(auth, &request, reason),
@@ -882,21 +885,17 @@ impl World {
     fn finish(&mut self) -> Outcome {
         self.settle();
         let plugins = self.settle_plugins();
-        let hello = hello_info(&self.d.settings);
-        let hello = if hello == self.hello {
-            None
-        } else {
-            self.hello = hello.clone();
-            Some(hello)
-        };
+        let included = self.plugins.as_mut();
+        let included = included.and_then(|desk| desk.to_install.take());
         Outcome {
             events: self.outbox.take(),
             answers: core::mem::take(&mut self.answers),
             closes: core::mem::take(&mut self.closes),
             routing: self.new_routing.take(),
-            hello,
+            hello: self.new_hello(),
             removed_attachments: core::mem::take(&mut self.removed_attachments),
             plugins,
+            included,
             storage_error: self.storage_error.take(),
         }
     }

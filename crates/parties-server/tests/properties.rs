@@ -372,7 +372,7 @@ fn request() -> impl Strategy<Value = Request> {
         8 => (0u8..3).prop_map(|spare| Request::UnlinkKey { spare }),
         // Rare: the owner is refused, and anybody else is gone until a
         // login brings a new member in.
-        1 => Just(Request::LeaveServer),
+        2 => Just(Request::LeaveServer),
     ];
     let voice = prop_oneof![
         4 => (any::<u8>(), prop::bool::weighted(0.2), prop::bool::weighted(0.2))

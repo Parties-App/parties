@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use parties_testkit::TestPlugin;
 use serde_json::{Value, json};
-use support::{Actor, TempDir, TestServer, join, owner_of, text};
+use support::{Actor, INCLUDED, TempDir, TestServer, join, owner_of, text};
 
 const MUSIC: &str = "org.example.music";
 const TEXTS: &str = "name = Music\nsummary = Plays\nlabel = A setting\n\
@@ -65,7 +65,8 @@ fn setting<'a>(plugin: &'a Value, key: &str) -> &'a Value {
 #[test]
 fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
     let f = Fixture::new("plugins-life");
-    assert_eq!(f.json(&["plugins", "list"]), json!({ "plugins": [] }));
+    let nothing = json!({ "plugins": [], "included": [] });
+    assert_eq!(f.json(&["plugins", "list"]), nothing);
     let file = package(&f.dir, "1.0.0", "voice-play = true");
     let installed = f.json(&["plugins", "install", &file]);
     let plugin = &installed["plugin"];
@@ -122,7 +123,7 @@ fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
 
     let kept = f.json(&["plugins", "remove", MUSIC, "--keep-files"]);
     assert_eq!(kept, json!({ "ok": true }));
-    assert_eq!(f.json(&["plugins", "list"]), json!({ "plugins": [] }));
+    assert_eq!(f.json(&["plugins", "list"]), nothing);
 
     let log = f.json(&["audit", "tail", "--target", "plugin"]);
     let actions = log["entries"].as_array().expect("entries").iter();
@@ -253,6 +254,68 @@ fn a_server_without_plugins_says_the_same_to_every_question_about_them() {
         assert_eq!(refused.code, 5, "{args:?}: {}", refused.stderr);
         assert!(refused.stderr.contains("UNSUPPORTED"), "{args:?}");
     }
+}
+
+/// The list names it, its id adds it, and a file called like it is a file when
+/// it is written as one.
+#[test]
+fn a_plugin_that_comes_with_the_server_is_installed_by_its_id() {
+    let mut f = Fixture::new("plugins-included");
+    f.server.restart_after(|dir| {
+        let folder = dir.join(INCLUDED);
+        std::fs::create_dir(&folder).expect("a folder");
+        let plugin = TestPlugin::new(MUSIC, "1.0.0")
+            .with_texts(TEXTS)
+            .asking("voice-play = true");
+        std::fs::write(folder.join("music.pplug"), plugin.pack()).expect("written");
+    });
+    let link = f.server.link();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let list = loop {
+        let list = f.json(&["plugins", "list"]);
+        if list["included"] != json!([]) {
+            break list;
+        }
+        assert!(Instant::now() < deadline, "its folder is still read");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let included = &list["included"][0];
+    assert_eq!(list["plugins"], json!([]));
+    assert_eq!(
+        (&included["id"], &included["name"]),
+        (&json!(MUSIC), &json!("Music"))
+    );
+    assert_eq!(included["capabilities"], json!(["voice-play"]));
+    assert_eq!(included["is_update"], false);
+    let table = f.owner.run(&link, &["plugins", "list"]).ok();
+    assert!(
+        table.stdout.contains("plugins install ID"),
+        "{}",
+        table.stdout
+    );
+
+    let none = f
+        .owner
+        .run(&link, &["plugins", "install", "org.example.none"]);
+    assert_eq!(none.code, 5);
+    assert!(none.stderr.contains("NOT_FOUND"), "{}", none.stderr);
+    let installed = f.json(&["plugins", "install", MUSIC]);
+    assert_eq!(installed["plugin"]["id"], MUSIC);
+    assert_eq!(installed["plugin"]["state"], "needs_approval");
+    assert_eq!(f.json(&["plugins", "list"])["included"], json!([]));
+    let approved = f.json(&["plugins", "approve", MUSIC, "--yes"]);
+    assert_eq!(approved["plugin"]["state"], "off");
+
+    let again = f.owner.run(&link, &["plugins", "install", MUSIC]);
+    assert!(
+        again.stderr.contains("or has it already"),
+        "{}",
+        again.stderr
+    );
+    let newer = f.dir.file("music");
+    std::fs::copy(package(&f.dir, "2.0.0", "voice-play = true"), &newer).expect("copied");
+    let updated = f.json(&["plugins", "install", &newer]);
+    assert_eq!(updated["plugin"]["version"], "2.0.0");
 }
 
 /// Without its package nobody knows what a plugin asks for, and nothing is

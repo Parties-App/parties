@@ -115,7 +115,11 @@ impl Page {
         let PluginCall::List(whom) = ask.call else {
             unreachable!("a list");
         };
-        let list = result.map(|plugins| PluginList { plugins, number: 1 });
+        let list = result.map(|plugins| PluginList {
+            plugins,
+            included: Vec::new(),
+            number: 1,
+        });
         self.done(ask.session, PluginDone::Listed(whom, list));
     }
 

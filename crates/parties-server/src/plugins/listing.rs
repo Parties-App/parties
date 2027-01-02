@@ -144,6 +144,17 @@ impl InstalledPlugin {
 }
 
 impl PluginFacts {
+    /// What it asks for, with what of it the owner approved.
+    pub(super) fn abilities_with(
+        &self,
+        approved: &BTreeSet<String>,
+    ) -> impl Iterator<Item = v2::PluginAbility> {
+        self.abilities.iter().map(|ability| v2::PluginAbility {
+            approved: approved.contains(&ability.capability),
+            ..ability.clone()
+        })
+    }
+
     /// `info` with all that is in the package.
     fn described(
         &self,
@@ -152,17 +163,13 @@ impl PluginFacts {
         language: &str,
     ) -> v2::PluginInfo {
         let notice = self.notice.as_ref();
-        let abilities = self.abilities.iter().map(|ability| v2::PluginAbility {
-            approved: approved.contains(&ability.capability),
-            ..ability.clone()
-        });
         let kinds = self.channel_kinds().map(v2::ChannelKind::from);
         v2::PluginInfo {
             name: self.say(language, &self.name),
             summary: self.say(language, &self.summary),
             publisher: self.publisher.clone(),
             notice: notice.map_or_else(String::new, |notice| self.say(language, notice)),
-            abilities: abilities.collect(),
+            abilities: self.abilities_with(approved).collect(),
             channel_kinds: kinds.map(i32::from).collect(),
             ..info
         }

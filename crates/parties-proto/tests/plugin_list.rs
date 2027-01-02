@@ -10,17 +10,19 @@ use parties_proto::bulk::{self, BulkCollector, BulkError};
 use parties_proto::limits::{
     MAX_BULK_FRAME_LEN, MAX_PLUGIN_CAPABILITIES, MAX_PLUGIN_CHANNELS, MAX_PLUGIN_CHOICES,
     MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_COMMANDS, MAX_PLUGIN_ID_LEN, MAX_PLUGIN_LIST_MEMORY,
-    MAX_PLUGIN_PAGE_ENTRIES, MAX_PLUGIN_SETTING_LEN, MAX_PLUGIN_SETTINGS, MAX_PLUGINS,
+    MAX_PLUGIN_PACKAGE_LEN, MAX_PLUGIN_PAGE_ENTRIES, MAX_PLUGIN_SETTING_LEN, MAX_PLUGIN_SETTINGS,
+    MAX_PLUGINS, MAX_PLUGINS_INCLUDED,
 };
 use parties_proto::plugins::{
-    ListedPlugin, PluginError, check_approve, is_all_of_the_internet, listed, page, turned_all_off,
+    ListedPlugin, PluginError, PluginListing, check_approve, is_all_of_the_internet, listed, page,
+    turned_all_off,
 };
 use parties_proto::prost::Message as _;
 use parties_proto::v2::plugin_entry::Kind;
 use parties_proto::v2::{
     ApprovePlugin, ClientFrame, ListPlugins, PluginAbility, PluginCause, PluginChoice, PluginEntry,
-    PluginInfo, PluginPage, PluginReach, PluginSetting, PluginState, PluginTransport, PluginUsage,
-    Response, client_frame::Body, response::Payload,
+    PluginIncluded, PluginInfo, PluginPage, PluginReach, PluginSetting, PluginState,
+    PluginTransport, PluginUsage, Response, client_frame::Body, response::Payload,
 };
 
 const ID: &str = "org.example.quiz";
@@ -175,9 +177,28 @@ fn largest(number: usize) -> ListedPlugin {
     }
 }
 
+/// The same of one that comes with the server.
+fn largest_included(number: usize) -> PluginIncluded {
+    let info = largest(number).info;
+    PluginIncluded {
+        id: info.id,
+        version: info.version,
+        name: info.name,
+        summary: info.summary,
+        publisher: info.publisher,
+        size: MAX_PLUGIN_PACKAGE_LEN as u64,
+        sha512: info.sha512,
+        abilities: info.abilities,
+        is_update: true,
+    }
+}
+
 #[test]
 fn the_largest_list_passes_over_its_frames() {
-    let all: Vec<_> = (0..MAX_PLUGINS).map(largest).collect();
+    let all = PluginListing {
+        plugins: (0..MAX_PLUGINS).map(largest).collect(),
+        included: (0..MAX_PLUGINS_INCLUDED).map(largest_included).collect(),
+    };
     let sent = page(all.clone());
     assert_eq!(sent.entries.len(), MAX_PLUGIN_PAGE_ENTRIES);
     // What docs/architecture/21-plugins.md section 6 says: in no language more
@@ -253,7 +274,9 @@ fn an_entry_with_too_much_in_it_is_not_kept() {
         let kept = kept(entries).expect("a list");
         // Of the first the id is left, and none of its settings.
         assert_eq!(kept.len(), 1 + page(vec![music.clone()]).entries.len());
-        let read = listed(PluginPage { entries: kept }).expect("a list");
+        let read = listed(PluginPage { entries: kept })
+            .expect("a list")
+            .plugins;
         assert!(read[0].info.reason.contains(why), "{}", read[0].info.reason);
         assert_eq!(read[1], music);
     }
@@ -307,7 +330,7 @@ fn a_list_takes_no_more_memory_than_it_may() {
         kept(entries.collect())
     };
     let half = plugins(MAX_PLUGINS / 2).expect("half of them fit");
-    assert_eq!(half.len(), MAX_PLUGIN_PAGE_ENTRIES / 2);
+    assert_eq!(half.len(), MAX_PLUGINS / 2 * (1 + MAX_PLUGIN_SETTINGS));
     let all = plugins(MAX_PLUGINS).expect_err("all of them do not");
     let BulkError::Plugins(PluginError::TooLong { len, max, .. }) = all else {
         panic!("{all:?}");
@@ -352,7 +375,7 @@ fn a_list_keeps_settings_with_their_plugin() {
         listed(PluginPage {
             entries: entries.clone()
         }),
-        Ok(vec![music.clone()])
+        Ok(vec![music.clone()].into())
     );
     // Without its plugin a setting belongs to nobody.
     let stray = PluginPage {
@@ -364,7 +387,7 @@ fn a_list_keeps_settings_with_their_plugin() {
     later.insert(1, PluginEntry { kind: None });
     assert_eq!(
         listed(PluginPage { entries: later }),
-        Ok(vec![music.clone()])
+        Ok(vec![music.clone()].into())
     );
 
     let too_many = vec![music.clone(); MAX_PLUGINS + 1];
@@ -418,6 +441,7 @@ fn a_plugin_that_cannot_be_read_is_listed_by_its_id_beside_the_others() {
         break_a_rule(&mut odd);
         let id = odd.info.id.clone();
         let read = listed(page(vec![music.clone(), odd, music.clone()])).expect("a list");
+        let read = read.plugins;
         assert_eq!(read.len(), 3, "{why}");
         assert_eq!((&read[0], &read[2]), (&music, &music), "{why}");
         let left = &read[1].info;
@@ -427,6 +451,81 @@ fn a_plugin_that_cannot_be_read_is_listed_by_its_id_beside_the_others() {
         assert_eq!(left.state(), PluginState::Unspecified, "{why}");
         assert_eq!(left.version, "", "{why}");
         assert!(read[1].settings.is_empty(), "{why}");
-        assert_eq!(listed(page(read.clone())), Ok(read), "{why}");
+        assert_eq!(listed(page(read.clone())), Ok(read.into()), "{why}");
     }
+}
+
+/// One that comes with the server and breaks a rule cannot be added: it is not
+/// there, and costs nobody anything.
+#[test]
+fn what_comes_with_the_server_is_listed_behind_the_plugins_when_it_breaks_no_rule() {
+    type Break = fn(&mut PluginIncluded);
+    let breaks: [Break; 7] = [
+        |odd| odd.id.clear(),
+        |odd| odd.version.clear(),
+        |odd| odd.name = "x".repeat(257),
+        |odd| odd.size = 0,
+        |odd| odd.size = MAX_PLUGIN_PACKAGE_LEN as u64 + 1,
+        |odd| odd.sha512 = Bytes::new(),
+        |odd| odd.abilities[0].commands = vec!["c".to_owned(); MAX_PLUGIN_COMMANDS + 1],
+    ];
+    let quiz = fixtures::plugins::included_quiz();
+    let music = fixtures::plugins::listed_music();
+    let expected = PluginListing {
+        plugins: vec![music.clone()],
+        included: vec![quiz.clone()],
+    };
+    for (number, break_a_rule) in breaks.into_iter().enumerate() {
+        let mut odd = quiz.clone();
+        break_a_rule(&mut odd);
+        let sent = page(PluginListing {
+            plugins: vec![music.clone()],
+            included: vec![odd, quiz.clone()],
+        });
+        assert_eq!(listed(sent), Ok(expected.clone()), "{number}");
+    }
+    let too_many = PluginListing {
+        plugins: Vec::new(),
+        included: vec![quiz; MAX_PLUGINS_INCLUDED + 1],
+    };
+    assert!(matches!(
+        listed(page(too_many)),
+        Err(PluginError::TooMany { max: 32, .. })
+    ));
+}
+
+/// An entry as a client has it that knows nothing of what comes with a server.
+#[derive(Clone, PartialEq, prost::Message)]
+struct OlderEntry {
+    #[prost(oneof = "OlderKind", tags = "1, 2")]
+    kind: Option<OlderKind>,
+}
+
+#[derive(Clone, PartialEq, prost::Oneof)]
+enum OlderKind {
+    #[prost(message, tag = "1")]
+    Plugin(Box<PluginInfo>),
+    #[prost(message, tag = "2")]
+    Setting(PluginSetting),
+}
+
+#[test]
+fn a_client_that_does_not_know_what_comes_with_a_server_passes_over_it() {
+    let music = fixtures::plugins::listed_music();
+    let sent = page(PluginListing {
+        plugins: vec![music.clone()],
+        included: vec![fixtures::plugins::included_quiz()],
+    });
+    let read = |entry: &PluginEntry| {
+        let older = OlderEntry::decode(&entry.encode_to_vec()[..]).expect("an entry");
+        // As that client hands it to its own reader, which stands here as it is.
+        let kind = older.kind.map(|kind| match kind {
+            OlderKind::Plugin(info) => Kind::Plugin(*info),
+            OlderKind::Setting(setting) => Kind::Setting(setting),
+        });
+        PluginEntry { kind }
+    };
+    let entries: Vec<_> = sent.entries.iter().map(read).collect();
+    assert_eq!(entries.last(), Some(&PluginEntry { kind: None }));
+    assert_eq!(listed(PluginPage { entries }), Ok(vec![music].into()));
 }

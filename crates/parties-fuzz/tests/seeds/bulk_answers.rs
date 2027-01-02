@@ -3,7 +3,7 @@
 
 use parties_proto::bulk;
 use parties_proto::bytes::Bytes;
-use parties_proto::plugins;
+use parties_proto::plugins::{self, PluginListing};
 use parties_proto::prost::Message as _;
 use parties_proto::v2::{self, PictureFormat, response};
 
@@ -36,7 +36,10 @@ pub fn all() -> Seeds {
         (9, response::Payload::ListReports(reports())),
         (
             10,
-            response::Payload::ListPlugins(plugins::page(vec![fixtures::plugins::listed_music()])),
+            response::Payload::ListPlugins(plugins::page(PluginListing {
+                plugins: vec![fixtures::plugins::listed_music()],
+                included: vec![fixtures::plugins::included_quiz()],
+            })),
         ),
     ];
     let mut inputs: Seeds = pages

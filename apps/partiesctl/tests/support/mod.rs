@@ -24,7 +24,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use parties_identity::{Host, JoinLink, SigningKey};
 use parties_server::net::limits::NetLimits;
-use parties_server::net::{NetConfig, Server, server_transport, wall_clock};
+use parties_server::net::{
+    IncludedFolder, NetConfig, PluginConfig, Server, server_transport, wall_clock,
+};
 use parties_server::settings::{PublicAddress, WorldConfig};
 use parties_server::{Storage, World};
 use parties_store::Keystore;
@@ -67,6 +69,10 @@ impl Drop for TempDir {
     }
 }
 
+/// The folder of the plugins that come with a server, in its directory. Only a
+/// test that puts some there has it.
+pub const INCLUDED: &str = "comes-with-it";
+
 /// A real server and what a test needs to reach it.
 pub struct TestServer {
     runtime: tokio::runtime::Runtime,
@@ -106,8 +112,13 @@ fn serve(
         },
         files_dir: dir.path().join("files"),
         uploads_dir: dir.path().join("tmp"),
-        plugins: has_plugins
-            .then(|| parties_server::net::PluginConfig::new(dir.path().join("plugins"))),
+        plugins: has_plugins.then(|| PluginConfig {
+            included: Some(IncludedFolder {
+                dir: dir.path().join(INCLUDED),
+                is_named: false,
+            }),
+            ..PluginConfig::new(dir.path().join("plugins"))
+        }),
         owner_code_file: None,
     };
     let _inside = runtime.enter();

@@ -1,9 +1,12 @@
 //! Plugins.
 
 use core::fmt::Write as _;
+use std::path::Path;
 
 use parties_core::{RequestError, TransferError};
-use parties_proto::plugins::{ListedPlugin, check_log, is_all_of_the_internet, listed};
+use parties_proto::plugins::{
+    ListedPlugin, PluginListing, check_log, is_all_of_the_internet, listed,
+};
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{
     self, PluginAbility, PluginAbilityKind, PluginReach, PluginSettingKind, PluginState,
@@ -12,7 +15,7 @@ use parties_proto::v2::{
 
 use super::{Run, Secrets};
 use crate::ask::Asker;
-use crate::command::{PluginCommand, SetTo};
+use crate::command::{PackageFrom, PluginCommand, SetTo};
 use crate::error::CtlError;
 use crate::output::{Output, PluginOutput};
 use crate::text::visible;
@@ -147,7 +150,7 @@ fn asks_for(plugin: &ListedPlugin) -> String {
 }
 
 impl Run<'_> {
-    async fn installed(&self) -> Result<Vec<ListedPlugin>, CtlError> {
+    async fn listing(&self) -> Result<PluginListing, CtlError> {
         let page = self.fetch(v2::ListPlugins::default()).await?;
         listed(page).map_err(|error| {
             CtlError::Local(format!("the list of the server cannot be read: {error}"))
@@ -167,9 +170,9 @@ impl Run<'_> {
     }
 
     async fn plugin(&self, id: &str) -> Result<ListedPlugin, CtlError> {
-        let plugins = self.installed().await?;
+        let listing = self.listing().await?;
+        let mut plugins = listing.plugins.into_iter();
         plugins
-            .into_iter()
             .find(|plugin| plugin.info.id == id)
             .ok_or_else(|| not_found("plugin"))
     }
@@ -182,8 +185,8 @@ impl Run<'_> {
     ) -> Result<Output, CtlError> {
         let changed = match command {
             PluginCommand::List => {
-                let installed = self.installed().await?;
-                return Ok(Output::Plugins(PluginOutput::List(installed)));
+                let listing = self.listing().await?;
+                return Ok(Output::Plugins(PluginOutput::List(listing)));
             }
             PluginCommand::Log { id } => {
                 let lines = self.log(id).await?;
@@ -205,7 +208,15 @@ impl Run<'_> {
                 self.ask(v2::EndActivity { activity_id }).await?;
                 return Ok(Output::Done);
             }
-            PluginCommand::Install { .. } => {
+            PluginCommand::Install {
+                package: PackageFrom::Server(id),
+            } => {
+                self.install_included(id).await?;
+                id
+            }
+            PluginCommand::Install {
+                package: PackageFrom::File(_),
+            } => {
                 let package = secrets
                     .package
                     .ok_or_else(|| CtlError::Local("the package was not read".to_owned()))?;
@@ -247,6 +258,29 @@ impl Run<'_> {
         };
         let plugin = self.plugin(changed).await?;
         Ok(Output::Plugins(PluginOutput::One(Box::new(plugin))))
+    }
+
+    /// Has the server install what it comes with, in place of what it has of the
+    /// plugin now.
+    async fn install_included(&self, id: &str) -> Result<(), CtlError> {
+        let listing = self.listing().await?;
+        let mut included = listing.included.into_iter();
+        let Some(included) = included.find(|included| included.id == id) else {
+            let mut message = format!("the server does not come with {id}, or has it already");
+            if Path::new(id).exists() {
+                let _ = write!(message, ". For the file of this name write ./{id}");
+            }
+            return Err(RequestError::NotFound { message }.into());
+        };
+        let mut plugins = listing.plugins.into_iter();
+        let installed = plugins.find(|plugin| plugin.info.id == id);
+        self.ask(v2::InstallIncludedPlugin {
+            plugin_id: included.id,
+            sha512: included.sha512,
+            installed_sha512: installed.map_or_else(Default::default, |plugin| plugin.info.sha512),
+        })
+        .await?;
+        Ok(())
     }
 
     async fn log(&self, id: &str) -> Result<Vec<v2::PluginLogLine>, CtlError> {

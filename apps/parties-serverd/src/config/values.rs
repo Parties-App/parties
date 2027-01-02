@@ -1,5 +1,7 @@
 //! Single values of the file: on or off, a number, a text.
 
+use std::path::{Path, PathBuf};
+
 use toml::Value;
 
 use super::{ConfigError, Problem, error};
@@ -18,6 +20,19 @@ pub(super) fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, ConfigE
     value
         .as_str()
         .ok_or_else(|| error(key, Problem::Type("a string")))
+}
+
+/// A path. One that is relative is so to `base`, the directory of the file.
+pub(super) fn path(value: &Value, key: &str, base: Option<&Path>) -> Result<PathBuf, ConfigError> {
+    let text = string(value, key)?;
+    if text.is_empty() {
+        return Err(error(key, Problem::Empty));
+    }
+    let path = PathBuf::from(text);
+    Ok(match base {
+        Some(base) if path.is_relative() => base.join(path),
+        _ => path,
+    })
 }
 
 /// A whole number in this range.

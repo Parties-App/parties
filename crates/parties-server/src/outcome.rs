@@ -5,11 +5,14 @@
 //! else the network part has to act on. The world never addresses a
 //! connection itself; it only says what goes where.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use parties_perm::UserId;
+use parties_plugin_api::manifest::PluginId;
 use parties_proto::codes::CloseCode;
 use parties_proto::ids::{AttachmentId, SessionId};
+use parties_proto::request::RequestKind;
 use parties_proto::snapshot::ReadyFrames;
 use parties_proto::v2;
 use parties_transport::Refusal;
@@ -17,6 +20,7 @@ use parties_transport::Refusal;
 use crate::plugins::PluginRuns;
 use crate::routing::RoutingTable;
 use crate::storage::StorageError;
+use crate::world::PluginTicket;
 
 /// One event and the sessions that receive it.
 ///
@@ -54,6 +58,32 @@ pub struct HelloInfo {
     pub join: v2::JoinRequirements,
 }
 
+/// The answer to a request that was taken without one.
+#[derive(Debug)]
+pub struct LateAnswer {
+    /// The session that made the request.
+    pub session: SessionId,
+    /// What it asked.
+    pub kind: RequestKind,
+    /// The answer.
+    pub response: v2::Response,
+}
+
+/// A plugin that comes with the server on its way to its place.
+#[derive(Debug)]
+pub struct IncludedInstall {
+    /// Keeps every other package waiting, and says what the file has to be.
+    pub ticket: PluginTicket,
+    /// The plugin.
+    pub plugin: PluginId,
+    /// Where the package is.
+    pub file: PathBuf,
+    /// Who waits for the answer.
+    pub session: SessionId,
+    /// The request to answer.
+    pub request_id: u32,
+}
+
 /// What one call changed, for the network part to carry out.
 #[derive(Debug, Default)]
 pub struct Outcome {
@@ -62,8 +92,9 @@ pub struct Outcome {
     /// the response to the request that caused them.
     pub events: Vec<Delivery>,
     /// Answers to requests that were taken without one, each for the session
-    /// that made it: what became of a command of a plugin.
-    pub answers: Vec<(SessionId, v2::Response)>,
+    /// that made it: what became of a command of a plugin, or of a plugin that
+    /// comes with the server.
+    pub answers: Vec<LateAnswer>,
     /// The sessions to close, after their events have been written.
     pub closes: Vec<SessionClose>,
     /// The new routing table, when the call changed how media is routed.
@@ -81,6 +112,10 @@ pub struct Outcome {
     /// what became of it with
     /// [`World::plugin_reported`](crate::World::plugin_reported).
     pub plugins: Option<PluginRuns>,
+    /// A plugin that comes with the server is to be installed. The network
+    /// part sees to it, and says what became of it with
+    /// [`World::included_plugin_installed`](crate::World::included_plugin_installed).
+    pub included: Option<IncludedInstall>,
     /// The database failed during the call. The request that hit it was
     /// answered with `INTERNAL` and changed nothing; this is the error for
     /// the log.
@@ -98,6 +133,7 @@ impl Outcome {
             && self.hello.is_none()
             && self.removed_attachments.is_empty()
             && self.plugins.is_none()
+            && self.included.is_none()
             && self.storage_error.is_none()
     }
 }

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use parties_core::SessionState;
 use parties_proto::bytes::Bytes;
-use parties_proto::plugins::ListedPlugin;
+use parties_proto::plugins::{ListedPlugin, PluginListing};
 use parties_proto::v2;
 
 use crate::settings::{SettingKey, SettingValue};
@@ -216,7 +216,7 @@ impl Output {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginOutput {
     /// `plugins list`
-    List(Vec<ListedPlugin>),
+    List(PluginListing),
     /// One plugin: every command that changes one.
     One(Box<ListedPlugin>),
     /// `plugins log`: the last lines of its log, the oldest first.

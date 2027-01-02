@@ -30,8 +30,8 @@ use crate::limits::{
 use crate::v2::client_frame::Body;
 use crate::v2::plugin_setting_change::Value;
 use crate::v2::{
-    ApprovePlugin, ClientFrame, ConfigurePlugin, FetchPluginLogResult, InstallPlugin, Plugin,
-    PluginLogLine, PluginPart, PluginSecret, SetPluginChannels,
+    ApprovePlugin, ClientFrame, ConfigurePlugin, FetchPluginLogResult, InstallIncludedPlugin,
+    InstallPlugin, Plugin, PluginLogLine, PluginPart, PluginSecret, SetPluginChannels,
 };
 
 pub use self::activities::{
@@ -40,7 +40,7 @@ pub use self::activities::{
 };
 pub use self::device::is_device;
 pub(crate) use self::list::ListReader;
-pub use self::list::{ListedPlugin, listed, page, turned_all_off};
+pub use self::list::{ListedPlugin, PluginListing, listed, page, turned_all_off};
 pub use self::reach::is_all_of_the_internet;
 pub use self::readable::{Lines, readable};
 
@@ -156,6 +156,20 @@ pub fn check_install(request: &InstallPlugin) -> Result<(), PluginError> {
     } else {
         Err(PluginError::BadSize { size: request.size })
     }
+}
+
+/// Checks `InstallIncludedPlugin`.
+///
+/// # Errors
+///
+/// A [`PluginError`]: the id is missing or too long, or a hash is none.
+pub fn check_install_included(request: &InstallIncludedPlugin) -> Result<(), PluginError> {
+    check_id(&request.plugin_id)?;
+    check_hash(&request.sha512)?;
+    if request.installed_sha512.is_empty() {
+        return Ok(());
+    }
+    check_hash(&request.installed_sha512)
 }
 
 /// Checks `ApprovePlugin`.

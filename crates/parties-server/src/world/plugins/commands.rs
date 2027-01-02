@@ -15,12 +15,13 @@ use parties_plugin_host::world as host;
 use parties_proto::ids::SessionId;
 use parties_proto::limits::MAX_PLUGIN_COMMANDS_UNDER_WAY;
 use parties_proto::plugins;
+use parties_proto::request::RequestKind;
 use parties_proto::v2::{self, PluginCommandOutcome, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
 use crate::model::ChannelKind;
-use crate::outcome::Outcome;
+use crate::outcome::{LateAnswer, Outcome};
 use crate::plugins::{News, RunId};
 
 /// A command a plugin has.
@@ -177,6 +178,10 @@ impl World {
             status: None,
             payload: Some(Payload::RunCommand(result)),
         };
-        self.answers.push((command.session, response));
+        self.answers.push(LateAnswer {
+            session: command.session,
+            kind: RequestKind::RunCommand,
+            response,
+        });
     }
 }

@@ -145,7 +145,7 @@ async fn a_package_that_is_there_already_is_not_sent_again() {
         let file = party.shown(&package, "en").await;
         assert_eq!(version_before(&file), None);
         // Nothing can be sent of it any more.
-        std::fs::remove_file(&file.path).expect("it was there");
+        std::fs::remove_file(file.path.as_ref().expect("a file")).expect("it was there");
         installs(owner, &package).await;
         if is_approved {
             let approval = now(id).await.approval();

@@ -2632,6 +2632,24 @@ pub struct InstallPluginResult {
     #[prost(bytes = "bytes", tag = "1")]
     pub upload_token: ::prost::bytes::Bytes,
 }
+/// Installs a plugin that comes with the server, or updates it, without a
+/// package being sent: `PluginIncluded` says which there are. Only the owner.
+/// From then on it is as one that was sent. The server reads the package again
+/// and answers when it is in its place. NOT_FOUND for one it does not offer;
+/// CONFLICT says in `Status.plugin_conflict` what is in the way, and INVALID in
+/// `Status.plugin_package` what is wrong with the package.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InstallIncludedPlugin {
+    #[prost(string, tag = "1")]
+    pub plugin_id: ::prost::alloc::string::String,
+    /// SHA-512 of the package, as it is listed.
+    #[prost(bytes = "bytes", tag = "2")]
+    pub sha512: ::prost::bytes::Bytes,
+    /// SHA-512 of the package the party has of the plugin now, which goes. Empty:
+    /// it has none.
+    #[prost(bytes = "bytes", tag = "3")]
+    pub installed_sha512: ::prost::bytes::Bytes,
+}
 /// Approves what a plugin asks for. Only the owner. CONFLICT when the version
 /// or the capabilities are not those of the installed package, or it is another
 /// file: then the owner was shown something else.
@@ -2915,10 +2933,41 @@ pub struct PluginSetting {
     #[prost(bool, tag = "14")]
     pub is_missing: bool,
 }
-/// One entry of the list: a plugin, or a setting of the plugin before it.
+/// A plugin that comes with the server and can be added with
+/// `InstallIncludedPlugin`. One whose very package is installed is not listed.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PluginIncluded {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub version: ::prost::alloc::string::String,
+    /// In the language of the request, but for the publisher, who has one name.
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub summary: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub publisher: ::prost::alloc::string::String,
+    /// The length of the package in bytes.
+    #[prost(uint64, tag = "6")]
+    pub size: u64,
+    /// SHA-512 of the package.
+    #[prost(bytes = "bytes", tag = "7")]
+    pub sha512: ::prost::bytes::Bytes,
+    /// What it asks for. What is `approved` the owner approved for the package
+    /// that is installed.
+    #[prost(message, repeated, tag = "8")]
+    pub abilities: ::prost::alloc::vec::Vec<PluginAbility>,
+    /// The party has the plugin, with another package, which this one replaces.
+    #[prost(bool, tag = "9")]
+    pub is_update: bool,
+}
+/// One entry of the list: a plugin, a setting of the plugin before it, or a
+/// plugin that can be added. A client passes over an entry of a kind it does not
+/// know.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PluginEntry {
-    #[prost(oneof = "plugin_entry::Kind", tags = "1, 2")]
+    #[prost(oneof = "plugin_entry::Kind", tags = "1, 2, 3")]
     pub kind: ::core::option::Option<plugin_entry::Kind>,
 }
 /// Nested message and enum types in `PluginEntry`.
@@ -2929,9 +2978,12 @@ pub mod plugin_entry {
         Plugin(super::PluginInfo),
         #[prost(message, tag = "2")]
         Setting(super::PluginSetting),
+        #[prost(message, tag = "3")]
+        Included(super::PluginIncluded),
     }
 }
-/// The plugins in the order of their ids, each followed by its settings.
+/// The plugins in the order of their ids, each followed by its settings, and
+/// behind all of them what comes with the server, in the order of the ids.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PluginPage {
     #[prost(message, repeated, tag = "1")]
@@ -3458,6 +3510,47 @@ impl PluginPackageFault {
             "PLUGIN_PACKAGE_FAULT_TOO_LARGE" => Some(Self::TooLarge),
             "PLUGIN_PACKAGE_FAULT_NEWER" => Some(Self::Newer),
             "PLUGIN_PACKAGE_FAULT_OLDER" => Some(Self::Older),
+            _ => None,
+        }
+    }
+}
+/// What is in the way of a plugin that comes with the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginConflict {
+    Unspecified = 0,
+    /// Another package is on its way, or is being put in its place.
+    AnotherOnItsWay = 1,
+    /// The server comes with another package of it than the one named, or the file
+    /// is gone.
+    PackageChanged = 2,
+    /// The party has another package of the plugin than the one named, or none.
+    PartyChanged = 3,
+    /// The files of the plugin are still there, after somebody removed it.
+    StillRemoving = 4,
+}
+impl PluginConflict {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_CONFLICT_UNSPECIFIED",
+            Self::AnotherOnItsWay => "PLUGIN_CONFLICT_ANOTHER_ON_ITS_WAY",
+            Self::PackageChanged => "PLUGIN_CONFLICT_PACKAGE_CHANGED",
+            Self::PartyChanged => "PLUGIN_CONFLICT_PARTY_CHANGED",
+            Self::StillRemoving => "PLUGIN_CONFLICT_STILL_REMOVING",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_CONFLICT_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_CONFLICT_ANOTHER_ON_ITS_WAY" => Some(Self::AnotherOnItsWay),
+            "PLUGIN_CONFLICT_PACKAGE_CHANGED" => Some(Self::PackageChanged),
+            "PLUGIN_CONFLICT_PARTY_CHANGED" => Some(Self::PartyChanged),
+            "PLUGIN_CONFLICT_STILL_REMOVING" => Some(Self::StillRemoving),
             _ => None,
         }
     }
@@ -4223,7 +4316,7 @@ pub struct ClientFrame {
     pub reason: ::prost::alloc::string::String,
     #[prost(
         oneof = "client_frame::Body",
-        tags = "16, 17, 18, 19, 20, 21, 22, 32, 33, 34, 35, 36, 37, 38, 39, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 128, 129, 130, 131, 132, 133, 134, 160, 161, 162, 163, 164, 165, 192, 193, 194, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266"
+        tags = "16, 17, 18, 19, 20, 21, 22, 32, 33, 34, 35, 36, 37, 38, 39, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 128, 129, 130, 131, 132, 133, 134, 160, 161, 162, 163, 164, 165, 192, 193, 194, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267"
     )]
     pub body: ::core::option::Option<client_frame::Body>,
 }
@@ -4391,6 +4484,8 @@ pub mod client_frame {
         RunCommand(super::RunCommand),
         #[prost(message, tag = "266")]
         FetchPluginLog(super::FetchPluginLog),
+        #[prost(message, tag = "267")]
+        InstallIncludedPlugin(super::InstallIncludedPlugin),
     }
 }
 /// One frame from the server: the response to a request, or an event.
@@ -4432,6 +4527,9 @@ pub struct Status {
     /// Invalid: what is wrong with the package of a plugin.
     #[prost(enumeration = "PluginPackageFault", tag = "7")]
     pub plugin_package: i32,
+    /// Conflict: what is in the way of a plugin that comes with the server.
+    #[prost(enumeration = "PluginConflict", tag = "8")]
+    pub plugin_conflict: i32,
 }
 /// The response to one request. On the control stream every request gets
 /// exactly one. On a bulk stream the result of the request may take several

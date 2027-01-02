@@ -220,6 +220,7 @@ request!(FetchServerStats => v2::FetchServerStatsResult);
 
 // Plugins.
 request!(InstallPlugin => v2::InstallPluginResult);
+request!(InstallIncludedPlugin);
 request!(ApprovePlugin);
 request!(ConfigurePlugin);
 request!(SetPluginChannels);
@@ -264,14 +265,14 @@ const TYPED: &[RequestKind] = {
         CreateChannel, CreateJoinCode, CreateRole, DeleteChannel, DeleteMessage, DeleteOverwrite,
         DeleteRole, DisconnectMember, EditMessage, EnablePlugin, EndActivity, FetchAuditLog,
         FetchHistory, FetchPicture, FetchPins, FetchPluginLog, FetchServerStats, FetchTrackPreview,
-        InstallPlugin, JoinVoice, KickMember, LeaveServer, LeaveVoice, LinkKey, LinkReport,
-        ListBans, ListJoinCodes, ListKeys, ListMembers, ListPlugins, ListReports, MoveMember,
-        PinMessage, PublishTrack, RemovePicture, RemovePlugin, RemoveReaction, ReorderChannels,
-        ReorderRoles, RevokeJoinCode, RevokeRole, RunCommand, SearchMessages, SendMessage,
-        ServerDeafen, ServerMute, SetNickname, SetOverwrite, SetPluginChannels, SetPresence,
-        SetVoiceState, SettleReport, StartActivity, SubmitReport, Subscribe,
-        SyncChannelPermissions, TimeoutMember, Typing, UnbanMember, UnlinkKey, UnpinMessage,
-        UnpublishTrack, Unsubscribe, UpdateChannel, UpdateProfile, UpdateRole,
+        InstallIncludedPlugin, InstallPlugin, JoinVoice, KickMember, LeaveServer, LeaveVoice,
+        LinkKey, LinkReport, ListBans, ListJoinCodes, ListKeys, ListMembers, ListPlugins,
+        ListReports, MoveMember, PinMessage, PublishTrack, RemovePicture, RemovePlugin,
+        RemoveReaction, ReorderChannels, ReorderRoles, RevokeJoinCode, RevokeRole, RunCommand,
+        SearchMessages, SendMessage, ServerDeafen, ServerMute, SetNickname, SetOverwrite,
+        SetPluginChannels, SetPresence, SetVoiceState, SettleReport, StartActivity, SubmitReport,
+        Subscribe, SyncChannelPermissions, TimeoutMember, Typing, UnbanMember, UnlinkKey,
+        UnpinMessage, UnpublishTrack, Unsubscribe, UpdateChannel, UpdateProfile, UpdateRole,
         UpdateServerSettings, UpdateTrack,
     };
     &[
@@ -340,6 +341,7 @@ const TYPED: &[RequestKind] = {
         <FetchAuditLog as BulkRequest>::KIND,
         <ListReports as BulkRequest>::KIND,
         <InstallPlugin as Request>::KIND,
+        <InstallIncludedPlugin as Request>::KIND,
         <ApprovePlugin as Request>::KIND,
         <ConfigurePlugin as Request>::KIND,
         <SetPluginChannels as Request>::KIND,

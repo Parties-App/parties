@@ -260,10 +260,12 @@ pub(super) fn settle(
             AddingDone::Added { result, turned_on },
         ) => {
             let file = Arc::clone(file);
-            if result == Err(AddPluginError::PartyChanged) {
+            if result == Err(AddPluginError::PartyChanged)
+                && let Some(path) = file.path.clone()
+            {
                 // The question did not hold any more: here comes the right one.
                 plugins.hear(session);
-                let (step, read) = reading(file.path.clone(), now_ms, true);
+                let (step, read) = reading(path, now_ms, true);
                 return begin(view, session, step, read);
             }
             if let Err(error) = result {

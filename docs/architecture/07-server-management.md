@@ -216,7 +216,7 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   joincode create | list | revoke
   audit tail [--follow]
   message delete | pin | unpin
-  plugins list | install <file> | approve <id> | set <id> <key> [<value>]
+  plugins list | install <file> | install <id> | approve <id> | set <id> <key> [<value>]
          | channels <id> <channel>... | on <id> | off <id>
          | remove <id> [--keep-files] | log <id>
          | activities | end <activity>
@@ -260,7 +260,10 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   carries no reason: `--reason` is not recorded for them.
 - `plugins` does all there is to do with plugins; the page "Plugins" of the client
   installs none yet and has neither settings nor the log ([21](21-plugins.md) sections 8 and 10.1). `install` sends the file as it is:
-  the server checks it, and its answer says what is wrong. `approve` shows in words what the plugin asks for and wants
+  the server checks it, and its answer says what is wrong. `install` with the id of a plugin that comes with the
+  server ([21](21-plugins.md) section 6.2), as `list` names it, adds that one, and sends nothing. What ends in
+  `.pplug`, has a slash in it or is no id is a file; for a file that is called like an id `./` stands before it, which
+  the answer says when the server does not offer that id. `approve` shows in words what the plugin asks for and wants
   a yes, or `--yes`; without either nothing changes (exit 1). A secret is
   refused as an argument, where the process list and the history of the shell
   would have it: `set` without a value asks for it without showing it, or reads

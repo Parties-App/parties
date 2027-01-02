@@ -424,9 +424,11 @@ below `assets/` and of a symbol.
 - The code has the paths of its sources in it, for its panics. `parties-pack` puts
   names in their place, as `plugin/src/lib.rs`, and packs nothing that still has
   your home folder in it: everybody who gets the plugin could read there who made
-  it. It also looks for a folder that is called like your home, but only in the
-  usual places: on a disk with a letter, and below `/home`, `/Users`, `/mnt`,
-  `/media`, `/Volumes`, `/opt`, `/srv` and `/tmp`. It does not see `/data/ann`.
+  it. A home that is a single folder, such as `/root`, is found only where nothing
+  stands right before the path, and one that is a whole disk is not looked for. It
+  also looks for a folder that is called like your home, but only in the usual
+  places: on a disk with a letter, and below `/home`, `/Users`, `/mnt`, `/media`,
+  `/Volumes`, `/opt`, `/srv` and `/tmp`. It does not see `/data/ann`.
 - The two parts may be two crates, `server/` and `client/` in the folder of the
   plugin, each with `plugin! { server: … }` or `plugin! { client: … }`. That is
   for a plugin whose parts share little.

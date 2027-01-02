@@ -24,6 +24,8 @@ struct Diary {
     /// The names of the events, and what was in them.
     heard: Vec<(u64, String)>,
     is_last_heard: bool,
+    /// How long an alarm takes it.
+    takes_ms: u64,
 }
 
 impl ServerPart for Diary {
@@ -41,6 +43,7 @@ impl ServerPart for Diary {
         Ok(Self {
             heard: Vec::new(),
             is_last_heard: false,
+            takes_ms: 0,
         })
     }
 
@@ -54,7 +57,7 @@ impl ServerPart for Diary {
         let what = match &event {
             Event::Message(view, text) => format!("{} says {text}", view.member.id),
             Event::Garbled(view, why) => format!("{} says none: {why}", view.member.id),
-            Event::Alarm((ms, _)) => format!("alarm {ms}"),
+            Event::Alarm((ms, number)) => format!("alarm {ms}/{number}"),
             Event::ActivityStarted(activity) => format!("{name}, resumed: {}", activity.resumed),
             _ => name,
         };
@@ -69,6 +72,8 @@ impl ServerPart for Diary {
                         party.wake_at((ms.parse()?, number), party.now())?;
                     }
                 }
+                // "slow 30": so long it takes from now on.
+                Some(("slow", ms)) => self.takes_ms = ms.parse()?,
                 Some(("fail", why)) => Err(why)?,
                 Some(("start", channel)) => {
                     party
@@ -78,13 +83,30 @@ impl ServerPart for Diary {
                 _ => {}
             },
             Event::Alarm((ms, number)) => {
-                party.wake_at((ms, number), party.now() + u64::from(ms))?;
+                let end = party.now() + self.takes_ms;
+                until(|| party.now() >= end).await;
+                // One that is always due asks for a moment that is long gone, and
+                // so for one before all others.
+                let at = match ms {
+                    0 => 0,
+                    _ => party.now() + u64::from(ms),
+                };
+                party.wake_at((ms, number), at)?;
             }
             Event::Stopping => self.is_last_heard = true,
             _ => {}
         }
         Ok(())
     }
+}
+
+/// Waits for this. [`live_through`] lets the clock go on meanwhile.
+async fn until(is_so: impl Fn() -> bool) {
+    poll_fn(|_| match is_so() {
+        true => Poll::Ready(()),
+        false => Poll::Pending,
+    })
+    .await;
 }
 
 fn heard(server: &TestServer<Diary>) -> Vec<&str> {
@@ -174,12 +196,12 @@ fn time_passes_from_alarm_to_alarm() {
         .map(|(at, what)| (at - begin, what.as_str()))
         .collect();
     let expected = [
-        (0, "alarm 300"),
-        (0, "alarm 1000"),
-        (300, "alarm 300"),
-        (600, "alarm 300"),
-        (900, "alarm 300"),
-        (1000, "alarm 1000"),
+        (0, "alarm 300/0"),
+        (0, "alarm 1000/0"),
+        (300, "alarm 300/0"),
+        (600, "alarm 300/0"),
+        (900, "alarm 300/0"),
+        (1000, "alarm 1000/0"),
     ];
     assert_eq!(rings, expected);
 }
@@ -294,7 +316,7 @@ fn no_event_is_lost_to_an_alarm_and_no_alarm_to_an_event() {
         assert_eq!(of_page, expected);
         // Each ring is 5 ms behind the one before, and a little more for what is
         // done meanwhile.
-        let rings = heard.iter().filter(|(_, what)| what == "alarm 5");
+        let rings = heard.iter().filter(|(_, what)| what == "alarm 5/0");
         let rings: Vec<_> = rings.map(|(at, _)| *at).collect();
         assert!(
             rings
@@ -341,7 +363,7 @@ fn each_gets_its_turn() {
             heard.count()
         };
         assert_eq!(count("3 says number"), 50);
-        assert!(count("alarm 0") >= 50, "{}", count("alarm 0"));
+        assert!(count("alarm 0/") >= 50, "{}", count("alarm 0/"));
     }
 }
 
@@ -357,7 +379,9 @@ fn alarms_at_one_moment_come_at_that_moment() {
         (begin + 120, Given::Stopping),
     ];
     let heard = live_through(&party, events, true);
-    let rings = heard.iter().filter(|(_, what)| what == "alarm 50");
+    let rings = heard
+        .iter()
+        .filter(|(_, what)| what.starts_with("alarm 50/"));
     let rings: Vec<u64> = rings.map(|(at, _)| at - begin).collect();
     // Each round is all of them: the one behind the event, and two that wait.
     let expected = [0, 50, 100].map(|at| [at; CROWD as usize]);
@@ -374,10 +398,48 @@ fn an_event_comes_after_every_round() {
         events.extend((0..50).map(|_| (begin, said(3, "next"))));
         events.push((begin, Given::Stopping));
         let heard = live_through(&party, events, is_ready);
-        let rounds = heard.split(|(_, what)| what != "alarm 0");
+        let rounds = heard.split(|(_, what)| !what.starts_with("alarm 0/"));
         let rounds: Vec<usize> = rounds.map(<[_]>::len).filter(|len| *len > 0).collect();
         assert_eq!(rounds, [CROWD as usize; 51], "{is_ready}");
     }
+}
+
+/// Alarms that take long are many rounds, and an event does not wait for all of
+/// them. They come in their order as if nothing had been between them.
+#[test]
+fn an_event_does_not_wait_for_slow_alarms() {
+    const TAKES_MS: u64 = 30;
+    let party = TestParty::new();
+    let begin = party.now();
+    let (next, stopping) = (begin + 150, begin + 1500);
+    let events = vec![
+        (begin, opened(3)),
+        (begin, said(3, &format!("slow {TAKES_MS}"))),
+        (begin, said(3, "crowd 0")),
+        (next, said(3, "next")),
+        (stopping, Given::Stopping),
+    ];
+    let heard = live_through(&party, events, false);
+    for (what, at) in [("3 says next", next), ("stopping", stopping)] {
+        let (came, _) = heard.iter().find(|(_, one)| one == what).expect(what);
+        let late = came - at;
+        assert!(late <= ROUND_MS + TAKES_MS + TURN_MS, "{what}: {late} ms");
+    }
+    // Each of the twenty once, and then all of them again.
+    let rings = heard
+        .iter()
+        .filter_map(|(_, what)| what.strip_prefix("alarm 0/"));
+    let rings: Vec<u32> = rings
+        .map(|number| number.parse().expect("a number"))
+        .collect();
+    let expected: Vec<u32> = (0..CROWD).cycle().take(rings.len()).collect();
+    assert_eq!(rings, expected);
+    assert!(rings.len() > 2 * CROWD as usize, "{}", rings.len());
+    // There is no more than one turn between two of them.
+    let times = heard.iter().filter(|(_, what)| what.starts_with("alarm"));
+    let times: Vec<u64> = times.map(|(at, _)| *at).collect();
+    let mut pauses = times.windows(2).map(|two| two[1] - two[0]);
+    assert!(pauses.all(|pause| pause <= TAKES_MS + TURN_MS), "{times:?}");
 }
 
 /// What is set for now in `start` waits until the settings can be read.
@@ -391,6 +453,6 @@ fn no_alarm_comes_before_the_first_event() {
     ];
     let heard = live_through(&party, events, false);
     assert_eq!(heard[0].1, "configured");
-    assert_eq!(heard[1].1, "alarm 0");
+    assert_eq!(heard[1].1, "alarm 0/0");
     assert_eq!(heard.last().expect("the end").1, "stopping");
 }

@@ -38,6 +38,12 @@ pub(super) struct Round {
     sets: u64,
 }
 
+impl Round {
+    fn has(&self, set: &Set) -> bool {
+        set.at_ms <= self.now_ms && set.number < self.sets
+    }
+}
+
 impl<A: Ord + Clone> Alarms<A> {
     pub(super) fn new() -> Self {
         Self {
@@ -71,10 +77,14 @@ impl<A: Ord + Clone> Alarms<A> {
         Round { now_ms, sets }
     }
 
+    /// Whether one of this round has not been taken.
+    pub(super) fn has(&self, round: &Round) -> bool {
+        self.alarms.values().any(|set| round.has(set))
+    }
+
     /// Takes out the earliest of this round; of several at one time the least.
     pub(super) fn take(&mut self, round: &Round) -> Option<A> {
-        let is_due = |set: &Set| set.at_ms <= round.now_ms && set.number < round.sets;
-        let due = self.alarms.iter().filter(|(_, set)| is_due(set));
+        let due = self.alarms.iter().filter(|(_, set)| round.has(set));
         let (alarm, _) = due.min_by_key(|(_, set)| set.at_ms)?;
         let alarm = alarm.clone();
         self.alarms.remove(&alarm);

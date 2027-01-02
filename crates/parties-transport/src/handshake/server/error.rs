@@ -120,14 +120,6 @@ impl ServerHandshakeError {
             _ => false,
         }
     }
-
-    /// Whether a login was made and turned down, for whatever reason: one
-    /// that does not verify, or one the policy refused. The network part
-    /// counts these apart from handshakes that were given up.
-    #[must_use]
-    pub const fn is_refused_login(&self) -> bool {
-        matches!(self, Self::BadLogin(_) | Self::Refused { .. })
-    }
 }
 
 impl From<Interrupted> for ServerHandshakeError {

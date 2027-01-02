@@ -72,8 +72,7 @@ async fn reaches_the_handshake(server: &TestServer) -> bool {
 }
 
 /// One connection that signs in without any credential as often as a
-/// connection may, and the refusal that ended it. The server holds a
-/// refusal against the address when the handshake ends with it.
+/// connection may, and the refusal that ended it.
 async fn every_attempt(server: &TestServer, seed: u8) -> Refusal {
     let endpoint = wire::client_endpoint();
     let check = soon(endpoint.connect(
@@ -102,16 +101,10 @@ async fn every_attempt(server: &TestServer, seed: u8) -> Refusal {
     }
 }
 
-/// Waits until the server has seen the end of `count` handshakes that were
-/// refused: it learns of the end of a connection a moment after the client
-/// does.
-async fn refused_logins(server: &TestServer, count: u64) {
-    soon(async {
-        while metric(server, "parties_handshakes_total", "result", "auth_failed") < count {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await;
+/// How many connections the server has turned down for their login. It counts
+/// one before its client is told.
+fn refused_logins(server: &TestServer) -> u64 {
+    metric(server, "parties_handshakes_total", "result", "auth_failed")
 }
 
 /// Finding C-22: a refusal that says something about the server ("server
@@ -151,7 +144,7 @@ async fn a_full_server_delays_nobody_and_a_wrong_credential_delays_the_address()
             Some(Refusal::ServerFull),
             "attempt {attempt}"
         );
-        refused_logins(&server, attempt).await;
+        assert_eq!(refused_logins(&server), attempt);
     }
     assert_eq!(
         metric(
@@ -180,7 +173,7 @@ async fn a_full_server_delays_nobody_and_a_wrong_credential_delays_the_address()
     // A stranger without a credential: that is held against the address,
     // and the next attempt from it does not get a handshake.
     assert_eq!(every_attempt(&server, 40).await, Refusal::JoinRequired);
-    refused_logins(&server, 4).await;
+    assert_eq!(refused_logins(&server), 4);
     assert!(
         !reaches_the_handshake(&server).await,
         "the address waits out its delay"
@@ -193,6 +186,43 @@ async fn a_full_server_delays_nobody_and_a_wrong_credential_delays_the_address()
             "refused_backoff"
         ),
         1
+    );
+    drop(member);
+    soon(server.server.shutdown()).await.expect("stopped");
+}
+
+/// Nor is it held against an address that others behind it joined today: a
+/// newcomer over the number of the day is refused as often as a connection may
+/// try, and the next attempt from there still gets a handshake.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_newcomer_over_the_number_of_the_day_delays_nobody() {
+    let dir = TempDir::new("conflicts-newcomers");
+    let limits = NetLimits {
+        max_new_identities_per_address: 1,
+        auth_backoff_base: Duration::from_secs(600),
+        auth_backoff_max: Duration::from_secs(600),
+        ..NetLimits::default()
+    };
+    let server = start(dir.path(), limits);
+    let mut owner = claim(&server, OWNER).await;
+    let mut revision = revision_of(&owner);
+    update_settings(
+        &mut owner,
+        &mut revision,
+        v2::UpdateServerSettings {
+            join_policy: Some(v2::JoinPolicy::Open.into()),
+            ..Default::default()
+        },
+    )
+    .await;
+    let member = sign_in(&server, MEMBER, None)
+        .await
+        .expect("open to everybody");
+    assert_eq!(every_attempt(&server, 40).await, Refusal::JoinRequired);
+    assert_eq!(refused_logins(&server), 1);
+    assert!(
+        reaches_the_handshake(&server).await,
+        "nobody waits for the newcomer"
     );
     drop(member);
     soon(server.server.shutdown()).await.expect("stopped");

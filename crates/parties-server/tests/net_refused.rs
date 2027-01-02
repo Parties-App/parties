@@ -76,9 +76,14 @@ async fn a_refused_login_counts_although_its_client_never_takes_the_answer() {
     let mut owner = claim(&server, 1).await;
     let text = owner.create_code().await;
     let member = sign_in(&server, BANNED, Some(code(&text))).await;
-    let user_id = member.expect("admitted").me();
+    let mut member = member.expect("admitted");
+    // The server goes on with a session after the client has its answer.
+    // Once it answers a request, all it had to ask the world for this one is
+    // asked, and the next that waits for the world is the login below.
+    let report = Body::LinkReport(v2::LinkReport::default());
+    member.ok(report).await;
     let ban = v2::BanMember {
-        user_id,
+        user_id: member.me(),
         ..v2::BanMember::default()
     };
     owner.ok(Body::BanMember(ban)).await;

@@ -123,8 +123,8 @@ pub trait AdmissionPolicy: Send {
     fn admit(&mut self, request: AdmissionRequest) -> impl Future<Output = Admission> + Send;
 
     /// Told that the connection is turned down for its login, before the
-    /// client is told: `error` is a refused login
-    /// ([`ServerHandshakeError::is_refused_login`]).
+    /// client is told: `error` is [`ServerHandshakeError::BadLogin`] or
+    /// [`ServerHandshakeError::Refused`].
     ///
     /// Whoever counts failed logins counts here. The handshake ends only
     /// when the client has taken its answer or the linger time has passed,

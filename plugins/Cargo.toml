@@ -3,7 +3,7 @@
 # (docs/architecture/21-plugins.md, section 16).
 [workspace]
 resolver = "3"
-members = ["escape", "quiet", "sketch"]
+members = ["escape", "poker/rules", "quiet", "sketch"]
 
 [workspace.package]
 version = "0.0.0"

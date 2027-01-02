@@ -26,7 +26,7 @@ use super::{
 };
 use crate::{
     components::{
-        control::{INERT, Off, Said, control, edgeless_stop, filled},
+        control::{INERT, Off, Said, control_around, stop_around},
         icon::{Icon, icon},
         surface::FILL,
     },
@@ -154,18 +154,18 @@ const fn label_role(is_touch: bool, weight: Weight) -> TextRole {
 fn weighed(view: &NodeView, of: &Drawing<'_>, button: &Button) -> (Pressed, Color) {
     let tokens: &Tokens = &of.paint;
     let on = |surface: Surface, hover: Color| {
-        let place = control(tokens)
+        let place = control_around()
             .background(surface.fill)
             .border_inside(1.0, surface.border)
             .rounded(surface.radius);
         hovered(place, view, of, button, hover)
     };
     match button.weight {
-        Weight::Primary => (filled(tokens), tokens.on_accent),
+        Weight::Primary => (control_around().background(tokens.accent), tokens.on_accent),
         Weight::Normal => (on(tokens.control, tokens.control_hover.fill), tokens.text),
         Weight::Quiet => {
             let fill = tokens.control_hover.fill;
-            let place = control(tokens).background(clear(fill));
+            let place = control_around().background(clear(fill));
             (
                 hovered(place, view, of, button, fill),
                 tokens.text_secondary,
@@ -218,7 +218,7 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
     };
     // Its words stand where the page puts it, and nothing around them takes
     // room: so the ring is around it and not in it, as with a line of text.
-    let place = of.ringed(edgeless_stop(&of.paint), of.paint.focus_ring, Ring::Apart);
+    let place = of.ringed(stop_around(), of.paint.focus_ring, Ring::Apart);
     let place = place
         .cursor(CursorIcon::Pointer)
         .pressable()

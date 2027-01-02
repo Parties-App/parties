@@ -17,6 +17,11 @@ const ALL: f32 = 400.0;
 
 /// What scrolls in a scene of 400 by 300 that is drawn twice as large.
 fn scrolled(axis: Axis, degrees: f32, x: f32) -> Thing {
+    padded(axis, (degrees, x), [0.0; 4])
+}
+
+/// The same with a padding at its top, its right, its bottom and its left.
+fn padded(axis: Axis, (degrees, x): (f32, f32), padding: [f32; 4]) -> Thing {
     let (wide, high) = match axis {
         Axis::Horizontal => (ALL, 20.0),
         Axis::Vertical => (20.0, ALL),
@@ -27,6 +32,10 @@ fn scrolled(axis: Axis, degrees: f32, x: f32) -> Thing {
         if let Element::Scroll(scroll) = element {
             scroll.axis = axis;
         }
+    });
+    let list = list.styled(|style| {
+        let sides = &mut style.padding;
+        [sides.top, sides.right, sides.bottom, sides.left] = padding;
     });
     let list = list.at(x, 150.0).moving(1_000).placed(|place| {
         place.degrees = degrees;
@@ -105,6 +114,36 @@ fn it_is_pulled_where_it_is_drawn() {
             harness.pass();
             assert_eq!(scrolled_by(&mut harness, at_first), by);
         }
+    }
+}
+
+#[test]
+fn behind_a_padding_it_is_where_the_scroll_ends_and_is_pulled_there() {
+    for axis in [Axis::Vertical, Axis::Horizontal] {
+        let mut harness = shows(padded(axis, (0.0, 200.0), [5.0, 12.0, 18.0, 25.0]));
+        let (at_first, begun) = (harness.drawn_in(LINE), thumb(&mut harness));
+        // Twice as large, the scroll ends 100 from its middle.
+        let (off, along) = match axis {
+            Axis::Vertical => (400.0 + SEEN - begun.x, begun.y - 300.0 + SEEN),
+            Axis::Horizontal => (300.0 + SEEN - begun.y, begun.x - 400.0 + SEEN),
+        };
+        let long = begun.width.max(begun.height);
+        assert!((0.0..20.0).contains(&off), "{axis:?}: {begun:?}");
+        assert!((along - long / 2.0).abs() < 20.0, "{axis:?}: {begun:?}");
+        let (x, y) = match axis {
+            Axis::Vertical => (0.0, 60.0),
+            Axis::Horizontal => (60.0, 0.0),
+        };
+        harness.tree.mouse_move(begun.x, begun.y);
+        harness.tree.mouse_down(begun.x, begun.y, MouseButton::Left);
+        harness.pass();
+        harness.tree.mouse_move(begun.x + x, begun.y + y);
+        harness.pass();
+        let now = thumb(&mut harness);
+        assert!((now.x - begun.x - x).abs() < 1.5, "{axis:?}: {now:?}");
+        assert!((now.y - begun.y - y).abs() < 1.5, "{axis:?}: {now:?}");
+        assert!(scrolled_by(&mut harness, at_first) > 60.0, "{axis:?}");
+        harness.let_go((begun.x + x, begun.y + y));
     }
 }
 

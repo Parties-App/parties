@@ -5,9 +5,9 @@ use std::sync::Arc;
 use lurq::{
     components::{Column, Row, ScrollHorizontal, ScrollVertical, Stack},
     layout::{Alignment, scrollbar::ScrollBarStyle},
-    node::{Element as Built, padding::Padding},
+    node::{Element as Built, color::Color, padding::Padding},
 };
-use parties_plugin_api::page::{Axis, Element, Node, Scroll, Style};
+use parties_plugin_api::page::{Axis, Node, Scroll, Style};
 
 use super::{
     bar::{Bar, BarProps},
@@ -21,6 +21,9 @@ use crate::components::{
     control::{Role, Said},
     surface::scrollbar,
 };
+
+/// It is not seen.
+const NOTHING: Color = Color::new(0, 0, 0, 0);
 
 pub(super) fn padding(style: &Style) -> Padding {
     let sides = style.padding;
@@ -38,19 +41,13 @@ fn within<'a>(
     of: &'a Drawing<'_>,
     stand: impl Fn(&Node) -> Stand + 'a,
 ) -> impl Iterator<Item = (&'a Node, Arc<str>, Built)> + 'a {
-    let is_cut = matches!(of.node.element, Element::Scroll(_)) || is_round(of);
-    let within = if is_cut {
-        of.within.cut()
-    } else {
-        of.within.clone()
-    };
     of.node.children.iter().filter_map(move |index| {
         let (key, child) = (of.seen.shown.key_at(*index)?, of.seen.shown.at(*index)?);
         let props = NodeProps {
             board: of.board.clone(),
             key: Arc::clone(&key),
             stand: stand(child),
-            within: within.clone(),
+            within: of.within.clone(),
         };
         let built = Built::component_keyed::<NodeView>(Arc::clone(&key), props).id(id_of(&key));
         Some((child, key, built))
@@ -129,11 +126,19 @@ fn is_round(of: &Drawing<'_>) -> bool {
     of.node.style.radius > 0.0
 }
 
+/// Whether nothing would be drawn of the node itself. In something that is turned the
+/// toolkit cuts nothing by such a one.
+fn is_bare(of: &Drawing<'_>) -> bool {
+    of.look.fill.is_none() && of.look.border.is_none()
+}
+
 /// A shadow and a ring may leave what holds them, but not the corners of
 /// something that is round.
 macro_rules! open_or_round {
     ($place:expr, $of:expr) => {
-        if is_round($of) {
+        if is_round($of) && is_bare($of) {
+            $place.background(NOTHING).clip()
+        } else if is_round($of) {
             $place.clip()
         } else {
             $place.overflow_visible()
@@ -203,6 +208,7 @@ pub(super) fn scroll(view: &NodeView, of: &Drawing<'_>, scroll: Scroll) -> Built
             inside: Inside::clone(inside),
             rail: Arc::clone(rail),
             style: style.clone(),
+            padding: (of.node.style.padding.left, of.node.style.padding.top),
         };
         Built::component_keyed::<Bar>("bar", props)
     });

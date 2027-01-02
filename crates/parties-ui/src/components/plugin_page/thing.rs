@@ -1,7 +1,10 @@
 //! What lies directly in a scene, at the place the page gives it, or on its way
 //! there ([`super::flights`]).
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use lurq::{
     animation::{Easing, Transition},
@@ -14,7 +17,7 @@ use parties_plugin_api::page::{Motion, Node};
 use super::{
     flights::Course,
     pose::{boxes_ease, delay, duration, fade_ease},
-    scene::{Inside, LEAST_SCALE, Stage, Zoom},
+    scene::{Inside, Stage, Zoom},
 };
 
 /// By so much it lies elsewhere in its scene, for the toolkit to take the place it is
@@ -27,23 +30,17 @@ const ELSEWHERE: f32 = 0.02;
 pub(super) fn inside(
     (stage, zoom): (&Arc<Stage>, Zoom),
     (key, node, place): (&Arc<str>, &Node, &ElementRef),
-    course: &Course,
+    (course, now): (&Course, Instant),
 ) -> Inside {
     let scale = node.style.place.map_or(1.0, |place| place.scale);
-    let own = node.style.opacity;
-    let pale = if course.has_layer { 1.0 } else { own };
-    Inside::of((stage, zoom), (key, place), scale, (pale, own > 0.0))
+    let size = (scale, course.is_growing(now));
+    let seen = (course.pale(now), node.style.opacity > 0.0);
+    Inside::of((stage, zoom), (key, place), size, seen)
 }
 
-/// Whether nothing is to be seen of the thing where it goes, so small is it there.
-pub(super) fn is_to_vanish(course: &Course, zoom: Zoom) -> bool {
-    course.to.scale * zoom.most < LEAST_SCALE
-}
-
-/// `built` where the thing has it. What is `gone` takes no press; what goes there does
-/// for as long as it is seen.
+/// `built` where the thing has it. What is `gone` takes no press.
 pub(super) fn placed(built: Built, course: &Course, inside: &Inside, gone: bool) -> Built {
-    let [outer, inner] = course.to.boxes();
+    let [outer, inner] = course.to.boxes(course.least);
     let elsewhere = if course.turned { ELSEWHERE } else { 0.0 };
     let [moves, fades] = course.motions();
     let [outer_ease, inner_ease] =

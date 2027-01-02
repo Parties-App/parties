@@ -20,6 +20,8 @@ pub struct Drawn {
     pub scale: f32,
     pub degrees: f32,
     pub opacity: f32,
+    /// How much of it is seen, as a whole and in its colour.
+    pub seen: f32,
 }
 
 impl Drawn {
@@ -27,6 +29,10 @@ impl Drawn {
         let to = quad.transform;
         let (x, y) = (quad.width / 2.0, quad.height / 2.0);
         let scale = to.a.hypot(to.b);
+        let of_colour = match quad.content {
+            QuadContent::Rect { color, .. } => f32::from(color.a()) / 255.0,
+            _ => 1.0,
+        };
         Self {
             x: quad.x + to.a * x + to.c * y,
             y: quad.y + to.b * x + to.d * y,
@@ -35,6 +41,7 @@ impl Drawn {
             scale,
             degrees: to.b.atan2(to.a).to_degrees(),
             opacity: quad.opacity,
+            seen: quad.opacity * of_colour,
         }
     }
 

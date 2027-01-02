@@ -3,9 +3,12 @@
 
 mod common;
 
-use common::page::{Begins, PageHarness};
+use common::page::{Begins, PageHarness, pressed};
 use lurq::layout::quad::{Quad, QuadContent};
-use parties_plugin_api::limits::MAX_PAGE_NODES;
+use parties_plugin_api::{
+    limits::MAX_PAGE_NODES,
+    page::{Curve, Entrance, Motion, Placement, TextRole, Weight},
+};
 use parties_ui::fixtures::plugin_pages::{
     Thing,
     moving::{Wild, all_roles, swarm, wild},
@@ -116,6 +119,156 @@ fn what_is_faded_as_a_whole_is_so_in_another_scene_as_well() {
         let cards = harness.all_in(CARD);
         let as_a_whole = cards.iter().filter(|card| card.opacity == 0.5).count();
         assert_eq!((cards.len(), as_a_whole), (FADED, FADED), "scene {its}");
+    }
+}
+
+#[test]
+fn what_goes_to_another_scene_has_not_moved_there() {
+    let in_scene = |its: usize| {
+        let scenes = (0..2).map(|at| {
+            let scene = Thing::scene(format!("scene {at}"), 800.0, 600.0);
+            let card = Thing::button("card", Weight::Normal, "").sized(80.0, 80.0);
+            let card = card.painted(CARD).moving(1_000);
+            // In the first one it is too small to be seen, and somewhere else.
+            let card = card.at(100.0 + 600.0 * its as f32, 300.0);
+            let card = card.placed(|place| place.scale = its as f32);
+            scene.holding((at == its).then_some(card))
+        });
+        Thing::stack("root").filling().reaching().holding(scenes)
+    };
+    let mut harness = PageHarness::with(in_scene(0), begins());
+    for its in [1, 0, 1, 0] {
+        harness.show(in_scene(its));
+        for _ in 0..3 {
+            // It is drawn there for the first time, so it comes from nowhere: it takes a
+            // press where it is seen, and none where it is not.
+            harness.press_at((700.0, 300.0));
+            harness.press_at((100.0, 300.0));
+            let wanted = vec![pressed("card"); its];
+            assert_eq!(harness.acted(), wanted, "scene {its}");
+            harness
+                .drawn_in(CARD)
+                .is_at(100.0 + 600.0 * its as f32, 300.0);
+            harness.advance(100);
+        }
+    }
+}
+
+#[test]
+fn what_waits_in_its_colours_does_so_also_when_there_is_room_again() {
+    let page = |crowd: usize, comes: bool| {
+        let others = (0..crowd).map(|at| {
+            let other = Thing::stack(format!("other {at}")).sized(8.0, 8.0);
+            let other = other.at(50.0, 10.0 + at as f32 * 8.0);
+            other.styled(|style| style.opacity = 0.5)
+        });
+        let card = Thing::stack("card").sized(80.0, 80.0).painted(CARD);
+        let card = card.at(500.0, 300.0).styled(|style| {
+            style.opacity = 0.5;
+            style.motion = Some(Motion {
+                ms: 200,
+                delay_ms: 500,
+                curve: Curve::Linear,
+            });
+            style.entrance = Some(Entrance {
+                place: Some(Placement {
+                    x: 300.0,
+                    y: 300.0,
+                    degrees: 0.0,
+                    scale: 1.0,
+                    above: 0,
+                }),
+                opacity: 0.1,
+            });
+        });
+        let scene = Thing::scene("scene", 800.0, 600.0).filling().reaching();
+        scene.holding(others.chain(comes.then_some(card)))
+    };
+    let mut harness = PageHarness::with(page(FADED, false), begins());
+    harness.show(page(FADED, true));
+    for millis in (0..900).step_by(10) {
+        if millis == 100 {
+            harness.show(page(0, true));
+        }
+        let seen = harness.drawn_in(CARD).seen;
+        let wanted = if millis < 500 { 0.1 } else { 0.5 };
+        assert!((seen - wanted).abs() < 0.01, "{millis} ms: {seen}");
+        harness.advance(10);
+    }
+    // At its place it is faded as a whole.
+    assert_eq!(harness.drawn_in(CARD).opacity, 0.5);
+}
+
+#[test]
+fn what_is_round_or_scrolls_ends_at_its_edge_however_it_is_turned() {
+    let round = |thing: Thing| thing.styled(|style| style.radius = 4.0);
+    let holder = |kind| match kind {
+        "stack" => round(Thing::stack(kind)),
+        "row" => round(Thing::row(kind)),
+        "column" => round(Thing::column(kind)),
+        _ => Thing::scroll(kind),
+    };
+    for kind in ["stack", "row", "column", "scroll"] {
+        for (degrees, scale) in [(0.0, 1.0), (1.0, 1.0), (90.0, 2.0), (0.0, 0.5)] {
+            let told = format!("{kind} at {degrees}, {scale}");
+            let large = Thing::stack("large").sized(300.0, 300.0).painted(CARD);
+            let holder = holder(kind).sized(40.0, 40.0).holding([large]);
+            // It has no look of its own, and lies in something that is turned.
+            let thing = Thing::stack("thing").sized(60.0, 60.0).holding([holder]);
+            let thing = thing.at(400.0, 300.0);
+            let thing = thing.placed(|place| (place.degrees, place.scale) = (degrees, scale));
+            let scene = Thing::scene("scene", 800.0, 600.0).filling().reaching();
+            let mut harness = PageHarness::with(scene.holding([thing]), begins());
+            let clips: Vec<_> = harness
+                .quads()
+                .into_iter()
+                .filter(|quad| {
+                    matches!(quad.content, QuadContent::Rect { color, .. }
+                    if [color.r(), color.g(), color.b()] == CARD)
+                })
+                .map(|quad| quad.clip)
+                .collect();
+            assert_eq!(clips.len(), 1, "{told}");
+            let (clip, side) = (clips[0], 42.0 * scale);
+            assert!(
+                clip.active && clip.width < side && clip.height < side,
+                "{told}: {clip:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn what_grows_while_it_is_pale_is_as_pale_in_every_picture() {
+    let words = |key: &str| Thing::line(key, TextRole::Label, "Fold");
+    // What is pressed has a fill that blends otherwise, and lies in another holder.
+    let card = |scale: f32, degrees: f32| {
+        let button = Thing::button("go", Weight::Normal, "Call").sized(60.0, 40.0);
+        let holder = Thing::stack("holder").holding([button.painted([7, 8, 9]), words("says")]);
+        let card = Thing::stack("card").sized(100.0, 80.0).painted(CARD);
+        let card = card.holding([holder]).at(400.0, 300.0).moving(300);
+        let card = card.placed(|place| (place.scale, place.degrees) = (scale, degrees));
+        let scene = Thing::scene("scene", 800.0, 600.0).filling().reaching();
+        scene.holding([card.styled(|style| style.opacity = 0.5)])
+    };
+    let mut harness = PageHarness::with(card(1.0, 0.0), begins());
+    for (scale, degrees) in [(2.0, 0.0), (2.0, 90.0), (0.5, 90.0), (1.0, 0.0)] {
+        harness.show(card(scale, degrees));
+        let told = format!("to {scale}, {degrees}");
+        let mut in_colours = 0;
+        for millis in (0..600).step_by(10) {
+            // Whoever has a picture of its own is drawn into that with all its colours.
+            let is_whole = !harness.board.layer_bytes().is_empty();
+            let pale = if is_whole { 1.0 } else { 0.5 };
+            for colour in [CARD, [7, 8, 9]] {
+                let seen = harness.drawn_in(colour).seen;
+                assert!((seen - pale).abs() < 0.01, "{told}, {millis} ms: {seen}");
+            }
+            in_colours += usize::from(!is_whole);
+            harness.advance(10);
+        }
+        // For as long as it is on its way, and no longer.
+        assert!((29..=31).contains(&in_colours), "{told}: {in_colours}");
     }
 }
 

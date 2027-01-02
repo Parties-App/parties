@@ -4,7 +4,7 @@
 
 use std::sync::{
     Arc, Mutex, OnceLock,
-    atomic::{AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 
 use lurq::{
@@ -26,6 +26,7 @@ use parties_plugin_api::page::{
 use super::{
     bar::Rail,
     board::{PageBoard, locked},
+    content::Inked,
     faces::Face,
     field_view,
     focus::Heir,
@@ -41,7 +42,7 @@ use super::{
     slider_view::{self, Grip},
     switch_view,
     symbols::symbol,
-    thing::{inside, is_to_vanish, placed},
+    thing::{inside, placed},
     used,
     weight::Weight,
     words::first_lines,
@@ -94,8 +95,9 @@ pub(super) struct NodeView {
     pub lit: Signal<bool>,
     /// The pointer is over it.
     under: Signal<bool>,
-    /// How often the page had it drawn when it was drawn last.
-    wakes: AtomicU32,
+    /// How often the page had it drawn when it was drawn last, and how pale what it
+    /// lies in was then.
+    had: Mutex<(u32, f32)>,
     /// The pointer has to rest on it for that. Only what has a hint has one.
     rest: OnceLock<Timeout>,
     board: PageBoard,
@@ -148,7 +150,7 @@ impl Component for NodeView {
             stage: OnceLock::new(),
             lit: ctx.signal(false),
             under: ctx.signal(false),
-            wakes: AtomicU32::new(0),
+            had: Mutex::new((0, 1.0)),
             rest: OnceLock::new(),
             board: ctx.props::<NodeProps>().board.clone(),
         }
@@ -175,12 +177,11 @@ impl Component for NodeView {
         let Some(course) = board.board().flights.of(&key) else {
             return Built::from(Stack::new().size(0.0, 0.0));
         };
-        let inside = inside((&stage, zoom), (&key, node, &self.thing), &course);
+        let now = board.board().turns.now();
+        let inside = inside((&stage, zoom), (&key, node, &self.thing), (&course, now));
         let within = Within::Thing(inside.clone());
         let of = self.drawing(ctx, &tokens, (&board, &key, stand), &seen, within);
-        let (flights, now) = (&board.board().flights, board.board().turns.now());
-        // It is drawn once more when it is there.
-        let is_gone = is_to_vanish(&course, zoom) && !flights.tells_when_there(&key, &key, now);
+        let is_gone = course.is_gone(zoom, now);
         placed(self.drawn(ctx, &of), &course, &inside, is_gone)
     }
 
@@ -195,12 +196,14 @@ impl Drawing<'_> {
         length * self.zoom.most * self.density
     }
 
-    /// The ring of what the keyboard is on, as wide on the screen as everywhere.
+    /// The ring of what the keyboard is on, as wide on the screen as everywhere. What is
+    /// on its way to another size has none until it is there: one would be made for the
+    /// size it goes to.
     pub fn ringed<T: Animated>(&self, place: T, ring: Color, at: Ring) -> T {
-        if self.zoom == Zoom::NONE {
-            place
-        } else {
-            place.ringed_in_scale(ring, at, self.zoom.least.max(SMALLEST))
+        let scale = self.zoom.least.max(SMALLEST);
+        match &self.within {
+            Within::Thing(inside) if inside.is_growing => place.ringed_no_more(),
+            _ => place.ringed_in_scale(ring, at, scale),
         }
     }
 
@@ -233,6 +236,13 @@ impl NodeView {
         };
         let paint = Paint::of(tokens, seen.opacity() * pale);
         let look = Look::of(&paint, &node.style);
+        let letters = Letters::of(zoom);
+        let inked = Inked {
+            app: ctx.app_ref(),
+            seen,
+            letters,
+            pressed: zoom.laid_out(used::least(board.touch())),
+        };
         Drawing {
             board,
             key,
@@ -240,14 +250,17 @@ impl NodeView {
             node,
             sides: sides(node, stand),
             hugs: hugs(node, stand),
-            weighed: (self.weight).of((board, node), &look, &within, &self.place),
+            weighed: (self.weight).of((board, inked), &look, &within, &self.place),
             look,
-            letters: Letters::of(zoom),
+            letters,
             within,
             zoom,
             is_seen: is_shown && paint.seen > 0.0,
             density: ctx.window().info().scale_factor,
-            is_by_person: self.wakes.swap(seen.wakes, Ordering::Relaxed) == seen.wakes,
+            is_by_person: {
+                let now = (seen.wakes, pale);
+                std::mem::replace(&mut *locked(&self.had), now) == now
+            },
             paint,
         }
     }
@@ -399,7 +412,7 @@ pub(super) fn face_size(node: &Node) -> f32 {
 
 /// How wide and high something round or square is: as its node says, by the
 /// shorter side if it says both.
-fn square(node: &Node, own: f32) -> f32 {
+pub(super) fn square(node: &Node, own: f32) -> f32 {
     let sides = [node.style.width, node.style.height];
     let said = sides.into_iter().filter_map(|side| match side {
         Length::Pixels(pixels) => Some(pixels),

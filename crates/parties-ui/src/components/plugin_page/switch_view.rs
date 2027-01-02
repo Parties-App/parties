@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     components::{
-        control::{Off, Said, edgeless_stop},
+        control::{Off, Said, stop_around},
         switch::switch_that,
     },
     theme::{Animated, TextRole, motion::animated::Ring, tokens::RADIUS_CHIP},
@@ -38,7 +38,7 @@ pub(super) fn switch(
     let label = of.seen.text();
     let is_on = is_on.get();
     let least = of.least();
-    let place = of.ringed(edgeless_stop(&of.paint), of.paint.focus_ring, Ring::Apart);
+    let place = of.ringed(stop_around(), of.paint.focus_ring, Ring::Apart);
     let place = place
         .switched(is_on)
         .called(of.seen.name().unwrap_or(label))

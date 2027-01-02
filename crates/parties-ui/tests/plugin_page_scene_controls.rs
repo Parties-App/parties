@@ -7,7 +7,7 @@ use common::{
     page_controls::{PHRASE, hint, moved, toggled, typed},
     scene::Drawn,
 };
-use lurq::app::events::MouseButton;
+use lurq::{app::events::MouseButton, node::color::Color};
 use parties_plugin_api::page::{Curve, Element, Motion, Weight};
 use parties_ui::{
     fixtures::plugin_pages::Thing,
@@ -214,16 +214,22 @@ fn tab_goes_through_a_scene_in_the_order_of_the_page() {
     }
 }
 
-/// Where the ring of the keyboard is drawn, and how wide it is on the screen.
-fn ring(harness: &mut PageHarness) -> (Drawn, f32) {
-    let tokens = Tokens::for_light(LightId::default());
+/// Where the ring of the keyboard is drawn, and how wide it is on the screen. `None`
+/// while nothing of it is seen.
+fn ring_if_any(harness: &mut PageHarness) -> Option<(Drawn, f32)> {
+    let ring = Tokens::for_light(LightId::default()).focus_ring;
     let quads = harness.quads();
-    let ring = quads.iter().find_map(|quad| {
+    quads.iter().find_map(|quad| {
         let line = quad.border.as_ref()?.top?;
-        (line.color == tokens.focus_ring).then(|| (Drawn::of(quad), line.width))
-    });
-    let (drawn, width) = ring.expect("the keyboard is there");
-    (drawn, width * drawn.scale)
+        let of = |color: Color| (color.r(), color.g(), color.b());
+        let is_seen = of(line.color) == of(ring) && line.color.a() > 0;
+        let drawn = Drawn::of(quad);
+        is_seen.then_some((drawn, line.width * drawn.scale))
+    })
+}
+
+fn ring(harness: &mut PageHarness) -> (Drawn, f32) {
+    ring_if_any(harness).expect("the keyboard is there")
 }
 
 #[test]
@@ -267,4 +273,53 @@ fn the_ring_is_as_wide_on_the_screen_and_goes_with_its_thing() {
     harness.play(100);
     ring(&mut harness).0.is_at(50.0, 37.5);
     assert_eq!(harness.focused().as_deref(), Some("go"));
+}
+
+#[test]
+fn what_is_on_its_way_to_another_size_has_no_ring_until_it_is_there() {
+    for lies_in_it in [false, true] {
+        for to in [0.0, 0.1, 0.5, 3.0] {
+            let at = |scale: f32| {
+                let go = Thing::button("go", Weight::Normal, "").sized(100.0, 40.0);
+                let thing = if lies_in_it {
+                    Thing::stack("hand").sized(120.0, 60.0).holding([go])
+                } else {
+                    go
+                };
+                let thing = thing.at(200.0, 150.0).goes(Motion {
+                    ms: 1_000,
+                    delay_ms: 0,
+                    curve: Curve::Linear,
+                });
+                scene([thing.placed(|place| place.scale = scale)])
+            };
+            let mut harness = PageHarness::with(
+                at(1.0),
+                Begins {
+                    moving: true,
+                    ..Begins::default()
+                },
+            );
+            harness.key("Tab");
+            harness.play(300);
+            for scale in [to, 1.0] {
+                harness.show(at(scale));
+                for millis in (0..1_400).step_by(10) {
+                    if let Some((_, width)) = ring_if_any(&mut harness) {
+                        let told = format!("{lies_in_it}, to {scale}, {millis} ms: {width}");
+                        assert!(width < 2.05, "{told}");
+                        let is_there = !(10..1_000).contains(&millis);
+                        assert!(is_there, "{told}");
+                    }
+                    harness.advance(10);
+                }
+                // The keyboard is where it was, and that is seen again.
+                if scale > 0.0 {
+                    let (_, width) = ring(&mut harness);
+                    assert!((width - 2.0).abs() < 0.05, "{width}");
+                    assert_eq!(harness.focused().as_deref(), Some("go"), "{scale}");
+                }
+            }
+        }
+    }
 }

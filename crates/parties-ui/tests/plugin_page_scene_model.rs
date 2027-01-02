@@ -9,16 +9,20 @@
 mod common;
 #[path = "plugin_page_scene_model/model.rs"]
 mod model;
+#[path = "plugin_page_scene_model/presses.rs"]
+mod presses;
+#[path = "plugin_page_scene_model/scrolls.rs"]
+mod scrolls;
 
 use std::collections::BTreeMap;
 
 use common::{
     dice::Dice,
-    page::{Begins, PageHarness, pressed},
+    page::{Begins, PageHarness},
     page_controls::PHRASE,
     scene::Drawn,
 };
-use model::{Around, At, Holder, Is, Model, Page, Said};
+use model::{Around, At, Holder, Is, Model, Page, Said, Seat};
 use parties_plugin_api::page::{Align, Curve, Entrance, Motion, Placement, Weight};
 use parties_ui::fixtures::plugin_pages::Thing;
 
@@ -56,6 +60,9 @@ struct Looked {
     hints: u32,
     notes: u32,
     mounts: u32,
+    pale: u32,
+    /// Of what is too small to be seen.
+    unseen: u32,
 }
 
 fn thrown_at(dice: &mut Dice) -> At {
@@ -130,7 +137,12 @@ fn thrown_page(dice: &mut Dice, before: &Page) -> Page {
 fn thrown_around(dice: &mut Dice, had: Around) -> Around {
     match dice.next(12) {
         0 => Around {
-            scene: dice.one_of(&[(400.0, 300.0), (500.0, 300.0), (300.0, 400.0)]),
+            scene: dice.one_of(&[
+                (400.0, 300.0),
+                (500.0, 300.0),
+                (300.0, 400.0),
+                (1_200.0, 900.0),
+            ]),
             ..had
         },
         1 => Around {
@@ -192,6 +204,20 @@ fn page(said: &Page, around: Around) -> Thing {
     whole(holder).holding([whole(scene).holding(things)])
 }
 
+/// Where a scene in a window of this size is, as large as it can be.
+fn seat(window: (u32, u32), around: Around) -> Seat {
+    let scene = around.scene;
+    let window = (window.0 as f32, window.1 as f32);
+    let scale = (window.0 / scene.0).min(window.1 / scene.1);
+    let left = (window.0 - scene.0 * scale) / 2.0;
+    Seat {
+        sides: SIDES,
+        window,
+        scale,
+        corner: (left, (window.1 - scene.1 * scale) / 2.0),
+    }
+}
+
 /// A page under the eyes and the hands of somebody.
 struct Play {
     told: String,
@@ -224,7 +250,7 @@ impl Play {
         let harness = PageHarness::with(page(&first, around), begins);
         // On the first page nothing comes from anywhere.
         model.is_hidden = true;
-        model.follows(first, around);
+        model.follows(first, around, seat(window, around));
         model.is_hidden = false;
         Self {
             told: String::new(),
@@ -238,18 +264,9 @@ impl Play {
         }
     }
 
-    /// How large the scene is drawn, and where the corner of it is.
-    fn fit(&self) -> (f32, f32, f32) {
-        let scene = self.model.around.scene;
-        let window = (self.window.0 as f32, self.window.1 as f32);
-        let scale = (window.0 / scene.0).min(window.1 / scene.1);
-        let left = (window.0 - scene.0 * scale) / 2.0;
-        (scale, left, (window.1 - scene.1 * scale) / 2.0)
-    }
-
     /// Where the thing is on the screen, which is `wide` where it is laid out.
     fn on_screen(&self, key: usize, wide: f32) -> Option<At> {
-        let (scale, left, top) = self.fit();
+        let Seat { scale, corner, .. } = seat(self.window, self.model.around);
         let at = self.model.at(key)?;
         let (mut x, mut y) = (at.x, at.y);
         if let Some((nothing, before)) = self.model.before(key) {
@@ -259,8 +276,8 @@ impl Play {
             (x, y) = (x + far * at.scale * cos, y + far * at.scale * sin);
         }
         Some(At {
-            x: left + x * scale,
-            y: top + y * scale,
+            x: corner.0 + x * scale,
+            y: corner.1 + y * scale,
             scale: at.scale * scale,
             ..at
         })
@@ -296,8 +313,9 @@ impl Play {
             let turned = (drawn.degrees - at.degrees).rem_euclid(360.0);
             assert!(turned.min(360.0 - turned) < 2.0, "{}", told());
             assert!((drawn.scale - at.scale).abs() < 0.05, "{}", told());
-            if said.is == Is::Box {
-                assert!((drawn.opacity - at.opacity).abs() < 0.03, "{}", told());
+            if said.is == Is::Box && self.model.is_sure(key) {
+                assert!((drawn.seen - at.opacity).abs() < 0.03, "{}", told());
+                self.looked.pale += u32::from(at.opacity < 1.0);
             }
         }
         self.holds_what_is_said(&drawn);
@@ -362,55 +380,6 @@ impl Play {
         }
     }
 
-    /// What is seen in the middle of a button is that button, for a press as well.
-    fn presses(&mut self) {
-        let is_pressed = |said: &Said| matches!(said.is, Is::Button | Is::Sign);
-        let buttons = self.model.said.iter().filter(|(_, said)| is_pressed(said));
-        let buttons: Vec<_> = buttons.map(|(key, _)| *key).collect();
-        if buttons.is_empty() {
-            return;
-        }
-        let key = self.dice.one_of(&buttons);
-        let drawn = self.harness.drawn_in(THINGS[key]);
-        let point = (drawn.x, drawn.y);
-        let is_outside = point.0 < 1.0
-            || point.1 < 1.0
-            || point.0 > self.window.0 as f32 - 1.0
-            || point.1 > self.window.1 as f32 - 1.0;
-        if is_outside || drawn.height < 6.0 || self.model.said[&key].at.opacity < 1.0 {
-            return;
-        }
-        let others = (0..THINGS.len()).filter(|other| *other != key);
-        let others: Vec<_> = others
-            .flat_map(|other| self.harness.all_in(THINGS[other]))
-            .collect();
-        let own = self.model.said[&key].hand;
-        let hands = HANDS
-            .iter()
-            .filter(|hand| Some(**hand) != own)
-            .filter_map(|hand| {
-                let at = self.on_screen(*hand, HAND.0)?;
-                Some((at.x, at.y, HAND.0.hypot(HAND.1) * at.scale))
-            });
-        let others = others
-            .iter()
-            .map(|one| (one.x, one.y, one.width.hypot(one.height)));
-        let is_covered = others
-            .chain(hands)
-            .any(|(x, y, across)| (x - point.0).hypot(y - point.1) < across / 2.0 + 1.0);
-        if is_covered {
-            return;
-        }
-        self.harness.acted();
-        self.harness.press_at(point);
-        let wanted = [pressed(&format!("thing {key}"))];
-        assert_eq!(self.harness.acted(), wanted, "{}", self.told);
-        self.harness.tree.mouse_move(-50.0, -50.0);
-        self.harness.pass();
-        self.has_hint = false;
-        self.looked.presses += 1;
-    }
-
     /// Goes with the keyboard to this one. Whether it is there.
     fn goes_to(&mut self, key: usize) -> bool {
         if self.model.is_hidden || !self.model.said.contains_key(&key) {
@@ -444,7 +413,7 @@ impl Play {
         let is_mounted = self.harness.node("scene") != had;
         self.has_hint &= stays && !is_mounted;
         self.looked.mounts += u32::from(is_mounted);
-        self.model.follows(next, around);
+        self.model.follows(next, around, seat(self.window, around));
     }
 
     /// Something happens.
@@ -460,7 +429,8 @@ impl Play {
                 let (same, around) = (self.model.said.clone(), self.model.around);
                 let named = page(&same, around).named(&format!("step {step}"));
                 self.harness.show(named);
-                self.model.follows(same, around);
+                let seat = seat(self.window, around);
+                self.model.follows(same, around, seat);
                 "the same page"
             }
             6 => {
@@ -480,6 +450,7 @@ impl Play {
                 self.window = self.dice.one_of(&sizes);
                 self.harness.tree.resize(self.window.0, self.window.1);
                 self.harness.pass();
+                self.model.resizes(seat(self.window, self.model.around));
                 "another size"
             }
             8 if self.dice.next(2) == 0 => {
@@ -527,6 +498,7 @@ fn plays(seed: u64) -> Looked {
             if !play.model.is_hidden && play.dice.next(6) == 0 {
                 play.presses();
             }
+            play.presses_what_is_unseen();
         }
     }
     play.told = format!("seed {seed}, the end");
@@ -550,7 +522,11 @@ fn whatever_comes_things_are_where_they_should_be_in_every_picture() {
         all.hints += looked.hints;
         all.notes += looked.notes;
         all.mounts += looked.mounts;
+        all.pale += looked.pale;
+        all.unseen += looked.unseen;
     }
-    let is_enough = all.presses > 100 && all.hints > 500 && all.notes > 500 && all.mounts > 10;
+    let is_said = all.hints > 500 && all.notes > 500;
+    let is_pressed = all.presses > 100 && all.unseen > 100;
+    let is_enough = is_said && is_pressed && all.mounts > 10 && all.pale > 1_000;
     assert!(!is_whole || is_enough, "too little was looked at: {all:?}");
 }

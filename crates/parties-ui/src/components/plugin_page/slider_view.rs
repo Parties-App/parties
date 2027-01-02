@@ -29,7 +29,7 @@ use super::{
 };
 use crate::{
     components::{
-        slider::{SLIDER, track},
+        slider::{SLIDER, bare_track},
         surface::FILL,
     },
     theme::motion::animated::Ring,
@@ -67,7 +67,7 @@ pub(super) fn slider(
     let name = of.seen.name().unwrap_or_else(|| of.seen.text());
     // Every node begins with another word, so this is never one of them.
     let id = format!("in {}", id_of(of.key));
-    let slid = track(&of.paint, (&id, name), along.clone(), (0, ALONG));
+    let slid = bare_track(&of.paint, (&id, name), along.clone(), (0, ALONG));
     let slid = of.ringed(slid, of.paint.focus_ring, Ring::Apart);
     let slid = slid
         .ref_element(view.place())

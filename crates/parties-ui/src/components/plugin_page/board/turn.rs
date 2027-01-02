@@ -10,7 +10,7 @@ use parties_plugin_api::page::{Element, Node};
 
 use super::{
     super::{
-        flights::{Turn, air::Place},
+        flights::{Turn, air::Place, reach::Screen},
         pictures::decoding,
         place::stand_alone,
         shown::{MAX_BY_THEMSELVES, Shown},
@@ -120,12 +120,13 @@ impl Board {
         }
     }
 
-    /// What lies in its scenes is laid out, with so many pixels of the screen for one
-    /// of the window. What is too large to be faded as a whole is drawn without that.
-    pub fn weighs(&self, density: f32) {
+    /// What lies in its scenes is laid out on this screen. What is too large to be faded
+    /// as a whole is drawn without that.
+    pub fn weighs(&self, screen: Screen) {
         let now = self.turns.now();
         let air = self.turns.air();
-        let pale = self.flights.weighs(density, self.number, now, air);
+        let on = (screen, &self.place);
+        let pale = self.flights.weighs(on, self.number, now, air);
         self.shown().wakes_all(pale.into_iter().collect());
     }
 
@@ -152,6 +153,7 @@ impl Board {
             is_seen,
             now,
             place,
+            frame: &self.place,
             air: self.turns.air(),
         };
         let was_there = |key: &str| before.spots.contains_key(key);

@@ -3,15 +3,17 @@
 //! and is cut to the place it has.
 
 use lurq::{
+    app::App,
     components::{Text, TextInput},
     core::Signal,
+    layout::Size,
     node::color::Color,
 };
 
 use super::scene::Zoom;
 use crate::theme::{
     TextRole,
-    typography::{paragraph_no_smaller, text_input_no_smaller, text_no_smaller},
+    typography::{paragraph_no_smaller, size_no_smaller, text_input_no_smaller, text_no_smaller},
 };
 
 /// No text is smaller on the screen.
@@ -57,6 +59,12 @@ impl Letters {
         value: Signal<String>,
     ) -> TextInput {
         text_input_no_smaller(role, (ink, placeholder), value, self.least.unwrap_or(0.0))
+    }
+
+    /// How large these words are in one line.
+    pub fn size_of(self, app: &App, role: TextRole, words: &str) -> Size {
+        let (words, least) = self.readable(words);
+        size_no_smaller(app, role, words, least)
     }
 
     fn readable(self, words: &str) -> (&str, f32) {

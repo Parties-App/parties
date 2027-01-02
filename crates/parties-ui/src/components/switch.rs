@@ -10,7 +10,7 @@ use lurq::{
 
 use crate::theme::{Tokens, motion};
 
-const SWITCH: (f32, f32) = (36.0, 20.0);
+pub(crate) const SWITCH: (f32, f32) = (36.0, 20.0);
 const SWITCH_INSET: f32 = 2.0;
 const SWITCH_KNOB: f32 = SWITCH.1 - SWITCH_INSET * 2.0;
 const SWITCH_TRAVEL: f32 = SWITCH.0 - SWITCH_INSET * 2.0 - SWITCH_KNOB;

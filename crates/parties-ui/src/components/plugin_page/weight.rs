@@ -13,11 +13,12 @@ use lurq::{
     core::{ElementRef, RectObserver, Signal},
     node::{BoxShadow, Element as Built},
 };
-use parties_plugin_api::page::{Element, Node};
+use parties_plugin_api::page::Element;
 
 use super::{
     board::{PageBoard, locked},
-    flights::reach::Part,
+    content::{Content, Inked},
+    flights::reach::{Part, Screen},
     look::Look,
     scene::{Inside, Stage, Within, Zoom},
 };
@@ -56,7 +57,9 @@ pub(super) struct Weight {
 
 struct Hung {
     thing: Arc<str>,
+    content: Content,
     beyond: f32,
+    is_around: bool,
     /// The thing knows it for as long as this is here.
     _part: Arc<Part>,
     _heard: RectObserver,
@@ -64,54 +67,70 @@ struct Hung {
 
 impl Weight {
     /// Where all there is of `node` is laid out, which is heard of from now on. `place`
-    /// is its own place. `None` outside of a scene, and in what cuts what it holds.
+    /// is its own place. `None` outside of a scene. What lies in something that cuts it
+    /// counts as well: the toolkit reckons a picture as far as what is cut away begins.
     pub fn of(
         &self,
-        (board, node): (&PageBoard, &Node),
+        (board, inked): (&PageBoard, Inked<'_>),
         look: &Look,
         within: &Within,
         place: &ElementRef,
     ) -> Option<ElementRef> {
         let inside = match within {
-            Within::Thing(inside) if !inside.is_cut => inside,
+            Within::Thing(inside) => inside,
             _ => {
                 *locked(&self.hung) = None;
                 return None;
             }
         };
         // A slider lies in a row of its own, and all others have their place outermost.
-        let place = match node.element {
-            Element::Slider(_) => &self.around,
-            _ => place,
-        };
-        let ring = match node.element {
+        let element = &inked.seen.node().element;
+        let is_around = matches!(element, Element::Slider(_));
+        let place = if is_around { &self.around } else { place };
+        let ring = match element {
             Element::Avatar(_) => AvatarLook::plain(0.0).ring,
             _ => 0.0,
         };
-        self.hangs(board, inside, place, shadow(look).max(ring));
+        let beyond = shadow(look).max(ring);
+        let what = (Content::of(inked), beyond, is_around);
+        self.hangs(board, inside, place, what);
         Some(place.clone())
     }
 
-    fn hangs(&self, board: &PageBoard, inside: &Inside, place: &ElementRef, beyond: f32) {
+    fn hangs(
+        &self,
+        board: &PageBoard,
+        inside: &Inside,
+        place: &ElementRef,
+        what: (Content, f32, bool),
+    ) {
         let thing = &inside.thing.0;
         let mut hung = locked(&self.hung);
-        let is_same = |had: &Hung| had.thing == *thing && had.beyond == beyond;
+        let is_same =
+            |had: &Hung| had.thing == *thing && (had.content, had.beyond, had.is_around) == what;
         if hung.as_ref().is_some_and(is_same) {
             return;
         }
-        let part = Part::new(place.clone(), beyond);
+        let (content, beyond, is_around) = what;
+        let part = Part::new(place.clone(), beyond, content);
         board.board().flights.has_part(thing, &part);
-        let (board, stage) = (Arc::downgrade(board.board()), Arc::downgrade(&inside.stage));
+        let (whose, stage) = (Arc::downgrade(board.board()), Arc::downgrade(&inside.stage));
         let heard = place.add_rect_observer_before_paint(move |_| {
-            let board = board.upgrade();
+            let board = whose.upgrade();
             let is_weighed = board.is_some_and(|board| board.flights.is_weighed());
             if let Some(stage) = stage.upgrade().filter(|_| is_weighed) {
                 stage.scales.are_due();
             }
         });
+        // It may be another one in the place of the one before.
+        if board.board().flights.is_weighed() {
+            inside.stage.scales.are_due();
+        }
         *hung = Some(Hung {
             thing: Arc::clone(thing),
+            content,
             beyond,
+            is_around,
             _part: part,
             _heard: heard,
         });
@@ -134,7 +153,6 @@ pub(super) struct WeigherProps {
     pub stage: Arc<Stage>,
     /// With another one all of it is as much larger.
     pub zoom: Zoom,
-    pub density: f32,
 }
 
 impl Component for Weigher {
@@ -149,7 +167,15 @@ impl Component for Weigher {
         let scales = &props.stage.scales;
         scales.asks.get();
         scales.is_due.store(false, Ordering::Release);
-        props.board.board().weighs(props.density);
+        let window = ctx.window().info();
+        let (width, height) = (window.resolved_width, window.resolved_height);
+        let density = window.scale_factor;
+        let screen = Screen {
+            width: width * density,
+            height: height * density,
+            density,
+        };
+        props.board.board().weighs(screen);
         Stack::new()
             .absolute(0.0, 0.0, 0.0, 0.0)
             .pointer_events_none()

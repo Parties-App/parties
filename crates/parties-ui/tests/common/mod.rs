@@ -13,6 +13,8 @@ pub mod at_rest;
 pub mod audit;
 pub mod authors;
 pub mod canvas;
+#[cfg(windows)]
+pub mod card;
 pub mod chat;
 pub mod colours;
 pub mod dice;

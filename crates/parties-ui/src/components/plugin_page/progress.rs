@@ -29,7 +29,7 @@ use crate::{
 const ROUND: f32 = 999.0;
 /// How wide and high a ring is whose node does not say so, with nothing around
 /// which it could lie.
-const RING: f32 = 40.0;
+pub(super) const RING: f32 = 40.0;
 /// The line of a ring is this part of how wide that is, and [`LINE`] at least: 3
 /// around the picture of a member of 64.
 const PART: f32 = 1.0 / 26.0;

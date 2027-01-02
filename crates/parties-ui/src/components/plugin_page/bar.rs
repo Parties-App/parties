@@ -156,12 +156,15 @@ pub(super) struct BarProps {
     pub inside: Inside,
     pub rail: Arc<Rail>,
     pub style: ScrollBarStyle,
+    /// How far from the corner of what is scrolled all that lies in it begins.
+    pub padding: (f32, f32),
 }
 
 impl PartialEq for BarProps {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.rail, &other.rail)
             && self.style == other.style
+            && self.padding == other.padding
             && self.inside.thing.0 == other.inside.thing.0
     }
 }
@@ -179,6 +182,7 @@ impl Component for Bar {
             inside,
             rail,
             style,
+            padding,
         } = ctx.props::<BarProps>().clone();
         let along = rail.along.get();
         let Some(thumb) = along.thumb(&style) else {
@@ -213,7 +217,7 @@ impl Component for Bar {
         let (pulled, pulled_at, its) = (Arc::clone(&rail), at.clone(), style.clone());
         let [x, y, width, height] = laid(along.offset, along.seen, across);
         Stack::new()
-            .absolute(x, y, width, height)
+            .absolute(x - padding.0, y - padding.1, width, height)
             .finger_drags(true)
             .on_drag_start(move |event: DragEvent| {
                 if let Some(at) = at(&event) {

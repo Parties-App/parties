@@ -39,6 +39,7 @@
 
 mod bar;
 mod board;
+mod content;
 mod controls;
 #[cfg(test)]
 mod dice;

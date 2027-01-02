@@ -5289,13 +5289,19 @@ whole window and drops the oldest. And no node outside a scene is drawn into a
 layer, which is a texture as large as the node: fading goes into the colours
 (`look.rs`), and the pixels of a picture are faded by themselves. In a scene so
 many things have one as there is room for, by their number and by the pixels they
-take (`flights/air.rs`). How large a thing is with all in it the toolkit knows once it
-is laid out: each node tells where it is (`weight.rs`, `flights/reach.rs`), and what
-turns out too large loses its layer before anything is painted. What a page changes
-does not blend either: each frame of a blend is work for each node in it, and
+take in one picture of the window (`flights/air.rs`). How large a thing is with all in
+it the toolkit knows once it is laid out: each node tells where it is and what it draws
+beyond that (`weight.rs`, `content.rs`, `flights/reach.rs`), and what turns out too
+large loses its layer before anything is painted. What lies in something that is cut
+counts as well, for the toolkit makes a layer as large as up to where the last clip in
+it begins. And what does not keep its size on its way has none until it is there: each
+size is another texture, and the toolkit keeps those it had for 120 pictures more.
+What a page changes does not blend either: each frame of a blend is work for each node in it, and
 the time of the pages counts turns. Only the control the person is on blends
 (`used.rs`). Only what is being pressed has a layer, as every control of ours.
-`tests/plugin_page_layers.rs` counts them, and for a scene what they take.
+`tests/plugin_page_layers.rs` counts them, and for a scene what they take;
+`tests/plugin_page_layer_model.rs` holds the layers of random pages to what the client
+counts for each, and plays what the toolkit keeps while things grow and turn.
 
 **What lies in a scene** is the same components in two boxes more, by which the
 toolkit turns, scales and moves it (`thing.rs`): half of the turn is in each, for
@@ -5313,17 +5319,20 @@ starts anew to the place it is going to already, and that it stands still at onc
 know where a thing is: a new page in the middle of a flight, and a press on a
 slider or on the bar of a scroll. The toolkit looks for both where they are laid out,
 so in a scene something lies over them that is held where they are drawn
-(`slider_view.rs`, `bar.rs`). The toolkit begins anew when what holds a scene becomes
-another kind of element, and says nothing of it: `Flights` compares these kinds
-(`flights/course.rs`) and has all at its place then, as the window does. Tab goes by
+(`slider_view.rs`, `bar.rs`). What is so small on the screen just then that nothing is
+seen of it is out of the way of the pointer (`Course::is_gone`): the toolkit would find
+no way back from there, and take it for as large as it is laid out. The toolkit begins
+anew when what holds a scene becomes another kind of element, and says nothing of it:
+`Flights` compares these kinds (`flights/course.rs`) and has all at its place then, as
+the window does. Tab goes by
 where things lie in the tree, and that is the order in which they are painted; where
 a page orders them otherwise by `above`, two stops nobody sees hand it on in the
 order of the nodes (`tab_order.rs`).
 
 **Its look is ours.** Words for colours are tokens (`look.rs`), roles of texts
-are `TextRole`s, buttons and links are `control()` and `edgeless_stop()`, and
-symbols are icons of `components/icon.rs` under the names of a page
-(`symbols.rs`). A test holds the list in 21 against that table.
+are `TextRole`s, buttons and links are `control_around()` and `stop_around()` with
+a ring for the size they are drawn in (`Drawing::ringed`), and symbols are icons of
+`components/icon.rs` under the names of a page (`symbols.rs`). A test holds the list in 21 against that table.
 
 **How it is checked.** `tests/plugin_page_*.rs` lay pages out without a window
 and read what is drawn, by a clock of their own. Two of them are models: a slow

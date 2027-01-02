@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use lurq::{animation::Easing, node::transform::Transform2D};
 use parties_plugin_api::page::{Curve, Motion, Node, Placement, Size};
 
-use super::scene::LEAST_SCALE;
 use crate::theme::motion::easing;
 
 /// The place, the turn and the size of a thing. Its middle is at `x` and `y` from
@@ -78,15 +77,58 @@ impl Pose {
         (scale > 0.0).then(|| (turned.0 / scale, turned.1 / scale))
     }
 
-    /// What the outer and the inner box are drawn with. Nothing is drawn with no size
-    /// at all: that has no way back, and the toolkit would not go to it.
-    pub fn boxes(self) -> [Transform2D; 2] {
+    /// What the outer and the inner box are drawn with. Nothing is drawn smaller than
+    /// `least`: what has no size at all has no way back, and the toolkit would not go
+    /// to it.
+    pub fn boxes(self, least: f32) -> [Transform2D; 2] {
         let half = (self.degrees / 2.0).clamp(-HALF, HALF);
         let half = Transform2D::rotate_deg(half);
         [
             Transform2D::translate(self.x, self.y).then(&half),
-            half.then(&Transform2D::scale_uniform(self.scale.max(LEAST_SCALE))),
+            half.then(&Transform2D::scale_uniform(self.scale.max(least))),
         ]
+    }
+}
+
+/// From where something in a scene goes to where, or stands.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Way {
+    pub from: Pose,
+    pub to: Pose,
+    /// By this part of all its way it goes too far before it comes back.
+    pub past: f32,
+}
+
+/// [`Curve::Settle`] does so by a little less.
+const PAST: f32 = 0.06;
+
+impl Way {
+    pub const fn standing(at: Pose) -> Self {
+        Self {
+            from: at,
+            to: at,
+            past: 0.0,
+        }
+    }
+
+    pub fn stands(&self) -> bool {
+        self.from == self.to
+    }
+
+    /// Whether it is as large and turned as far all the way.
+    pub fn is_even(&self) -> bool {
+        (self.from.scale, self.from.degrees) == (self.to.scale, self.to.degrees)
+    }
+
+    /// Between these it is all the time.
+    pub fn ends(&self) -> [Pose; 3] {
+        let past = |from: f32, to: f32| to + (to - from) * self.past;
+        let furthest = Pose {
+            x: past(self.from.x, self.to.x),
+            y: past(self.from.y, self.to.y),
+            ..self.to
+        };
+        [self.from, self.to, furthest]
     }
 }
 
@@ -99,17 +141,22 @@ pub(super) struct Flight<T> {
 }
 
 impl<T> Flight<T> {
+    /// When it leaves where it came from.
+    pub fn sets_off(&self) -> Instant {
+        self.since + delay(&self.motion)
+    }
+
     pub fn is_over(&self, now: Instant) -> bool {
         self.ends() <= now
     }
 
     pub fn ends(&self) -> Instant {
-        self.since + delay(&self.motion) + duration(&self.motion)
+        self.sets_off() + duration(&self.motion)
     }
 
     /// How much of its time has passed, from 0 to 1.
     fn passed(&self, now: Instant) -> f64 {
-        let gone = now.saturating_duration_since(self.since + delay(&self.motion));
+        let gone = now.saturating_duration_since(self.sets_off());
         let all = duration(&self.motion);
         if all.is_zero() {
             return if self.is_over(now) { 1.0 } else { 0.0 };
@@ -118,7 +165,42 @@ impl<T> Flight<T> {
     }
 }
 
+/// By so much later than it is something is found to be seen or not.
+const SOON: Duration = Duration::from_micros(250);
+
 impl Flight<Pose> {
+    pub fn way(&self, to: Pose) -> Way {
+        let past = match self.motion.curve {
+            Curve::Settle => PAST,
+            Curve::Linear | Curve::Smooth => 0.0,
+        };
+        Way {
+            from: self.from,
+            to,
+            past,
+        }
+    }
+
+    /// When it gets as large as `scale` on its way to `to`, or smaller than that.
+    /// `None` if it is so all the way, or is not.
+    pub fn crosses(&self, to: Pose, scale: f32) -> Option<Instant> {
+        let is_small = |pose: Pose| pose.scale < scale;
+        let is_small_then = is_small(to);
+        if is_small(self.from) == is_small_then {
+            return None;
+        }
+        let (mut before, mut after) = (self.sets_off(), self.ends());
+        while after.saturating_duration_since(before) > SOON {
+            let middle = before + after.saturating_duration_since(before) / 2;
+            if is_small(self.at(to, middle)) == is_small_then {
+                after = middle;
+            } else {
+                before = middle;
+            }
+        }
+        Some(after)
+    }
+
     /// Where it is now on its way to `to`.
     pub fn at(&self, to: Pose, now: Instant) -> Pose {
         let passed = self.passed(now);
@@ -164,4 +246,61 @@ impl Flight<f32> {
 /// How what is seen of it goes: never further than all of it.
 pub(super) const fn fade_ease(curve: Curve) -> Easing {
     boxes_ease(curve)[1]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CURVES: [Curve; 3] = [Curve::Linear, Curve::Smooth, Curve::Settle];
+
+    fn flight(from: f32, curve: Curve) -> Flight<Pose> {
+        Flight {
+            from: of_size(from),
+            since: Instant::now(),
+            motion: Motion {
+                ms: 1_000,
+                delay_ms: 500,
+                curve,
+            },
+        }
+    }
+
+    fn of_size(scale: f32) -> Pose {
+        Pose {
+            x: scale * 100.0,
+            scale,
+            ..Pose::default()
+        }
+    }
+
+    #[test]
+    fn it_is_never_further_than_its_way_says() {
+        for curve in CURVES {
+            let flight = flight(0.0, curve);
+            let to = of_size(1.0);
+            let furthest = flight.way(to).ends()[2].x;
+            let is_at = |ms| flight.at(to, flight.since + Duration::from_millis(ms)).x;
+            let most = (0..1_600).map(is_at).fold(0.0, f32::max);
+            assert!(most <= furthest, "{curve:?}: {most}");
+            // And not much less.
+            assert!(most > furthest - 2.0, "{curve:?}: {most}");
+        }
+    }
+
+    #[test]
+    fn when_it_is_seen_first_and_last_is_known_before() {
+        for curve in CURVES {
+            for (from, to) in [(0.0, 1.0), (1.0, 0.0), (0.001, 3.0)] {
+                let (flight, to) = (flight(from, curve), of_size(to));
+                let at = flight.crosses(to, 0.002).expect("it does");
+                let is_seen = |at| flight.at(to, at).scale >= 0.002;
+                let before = at - 2 * SOON;
+                assert_eq!(is_seen(at), to.scale > 0.0, "{curve:?} {from}");
+                assert_eq!(is_seen(before), from > 0.5, "{curve:?} {from}");
+            }
+        }
+        let flight = flight(1.0, Curve::Linear);
+        assert_eq!(flight.crosses(of_size(2.0), 0.002), None);
+    }
 }

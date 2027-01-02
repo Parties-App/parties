@@ -30,9 +30,9 @@ use super::{
 };
 use crate::components::surface::FILL;
 
-/// What is drawn smaller than this, of a pixel a thing of 500 is long, is not drawn:
-/// the toolkit finds no way back from there, and would take a press anywhere for one
-/// on it.
+/// Of what is smaller than this on the screen nothing is seen: a thing of 500 is a pixel
+/// long. Nor is anything drawn smaller. At half of it the toolkit finds no way back
+/// from what is drawn, and takes a press where that is laid out for one on it.
 pub(super) const LEAST_SCALE: f32 = 0.002;
 
 /// How the coordinates of a scene lie in its place.
@@ -178,8 +178,8 @@ pub(super) struct Inside {
     pub pale: f32,
     /// Something of it is seen.
     pub is_seen: bool,
-    /// What it lies in cuts what leaves that.
-    pub is_cut: bool,
+    /// It is on its way to another size.
+    pub is_growing: bool,
 }
 
 impl PartialEq for Within {
@@ -195,7 +195,7 @@ impl PartialEq for Within {
                     && one.zoom == other.zoom
                     && one.pale.to_bits() == other.pale.to_bits()
                     && one.is_seen == other.is_seen
-                    && one.is_cut == other.is_cut
+                    && one.is_growing == other.is_growing
             }
             _ => false,
         }
@@ -207,7 +207,7 @@ impl Inside {
     pub fn of(
         (stage, zoom): (&Arc<Stage>, Zoom),
         thing: (&Arc<str>, &ElementRef),
-        scale: f32,
+        (scale, is_growing): (f32, bool),
         (pale, is_seen): (f32, bool),
     ) -> Self {
         Self {
@@ -216,19 +216,8 @@ impl Inside {
             zoom: zoom.times(scale),
             pale,
             is_seen,
-            is_cut: false,
+            is_growing,
         }
-    }
-}
-
-impl Within {
-    /// What lies in something that lies here and cuts what leaves it.
-    pub fn cut(&self) -> Self {
-        let mut within = self.clone();
-        if let Self::Thing(inside) = &mut within {
-            inside.is_cut = true;
-        }
-        within
     }
 }
 
@@ -248,7 +237,7 @@ pub(super) fn scene(of: &Drawing<'_>, size: Size, stage: &Arc<Stage>) -> Built {
     let fit = stage.fit.get();
     if let Some(fit) = fit {
         let board = of.board.board();
-        if board.flights.zooms(of.key, Zoom::of(fit.scale)) {
+        if board.flights.zooms(of.key, stage, Zoom::of(fit.scale)) {
             board.asks_for_turn();
         }
     }
@@ -264,7 +253,6 @@ pub(super) fn scene(of: &Drawing<'_>, size: Size, stage: &Arc<Stage>) -> Built {
             board: of.board.clone(),
             stage: Arc::clone(stage),
             zoom: props.zoom,
-            density: of.density,
         };
         Stack::new()
             .absolute(0.0, 0.0, size.width, size.height)

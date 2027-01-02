@@ -194,7 +194,8 @@ impl All {
         for (key, said) in &page.said {
             let key = format!("thing {key}");
             let course = &courses[&*key];
-            let is_lost = is_room && said.opacity < 1.0 && !course.has_layer;
+            let is_there = !course.is_in_air(now);
+            let is_lost = is_there && is_room && said.opacity < 1.0 && !course.has_layer;
             assert!(!is_lost, "{told}: {key} is pale in its colours: {course:?}");
             // Where there is room, what the page moves does move.
             let had = before.get(&*key).filter(|had| had.scene == course.scene);

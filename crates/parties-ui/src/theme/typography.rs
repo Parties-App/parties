@@ -26,6 +26,7 @@ use lurq::{
     app::{App, theme::TypographyStyle},
     components::{Text, TextInput, TextOverflow},
     core::Signal,
+    layout::Size,
     layout::text_style::{FontFeature, FontWeight, GenericFamily, TextStyle},
     node::{CursorIcon, color::Color},
     ui::current_theme,
@@ -385,6 +386,14 @@ pub(crate) fn paragraph_no_smaller(
         return paragraph_at_once(role, color, content);
     }
     Text::styled(content, no_smaller(style, least)).foreground(color)
+}
+
+/// How large the words are that one of these draws in one line.
+pub(crate) fn size_no_smaller(app: &App, role: TextRole, words: &str, least: f32) -> Size {
+    app.measure_text(
+        words,
+        &no_smaller(input_style(role, Color::new(0, 0, 0, 255)), least),
+    )
 }
 
 fn no_smaller(style: TextStyle, least: f32) -> TextStyle {

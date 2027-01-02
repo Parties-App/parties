@@ -94,9 +94,14 @@ fn placed(id: &str, track: Slider) -> Row {
         .child(track)
 }
 
-/// What a [`slider`] is without the row it lies in: for what moves it by keys of
-/// its own, or has another place for it.
-pub(crate) fn track(
+/// What a [`slider`] is without the row it lies in.
+fn track(tokens: &Tokens, names: (&str, &str), value: Signal<i32>, range: (i32, i32)) -> Slider {
+    bare_track(tokens, names, value, range).ringed_apart(tokens.focus_ring)
+}
+
+/// The same without the ring of the keyboard: for what moves it by keys of its own, or
+/// has another place for it, and a ring that is made for that.
+pub(crate) fn bare_track(
     tokens: &Tokens,
     (id, name): (&str, &str),
     value: Signal<i32>,
@@ -108,7 +113,6 @@ pub(crate) fn track(
         .tab_index(0)
         .id(format!("{id}-slider"))
         .called(name)
-        .ringed_apart(tokens.focus_ring)
         .track(move |part| part.height(3.0).rounded(1.5).background(track))
         .fill(move |part| part.height(3.0).rounded(1.5).background(fill))
         .thumb(move |part| {

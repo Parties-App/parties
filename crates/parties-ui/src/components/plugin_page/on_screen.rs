@@ -18,7 +18,7 @@ use lurq::{
 use super::{
     board::PageBoard,
     node::{Drawing, NodeView},
-    pose::Pose,
+    pose::{Pose, Way},
     scene::{Fit, Inside, Stage, Within},
 };
 
@@ -90,7 +90,8 @@ impl Beside {
         // Asked so that it hears of another size of the window.
         let fit = inside.stage.fit.get()?;
         let pose = board.flights.of(&inside.thing.0)?.pose(now);
-        let [left, top, width, height] = inside.drawn(fit, pose, &place);
+        let [left, top, right, bottom] = inside.stage.drawn(fit, pose, sides_of(&place));
+        let (width, height) = (right - left, bottom - top);
         // Nobody sees it, and the toolkit takes what has no size for not there.
         if width.max(height) < LEAST_SEEN {
             return None;
@@ -121,36 +122,63 @@ impl Beside {
     }
 }
 
-impl Inside {
+impl Stage {
     /// The middle of the scene and of each thing in it, where they are laid out.
     fn middle(&self) -> (f32, f32) {
-        let (place, size) = (&self.stage.place, self.stage.size());
+        let (place, size) = (&self.place, self.size());
         (place.x() + size.width / 2.0, place.y() + size.height / 2.0)
     }
 
-    /// The box around what is drawn of something laid out at `place`: its corner and
-    /// its sides.
-    fn drawn(&self, fit: Fit, pose: Pose, place: &ElementRef) -> [f32; 4] {
+    /// The box around what is drawn of something that is laid out there: its left and
+    /// its upper side, its right and its lower.
+    fn drawn(&self, fit: Fit, pose: Pose, [left, top, right, bottom]: [f32; 4]) -> [f32; 4] {
         let middle = self.middle();
-        let (left, top) = (place.x() - middle.0, place.y() - middle.1);
-        let (right, bottom) = (left + place.width(), top + place.height());
+        let (left, right) = (left - middle.0, right - middle.0);
+        let (top, bottom) = (top - middle.1, bottom - middle.1);
         let corners = [(left, top), (right, top), (left, bottom), (right, bottom)];
         let corners = corners.map(|corner| fit.of_screen(pose.in_scene(corner)));
         let [across, down] = [corners.map(|(x, _)| x), corners.map(|(_, y)| y)];
         let least = |all: [f32; 4]| all.into_iter().fold(f32::INFINITY, f32::min);
         let most = |all: [f32; 4]| all.into_iter().fold(f32::NEG_INFINITY, f32::max);
-        let (x, y) = (least(across), least(down));
-        let (width, height) = (most(across) - x, most(down) - y);
-        [x + middle.0, y + middle.1, width, height]
+        [
+            least(across) + middle.0,
+            least(down) + middle.1,
+            most(across) + middle.0,
+            most(down) + middle.1,
+        ]
     }
 
+    /// Whether something that is laid out there stays in its scene and in the page all
+    /// the way, with so much `beside` it: then nothing of it is cut.
+    pub fn holds(&self, way: &Way, sides: [f32; 4], beside: f32, page: &ElementRef) -> bool {
+        let Some(fit) = self.fit.get_untracked() else {
+            return true;
+        };
+        let holders = [&self.place, page].map(sides_of);
+        let drawn = way.ends().map(|pose| self.drawn(fit, pose, sides));
+        holders.iter().all(|holder| {
+            drawn.iter().all(|one| {
+                let is_after = one[0] - beside >= holder[0] && one[1] - beside >= holder[1];
+                is_after && one[2] + beside <= holder[2] && one[3] + beside <= holder[3]
+            })
+        })
+    }
+}
+
+/// The left and the upper side of something, its right and its lower.
+fn sides_of(place: &ElementRef) -> [f32; 4] {
+    let (x, y, width, height) = place.rect();
+    [x, y, x + width, y + height]
+}
+
+impl Inside {
     /// Where the point of the window would be if it moved with what is drawn of the
     /// thing just now back to where that is laid out.
     pub fn under(&self, board: &PageBoard, point: (f32, f32)) -> Option<(f32, f32)> {
         let board = board.board();
         let pose = board.flights.of(&self.thing.0)?.pose(board.turns.now());
         let fit = self.stage.fit.get_untracked()?;
-        let middle = self.middle();
+        let middle = self.stage.middle();
         let point = (point.0 - middle.0, point.1 - middle.1);
         let (x, y) = pose.of_thing(fit.of_scene(point))?;
         Some((x + middle.0, y + middle.1))

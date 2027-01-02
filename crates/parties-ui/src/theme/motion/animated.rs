@@ -1,6 +1,8 @@
 //! How the builders of the toolkit take a motion: the movements and the
 //! transitions of [`motion`](super) as methods of theirs.
 
+use std::time::Duration;
+
 use lurq::{
     animation::Transition,
     components::{Button, Column, Row, ScrollVertical, Slider, Stack},
@@ -101,6 +103,12 @@ pub trait Animated: Sized {
     #[must_use]
     fn ringed_in_scale(self, ring: Color, place: Ring, scale: f32) -> Self;
 
+    /// Without any of these rings, and at once without the one it had. It keeps the
+    /// keyboard. For what has had no ring otherwise: of two transitions of a ring the
+    /// toolkit takes the first.
+    #[must_use]
+    fn ringed_no_more(self) -> Self;
+
     /// Follows the changes of its colours, opacity and shadow that a
     /// render makes: for what shows a state and has no fill of the
     /// pointer's ([`Self::hover_fill`] blends its own).
@@ -196,6 +204,11 @@ macro_rules! animated {
                 let line = Outline::new(FOCUS_RING.0 * times, ring).offset(offset * times);
                 self.focus_visible(move |style| style.outline(line))
                     .transition(self::ring())
+            }
+
+            fn ringed_no_more(self) -> Self {
+                self.focus_visible(|style| style)
+                    .transition(self::ring().duration(Duration::ZERO))
             }
 
             fn follows_state(self) -> Self {

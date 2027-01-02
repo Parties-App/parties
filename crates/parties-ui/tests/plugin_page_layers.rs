@@ -9,16 +9,11 @@
 
 mod common;
 
-use std::{
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-use common::page::{Begins, PageHarness};
-use lurq::{
-    app::render_engine::RenderEngine,
-    layout::render_list::RenderList,
-    raw_window_handle::{DisplayHandle, WindowHandle},
+use common::{
+    card::{Screen, on_a_window},
+    page::{Begins, PageHarness},
 };
 use parties_plugin_api::{
     limits::MAX_PAGE_NODES,
@@ -32,50 +27,21 @@ use parties_ui::{
     fixtures::plugin_pages::{Thing, button, cover, plain},
     model::{Avatar, Picture as Face},
 };
-use winit::{
-    application::ApplicationHandler,
-    event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoop},
-    platform::windows::EventLoopBuilderExtWindows,
-    window::{Window, WindowId},
-};
-
-/// What the last frame was, and the most layers of any.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Drawn {
-    frames: u32,
-    rects: usize,
-    images: usize,
-    layers: usize,
-    /// What their textures take, and what the client counted for them.
-    layer_bytes: usize,
-    counted: usize,
-}
+use winit::window::Window;
 
 const SMALL: (u32, u32) = (1_108, 708);
 /// As large as a window gets on most screens there are.
 const LARGE: (u32, u32) = (3_840, 2_160);
 const MIB: usize = 1024 * 1024;
 
-struct Card(Arc<Mutex<Drawn>>);
-
-impl RenderEngine for Card {
-    fn resize(&mut self, _width: u32, _height: u32) {}
-
-    fn render(&mut self, list: &RenderList, _: WindowHandle<'_>, _: DisplayHandle<'_>) -> bool {
-        let mut drawn = self.0.lock().expect("no panic");
-        drawn.frames += 1;
-        drawn.rects = list.rects.len();
-        drawn.images = list.images.len();
-        drawn.layers = drawn.layers.max(list.layers.len());
-        // A texture has so many pixels along its sides and the multiples of it.
-        let textures = list.layers.iter().map(|layer| {
-            let [width, height] = layer.painted().1.map(|side| side.next_multiple_of(64));
-            width as usize * height as usize * 4
-        });
-        drawn.layer_bytes = drawn.layer_bytes.max(textures.sum());
-        true
-    }
+/// What the last frame was, and the most layers of any.
+#[derive(Clone, Copy, Debug, Default)]
+struct Drawn {
+    rects: usize,
+    layers: usize,
+    /// What their textures take, and what the client counted for them.
+    layer_bytes: usize,
+    counted: usize,
 }
 
 /// What is drawn of `page` once it has so many pictures: `act` is what is done
@@ -92,25 +58,24 @@ fn drawn(
     };
     let mut harness = PageHarness::with(page, begins);
     act(&mut harness);
-    let seen = Arc::new(Mutex::new(Drawn::default()));
-    let of_card = Arc::clone(&seen);
-    harness
-        .tree
-        .set_render_engine_factory(move || Box::new(Card(Arc::clone(&of_card))));
+    let mut screen = Screen::of(harness, window);
     let started = Instant::now();
-    loop {
-        harness.tree.request_redraw();
-        harness.tree.pass(&mut harness.app, window);
-        let mut seen = *seen.lock().expect("no panic");
-        seen.counted = harness.board.layer_bytes();
-        if seen.frames >= 20 && seen.images >= images {
-            return seen;
+    let mut most = Drawn::default();
+    for frame in 1.. {
+        let seen = screen.draws();
+        most.rects = seen.rects;
+        most.layers = most.layers.max(seen.layers.len());
+        most.layer_bytes = most.layer_bytes.max(seen.layers.iter().sum());
+        most.counted = screen.harness.board.layer_bytes().iter().sum();
+        if frame >= 20 && seen.images >= images {
+            break;
         }
         assert!(started.elapsed() < Duration::from_secs(60), "{seen:?}");
         // What comes and goes does so, half of it seen.
-        harness.advance(20);
+        screen.harness.advance(20);
         std::thread::sleep(Duration::from_millis(2));
     }
+    most
 }
 
 fn whole(thing: Thing) -> Thing {
@@ -250,28 +215,63 @@ fn what_is_faded_in_a_scene_is_counted_and_has_a_bound(window: &Window) {
     assert!((1..=8).contains(&huge.layers), "{huge:?}");
     assert!(huge.layer_bytes <= huge.counted, "{huge:?}");
     assert!(huge.counted <= 256 * MIB, "{huge:?}");
+
+    // What is round and has no look of its own is cut by the toolkit only if it is made
+    // to, once it is turned.
+    let round = |at| {
+        let far = Thing::stack(format!("far {at}")).sized(840.0, 570.0);
+        let far = far
+            .filled(ThemeColor::Raised)
+            .holding([words(format!("says {at}"))]);
+        let round = Thing::stack(format!("round {at}")).sized(10.0, 10.0);
+        let round = round.styled(|style| (style.radius, style.opacity) = (1.0, 0.5));
+        round.holding([far]).placed(|place| place.degrees = 1.0)
+    };
+    let round = drawn(window, in_a_scene((0..64).map(round)), 0, nothing);
+    assert!(round.layer_bytes <= round.counted, "{round:?}");
+    assert!(round.counted <= 256 * MIB, "{round:?}");
 }
 
-struct Trial;
-
-impl ApplicationHandler for Trial {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let unseen = Window::default_attributes()
-            .with_visible(false)
-            .with_active(false);
-        let window = event_loop.create_window(unseen).expect("a window");
-        no_page_has_a_layer(&window);
-        what_is_faded_in_a_scene_is_counted_and_has_a_bound(&window);
-        event_loop.exit();
+/// A page comes with more of it than there is room for, and with less in the next one.
+/// How large each is, is known only once it is laid out.
+fn the_bound_is_kept_from_the_first_picture_on(window: &Window) {
+    let large = |count: usize, side: f32| {
+        in_a_scene((0..count).map(|at| {
+            let side = side + at as f32 * 5.0;
+            let thing = Thing::stack(format!("{side} {at}")).sized(side, side * 0.7);
+            faded(dressed(thing)).holding([Thing::line(format!("says {at}"), TextRole::Label, "x")])
+        }))
+    };
+    let begins = Begins {
+        size: LARGE,
+        ..Begins::default()
+    };
+    let mut screen = Screen::of(PageHarness::with(Thing::row("none"), begins), window);
+    for (count, side) in [(50, 300.0), (10, 200.0), (60, 250.0)] {
+        // Nothing is laid out before the window draws it.
+        screen.harness.put(large(count, side));
+        let mut most = 0;
+        for picture in 0..10 {
+            let layers = screen.draws().layers;
+            let taken: usize = layers.iter().sum();
+            let told = format!("{count} of {side}, {picture}: {} MiB", taken / MIB);
+            assert!(taken <= 256 * MIB, "{told} for {}", layers.len());
+            most = most.max(taken);
+            screen.harness.tree.tick_timers_at(screen.harness.clock());
+        }
+        assert!(most > 0, "{count} of {side}");
+        // What is too much for that is pale in its colours, the largest first.
+        let counted = screen.harness.board.layer_bytes();
+        assert!(count == 10 || counted.len() < count, "{counted:?}");
+        assert!(count != 10 || counted.len() == 10, "{counted:?}");
     }
-
-    fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
 }
 
-/// One test: a process has one event loop.
 #[test]
 fn only_so_much_of_a_page_is_drawn_into_pictures_of_its_own() {
-    let event_loop = EventLoop::builder().with_any_thread(true).build();
-    let event_loop = event_loop.expect("an event loop");
-    event_loop.run_app(&mut Trial).expect("it ran");
+    on_a_window(|window| {
+        no_page_has_a_layer(window);
+        what_is_faded_in_a_scene_is_counted_and_has_a_bound(window);
+        the_bound_is_kept_from_the_first_picture_on(window);
+    });
 }

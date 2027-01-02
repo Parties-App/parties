@@ -2960,10 +2960,12 @@ pub struct PluginIncluded {
     /// that is installed.
     #[prost(message, repeated, tag = "8")]
     pub abilities: ::prost::alloc::vec::Vec<PluginAbility>,
-    /// The party has the plugin, and this package takes the place of what it has.
-    /// With the same hash as that it is no update, but installs it again.
+    /// The party has the plugin, and this package takes the place of the one that
+    /// is installed: another version of it, or with the same hash that very package
+    /// once more. It says nothing of an approval; `is_update` of `PluginInfo` is
+    /// about that.
     #[prost(bool, tag = "9")]
-    pub is_update: bool,
+    pub replaces_installed: bool,
 }
 /// One entry of the list: a plugin, a setting of the plugin before it, or a
 /// plugin that can be added. A client passes over an entry of a kind it does not

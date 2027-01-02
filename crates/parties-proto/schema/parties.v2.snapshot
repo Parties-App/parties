@@ -1072,7 +1072,7 @@ message parties.v2.PluginIncluded
   6 size: uint64
   7 sha512: bytes
   8 abilities: repeated message parties.v2.PluginAbility
-  9 is_update: bool
+  9 replaces_installed: bool
 
 message parties.v2.PluginInfo
   1 id: string

@@ -113,7 +113,7 @@ pub fn included_quiz() -> PluginIncluded {
         size: 800_000,
         sha512: Bytes::from(vec![0xC4; 64]),
         abilities: abilities(),
-        is_update: true,
+        replaces_installed: true,
     }
 }
 

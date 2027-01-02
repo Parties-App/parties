@@ -80,7 +80,7 @@ pub enum RequestError {
     /// Something is in the way of a plugin.
     #[error("the plugin is not installed: {message}")]
     PluginConflict {
-        /// What it is.
+        /// What it is; `Unspecified` for something this version does not know.
         conflict: PluginConflict,
         /// The server's message.
         message: String,
@@ -209,10 +209,14 @@ impl RequestError {
 
     fn conflict(status: &v2::Status) -> Self {
         let message = status.message.clone();
-        match status.plugin_conflict() {
-            // None, or one this version does not know.
-            PluginConflict::Unspecified => Self::Conflict { message },
-            conflict => Self::PluginConflict { conflict, message },
+        match status.plugin_conflict {
+            0 => Self::Conflict { message },
+            // One this version does not know is a reason all the same: it is not
+            // taken for what a server means that gives none.
+            _ => Self::PluginConflict {
+                conflict: status.plugin_conflict(),
+                message,
+            },
         }
     }
 

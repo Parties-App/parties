@@ -17,11 +17,14 @@ use super::{
     set, state, text, unapproved,
 };
 
-/// The versions that are offered, each with whether it is an update.
+/// The versions that are offered, each with whether the party has another
+/// package of the plugin, which it replaces.
 fn offered(h: &mut Harness, by: Client) -> Vec<(String, bool)> {
     let listing = h.plugin_listing(by);
     let included = listing.included.into_iter();
-    included.map(|one| (one.version, one.is_update)).collect()
+    included
+        .map(|one| (one.version, one.replaces_installed))
+        .collect()
 }
 
 fn new(version: &str) -> Vec<(String, bool)> {
@@ -63,7 +66,7 @@ fn what_comes_with_the_server_is_offered_and_not_installed() {
     assert_eq!(one.publisher, "The tests");
     assert_eq!(one.size, package.len() as u64);
     assert_eq!(one.sha512[..], facts(&package).sha512);
-    assert!(!one.is_update);
+    assert!(!one.replaces_installed);
 
     h.ok(owner, h.add_included(&music("1.0.0")));
     let info = listed(&mut h, owner);

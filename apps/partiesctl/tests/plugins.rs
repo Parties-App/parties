@@ -292,7 +292,7 @@ fn a_plugin_that_comes_with_the_server_is_installed_by_its_id() {
         (&json!(MUSIC), &json!("Music"))
     );
     assert_eq!(included["capabilities"], json!(["voice-play"]));
-    assert_eq!(included["is_update"], false);
+    assert_eq!(included["replaces_installed"], false);
     let table = f.owner.run(&link, &["plugins", "list"]).ok();
     assert!(
         table.stdout.contains("plugins install ID"),
@@ -321,7 +321,7 @@ fn a_plugin_that_comes_with_the_server_is_installed_by_its_id() {
     let list = f.restarted_with("2.0.0");
     assert_eq!(list["plugins"][0]["version"], "1.0.0");
     assert_eq!(list["included"][0]["version"], "2.0.0");
-    assert_eq!(list["included"][0]["is_update"], true);
+    assert_eq!(list["included"][0]["replaces_installed"], true);
     let updated = f.json(&["plugins", "install", MUSIC]);
     assert_eq!(updated["plugin"]["version"], "2.0.0");
 

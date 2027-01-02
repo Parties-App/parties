@@ -334,7 +334,7 @@ pub(super) struct Wire {
     /// The requests on the control stream that were sent: at most
     /// [`MAX_UNANSWERED_PER_CLASS`] of a class.
     pub(super) pending: BTreeMap<u32, Pending>,
-    /// When each pending request gives up, oldest first. An entry whose
+    /// When each pending request gives up, the next one first. An entry whose
     /// request was answered is skipped.
     pub(super) deadlines: BTreeSet<(Instant, u32)>,
     last_id: u32,
@@ -422,8 +422,8 @@ impl Wire {
         })
     }
 
-    /// When the oldest pending request gives up.
-    fn oldest_deadline(&mut self) -> Option<Instant> {
+    /// When the next pending request gives up.
+    fn next_deadline(&mut self) -> Option<Instant> {
         while let Some((deadline, id)) = self.deadlines.first() {
             if self.pending.contains_key(id) {
                 return Some(*deadline);
@@ -443,7 +443,7 @@ impl Wire {
             .map(|entry| after(entry.asked, patience(&entry.job)))
             .min();
         let due = self.lanes.due(self.looked_at);
-        [self.oldest_deadline(), callers, due]
+        [self.next_deadline(), callers, due]
             .into_iter()
             .flatten()
             .min()

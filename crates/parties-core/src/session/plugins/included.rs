@@ -1,7 +1,7 @@
 //! Adding a plugin that comes with the server: nothing is read on this device
 //! and nothing is sent but the request.
 
-use parties_proto::v2::{self, PluginConflict};
+use parties_proto::v2;
 
 use super::super::SessionHandle;
 use super::adding::{in_turn, is_said_to_wait};
@@ -40,16 +40,9 @@ impl SessionHandle {
 
 fn not_installed(error: RequestError) -> AddPluginError {
     match error {
-        RequestError::PluginConflict { conflict, .. } => match conflict {
-            PluginConflict::PackageChanged => AddPluginError::FileChanged,
-            PluginConflict::PartyChanged => AddPluginError::PartyChanged,
-            PluginConflict::StillRemoving => AddPluginError::StillRemoving,
-            PluginConflict::AnotherOnItsWay => AddPluginError::AnotherOnItsWay,
-            PluginConflict::Unspecified => unknown(error),
-        },
-        // Every server that knows the request says what is in the way. This one
-        // is newer, and what it says has no word here: nobody is told another.
-        RequestError::Conflict { .. } => unknown(error),
+        // Every server that knows the request says what is in the way. One that
+        // does not is not to be taken for one that is older.
+        RequestError::Conflict { .. } => AddPluginError::Failed(TransferError::Refused(error)),
         // The server does not come with it any more.
         RequestError::NotFound { .. } => AddPluginError::FileChanged,
         // It may be installed for all that.
@@ -58,12 +51,10 @@ fn not_installed(error: RequestError) -> AddPluginError {
     }
 }
 
-const fn unknown(error: RequestError) -> AddPluginError {
-    AddPluginError::Failed(TransferError::Refused(error))
-}
-
 #[cfg(test)]
 mod tests {
+    use parties_proto::v2::PluginConflict;
+
     use super::*;
 
     /// Whoever adds one hears the same words as for a file they send.

@@ -170,7 +170,7 @@ fn included(included: &PluginIncluded) -> Value {
         "publisher": included.publisher,
         "size": included.size,
         "capabilities": included.abilities.iter().map(written).collect::<Vec<_>>(),
-        "is_update": included.is_update,
+        "replaces_installed": included.replaces_installed,
     })
 }
 
@@ -197,4 +197,35 @@ fn plugin(plugin: &ListedPlugin) -> Value {
         "folder_size": info.folder_size,
         "settings": plugin.settings.iter().map(setting).collect::<Vec<_>>(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use parties_proto::plugins::PluginListing;
+
+    use super::*;
+
+    /// A script waits until the server has read what it comes with, and goes by
+    /// this alone.
+    #[test]
+    fn a_list_says_whether_the_server_still_reads_what_it_comes_with() {
+        for is_reading_included in [true, false] {
+            let list = output(&PluginOutput::List(PluginListing {
+                is_reading_included,
+                ..PluginListing::default()
+            }));
+            assert_eq!(list["is_reading_included"], is_reading_included);
+        }
+    }
+
+    #[test]
+    fn what_comes_with_the_server_says_whether_it_replaces_what_is_installed() {
+        for replaces_installed in [true, false] {
+            let one = included(&PluginIncluded {
+                replaces_installed,
+                ..PluginIncluded::default()
+            });
+            assert_eq!(one["replaces_installed"], replaces_installed);
+        }
+    }
 }

@@ -289,7 +289,10 @@ fn included() -> impl Strategy<Value = PluginIncluded> {
         (any::<u64>(), blob(64), vec(ability(), 0..6), any::<bool>()),
     )
         .prop_map(
-            |((id, version, name, summary, publisher), (size, sha512, abilities, is_update))| {
+            |(
+                (id, version, name, summary, publisher),
+                (size, sha512, abilities, replaces_installed),
+            )| {
                 PluginIncluded {
                     id,
                     version,
@@ -299,7 +302,7 @@ fn included() -> impl Strategy<Value = PluginIncluded> {
                     size,
                     sha512,
                     abilities,
-                    is_update,
+                    replaces_installed,
                 }
             },
         )

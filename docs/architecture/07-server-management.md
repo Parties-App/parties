@@ -261,7 +261,8 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
 - `plugins` does all there is to do with plugins; the page "Plugins" of the client
   installs none yet and has neither settings nor the log ([21](21-plugins.md) sections 8 and 10.1). `install` sends the file as it is:
   the server checks it, and its answer says what is wrong. `install` with the id of a plugin that comes with the
-  server ([21](21-plugins.md) section 6.2), as `list` names it, adds that one, and sends nothing. What ends in
+  server ([21](21-plugins.md) section 6.2), as `list` names it, adds that one, and sends nothing. `list` says of each
+  whether it takes the place of an installed one, in JSON as `replaces_installed`. What ends in
   `.pplug`, has a slash in it or is no id is a file. An id that is the name of a file here too is refused before
   anything is sent (exit 2), for either may be meant: `./<id>` is the file, and `--included <id>` the one of the server.
   It waits up to 120 seconds for the server to install one, whatever `--timeout` says of other requests. Right after a

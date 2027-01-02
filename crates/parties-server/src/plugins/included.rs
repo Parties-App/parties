@@ -55,7 +55,7 @@ impl IncludedPlugin {
             size: self.size,
             sha512: facts.sha512.to_vec().into(),
             abilities: facts.abilities_with(approved).collect(),
-            is_update: installed.is_some(),
+            replaces_installed: installed.is_some(),
         }
     }
 }

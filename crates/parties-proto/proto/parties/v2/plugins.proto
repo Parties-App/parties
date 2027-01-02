@@ -641,9 +641,11 @@ message PluginIncluded {
   // What it asks for. What is `approved` the owner approved for the package
   // that is installed.
   repeated PluginAbility abilities = 8;
-  // The party has the plugin, and this package takes the place of what it has.
-  // With the same hash as that it is no update, but installs it again.
-  bool is_update = 9;
+  // The party has the plugin, and this package takes the place of the one that
+  // is installed: another version of it, or with the same hash that very package
+  // once more. It says nothing of an approval; `is_update` of `PluginInfo` is
+  // about that.
+  bool replaces_installed = 9;
 }
 
 // One entry of the list: a plugin, a setting of the plugin before it, or a

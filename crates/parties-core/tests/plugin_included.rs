@@ -23,7 +23,7 @@ use parties_proto::v2::response::Payload;
 use parties_proto::v2::{self, PluginConflict, PluginState, Status, StatusCode};
 use playing::MUSIC;
 use plugin_owner::{Party, quiet};
-use support::real::RealServer;
+use support::real::{RealServer, TempDir};
 use support::{Client, Peer, TestServer, config, snapshot, soon, wait_for};
 
 /// The list, once the server has read what it comes with.
@@ -218,6 +218,14 @@ impl Scripted {
         }
     }
 
+    /// The next request, which announces the file.
+    async fn announced(&mut self) -> u32 {
+        let frame = self.peer.request().await;
+        let is_it = matches!(frame.body, Some(Body::InstallPlugin(_)));
+        assert!(is_it, "{:?}", frame.body);
+        frame.request_id
+    }
+
     /// The next request, which approves it.
     async fn approves(&mut self) {
         let frame = self.peer.request().await;
@@ -233,6 +241,7 @@ fn conflict(conflict: i32) -> Status {
     Status {
         code: StatusCode::Conflict.into(),
         plugin_conflict: conflict,
+        message: "why".to_owned(),
         ..Status::default()
     }
 }
@@ -294,20 +303,42 @@ async fn a_reason_of_a_newer_server_is_not_taken_for_another_package_on_its_way(
         let Err(AddPluginError::Failed(TransferError::Refused(refusal))) = ended else {
             panic!("not what the server said: {ended:?}");
         };
-        assert!(matches!(refusal, RequestError::Conflict { .. }));
+        assert_eq!(refusal.server_message(), "why");
     }
+}
+
+/// A server that gives no reason has another package on its way. One that gives
+/// a reason nobody here knows is not such a server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_waits_for_its_turn_and_not_for_a_reason_of_a_newer_server() {
+    let files = TempDir::new("newer-reason");
+    let path = files.file("plugin.pplug");
+    std::fs::write(&path, b"1").expect("written");
+    let mut s = Scripted::new(None).await;
+    s.file.path = Some(path);
+    let adding = s.add();
+    let id = s.announced().await;
+    s.peer.status(id, conflict(0)).await;
+    let id = s.announced().await;
+    s.peer.status(id, conflict(99)).await;
+    nothing_was_asked(&mut s).await;
+    let ended = soon(adding).await.expect("no panic");
+    let Err(AddPluginError::Failed(TransferError::Refused(refusal))) = ended else {
+        panic!("not what the server said: {ended:?}");
+    };
+    assert_eq!(refusal.server_message(), "why");
 }
 
 /// The disk of the server may need long for it, and no other request gets that
 /// time.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_server_may_take_longer_to_install_one_than_to_answer_another_request() {
-    let quick = Duration::from_millis(200);
+    let quick = Duration::from_secs(1);
     let mut s = Scripted::with_config(
         None,
         EngineConfig {
             request_timeout: quick,
-            included_install_timeout: 10 * quick,
+            included_install_timeout: 5 * quick,
             ..config()
         },
     )

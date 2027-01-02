@@ -102,7 +102,10 @@ async fn a_plugin_that_comes_with_the_server_is_added_runs_goes_and_is_offered_a
     let (server, mut owner) = comes.start().await;
     let offered = until_offered(&mut owner, 1).await;
     assert_eq!(offered[0].sha512, sha512(&first));
-    assert_eq!((&offered[0].id[..], offered[0].is_update), (MUSIC, false));
+    assert_eq!(
+        (&offered[0].id[..], offered[0].replaces_installed),
+        (MUSIC, false)
+    );
     assert!(list(&mut owner).await.is_empty());
     assert!(on_disk(&comes.dir).iter().eq(&NOTHING));
 
@@ -125,7 +128,7 @@ async fn a_plugin_that_comes_with_the_server_is_added_runs_goes_and_is_offered_a
     let (server, mut owner) = comes.start().await;
     let offered = until_offered(&mut owner, 1).await;
     assert_eq!(
-        (&offered[0].version[..], offered[0].is_update),
+        (&offered[0].version[..], offered[0].replaces_installed),
         ("1.1.0", true)
     );
     let info = until(&mut owner, MUSIC, PluginState::Running).await;
@@ -137,7 +140,7 @@ async fn a_plugin_that_comes_with_the_server_is_added_runs_goes_and_is_offered_a
 
     owner.ok(remove(false)).await;
     let offered = until_offered(&mut owner, 1).await;
-    assert!(!offered[0].is_update);
+    assert!(!offered[0].replaces_installed);
     added(&mut owner, &offered[0]).await;
     until(&mut owner, MUSIC, PluginState::NeedsApproval).await;
     soon(server.server.shutdown()).await.expect("stopped");

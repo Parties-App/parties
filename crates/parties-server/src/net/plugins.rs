@@ -275,9 +275,9 @@ pub(super) fn run(shared: &Arc<Shared>, opened: Opened) -> RunningPlugins {
     }
 }
 
-/// Reads what is installed, and then what comes with the server: somebody may
-/// wait for that. Counting files can take long and comes last, and beside both
-/// is tried again to write what could not be written.
+/// Reads what is installed. Then it reads what comes with the server, counts
+/// the files of the plugins, and tries again to write what could not be written.
+/// Each of these may take long or hang with its disk, and none waits for another.
 async fn read_all(
     world: mpsc::Sender<Command>,
     store: PluginStore,
@@ -289,17 +289,20 @@ async fn read_all(
         Some(to_read) => read_packages(&world, &store, to_read).await,
         None => Default::default(),
     };
-    let reading = async {
+    let including = async {
         if let Some(folder) = included {
             included::read(&world, folder).await;
         }
+    };
+    let counting = async {
         for plugin in plugins {
             count_files(&world, &store, plugin).await;
         }
     };
     tokio::join!(
         mend(world.clone(), store.clone(), lacking, mended_after),
-        reading
+        including,
+        counting
     );
 }
 

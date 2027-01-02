@@ -197,7 +197,7 @@ fn largest_included(number: usize) -> PluginIncluded {
         size: MAX_PLUGIN_PACKAGE_LEN as u64,
         sha512: info.sha512,
         abilities: info.abilities,
-        is_update: true,
+        replaces_installed: true,
     }
 }
 

@@ -230,12 +230,19 @@ const fn step_at(sent: u64, of: u64) -> AddStep {
 impl From<TransferError> for AddPluginError {
     fn from(error: TransferError) -> Self {
         match error {
+            TransferError::Refused(RequestError::PluginConflict { conflict, .. }) => match conflict
+            {
+                PluginConflict::PackageChanged => Self::FileChanged,
+                PluginConflict::PartyChanged => Self::PartyChanged,
+                PluginConflict::StillRemoving => Self::StillRemoving,
+                PluginConflict::AnotherOnItsWay => Self::AnotherOnItsWay,
+                PluginConflict::Unspecified => Self::Failed(error),
+            },
             TransferError::Refused(RequestError::RefusedPackage { fault, .. }) => {
                 Self::Refused { fault }
             }
-            TransferError::Refused(
-                RequestError::Conflict { .. } | RequestError::PluginConflict { .. },
-            ) => Self::StillRemoving,
+            // A server that says no more has nothing else in the way.
+            TransferError::Refused(RequestError::Conflict { .. }) => Self::StillRemoving,
             TransferError::Refused(RequestError::LimitExceeded { .. }) => Self::Full,
             TransferError::SourceChanged | TransferError::Io(_) => Self::FileChanged,
             TransferError::Disconnected => Self::Disconnected,

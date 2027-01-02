@@ -92,7 +92,10 @@ fn one_included(included: &PluginIncluded) -> String {
         ("summary", text_or_none(&included.summary)),
         ("publisher", text_or_none(&included.publisher)),
         ("version", text_or_none(&included.version)),
-        ("is an update", yes_no(included.is_update)),
+        (
+            "replaces the installed one",
+            yes_no(included.replaces_installed),
+        ),
         ("size", format!("{} MiB", mebibytes(included.size))),
         ("asks for", capabilities(&included.abilities)),
     ])
@@ -266,7 +269,7 @@ mod tests {
                 capability: "chat-post".to_owned(),
                 ..PluginAbility::default()
             }],
-            is_update: true,
+            replaces_installed: true,
             ..PluginIncluded::default()
         });
         let shown = shown(listing);
@@ -281,8 +284,11 @@ mod tests {
             assert!(shown.contains(part), "{shown}");
         }
         let mut lines = shown.lines();
-        let update = lines.find(|line| line.starts_with("is an update"));
-        assert!(update.is_some_and(|line| line.ends_with("yes")), "{shown}");
+        let replaces = lines.find(|line| line.starts_with("replaces the installed one"));
+        assert!(
+            replaces.is_some_and(|line| line.ends_with("yes")),
+            "{shown}"
+        );
     }
 
     /// Nothing is there yet, and that does not mean that nothing comes.

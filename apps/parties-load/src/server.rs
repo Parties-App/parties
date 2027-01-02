@@ -15,7 +15,7 @@ use crate::usage::{self, Process, Usage};
 
 /// The variables the server reads; the environment of whoever runs this
 /// must not change what is measured.
-const ENVIRONMENT: [&str; 8] = [
+const ENVIRONMENT: [&str; 9] = [
     "PARTIES_PORT",
     "PARTIES_PUBLIC_ADDRESS",
     "PARTIES_PUBLIC_PORT",
@@ -23,6 +23,7 @@ const ENVIRONMENT: [&str; 8] = [
     "PARTIES_OWNER_KEY",
     "PARTIES_LOG_LEVEL",
     "PARTIES_METRICS_LISTEN",
+    "PARTIES_CRASH_REPORTS",
     "PARTIES_PLUGINS_INCLUDED",
 ];
 

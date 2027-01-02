@@ -47,11 +47,11 @@ Usage:
       how it is (exit 0 when it runs), or remove it and leave its data.
   parties-server --help | --version
 
-Without --config the server reads server.toml in the data directory, when
-there is one; otherwise no file is read. Then the PARTIES_PORT,
-PARTIES_PUBLIC_ADDRESS, PARTIES_PUBLIC_PORT, PARTIES_DATA_DIR,
-PARTIES_OWNER_KEY, PARTIES_LOG_LEVEL, PARTIES_METRICS_LISTEN and
-PARTIES_CRASH_REPORTS environment variables apply. --data-dir overrides both.
+Without --config the server reads server.toml in the data directory, if any.
+Then these variables of the environment apply, and --data-dir overrides both:
+PARTIES_PORT, PARTIES_PUBLIC_ADDRESS, PARTIES_PUBLIC_PORT, PARTIES_DATA_DIR,
+PARTIES_OWNER_KEY, PARTIES_LOG_LEVEL, PARTIES_METRICS_LISTEN,
+PARTIES_PLUGINS_INCLUDED and PARTIES_CRASH_REPORTS.
 
 The server makes join codes only once it knows the address people reach it
 at: `address` under `[public]` in server.toml, or PARTIES_PUBLIC_ADDRESS. A

@@ -15,6 +15,9 @@
 //! installed plugins, which may be large; until then nothing is done with
 //! them ([`read_packages`]).
 //!
+//! A package that comes with the server ([`included`]) is copied to
+//! `incoming/` and goes the same way.
+//!
 //! Everything that touches a file runs on threads made for that: neither the
 //! world nor the tasks of the connections wait for it. From step 1 on it no
 //! longer depends on the connection the package came over.
@@ -25,6 +28,7 @@
 //! that ends the server from doing so for ever.
 
 mod engine;
+pub mod included;
 mod mending;
 mod notes;
 pub(super) mod pages;
@@ -48,12 +52,13 @@ use tokio::sync::{Mutex, OnceCell, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::World;
-use crate::outcome::Outcome;
+use crate::outcome::{IncludedInstall, Outcome};
 use crate::plugins::{Packages, PartyClock, PluginRuns};
 use crate::storage::StorageError;
 use crate::world::PluginTicket;
 
 use self::engine::Engine;
+pub use self::included::IncludedFolder;
 use self::mending::{Lacking, mend};
 use self::notes::{Found, Notes};
 use self::pages::AllPages;
@@ -84,6 +89,8 @@ pub struct PluginConfig {
     /// How long after the parts of a package could not be written that is tried
     /// again for the first time. Then each wait is twice as long, up to an hour.
     pub mended_after: Duration,
+    /// The plugins that come with the server. `None`: there are none.
+    pub included: Option<IncludedFolder>,
 }
 
 impl PluginConfig {
@@ -96,6 +103,7 @@ impl PluginConfig {
             options: HostOptions::default(),
             patience: Patience::default(),
             mended_after: MENDED_AFTER,
+            included: None,
         }
     }
 }
@@ -109,14 +117,25 @@ pub(crate) struct Plugins {
     pub wanted: watch::Sender<PluginRuns>,
     /// What their open pages have in common.
     pub pages: AllPages,
+    /// The one that comes with the server and is to be installed.
+    to_install: mpsc::Sender<IncludedInstall>,
+}
+
+impl Plugins {
+    /// Installs a plugin that comes with the server, beside everything else.
+    /// The world hands out one at a time, and only a server that is stopping
+    /// does not take it: then nobody is left to hear of it.
+    pub fn install_included(&self, included: IncludedInstall) {
+        let _ = self.to_install.try_send(included);
+    }
 }
 
 /// The plugins of a server that has begun to run.
 #[derive(Debug)]
 pub(super) struct RunningPlugins {
-    /// Reads the packages, if there are any, and writes the parts of those that
-    /// lack them.
-    reading: Option<JoinHandle<()>>,
+    /// One reads the packages and writes the parts of those that lack them, one
+    /// installs what comes with the server.
+    files: [JoinHandle<()>; 2],
     keeper: JoinHandle<()>,
     stop: Option<oneshot::Sender<()>>,
 }
@@ -124,9 +143,9 @@ pub(super) struct RunningPlugins {
 impl RunningPlugins {
     /// Ends every plugin, all at the same time, and waits until they have.
     pub async fn stop(mut self) {
-        if let Some(reading) = self.reading.take() {
-            reading.abort();
-            let _ = reading.await;
+        for task in &mut self.files {
+            task.abort();
+            let _ = task.await;
         }
         drop(self.stop.take());
         let _ = (&mut self.keeper).await;
@@ -135,9 +154,7 @@ impl RunningPlugins {
 
 impl Drop for RunningPlugins {
     fn drop(&mut self) {
-        if let Some(reading) = &self.reading {
-            reading.abort();
-        }
+        self.files.iter().for_each(JoinHandle::abort);
         self.keeper.abort();
     }
 }
@@ -148,6 +165,7 @@ pub(super) struct Opened {
     wanted: watch::Receiver<PluginRuns>,
     /// `None`: there is no package, and the world has its plugins already.
     to_read: Option<ToRead>,
+    to_install: mpsc::Receiver<IncludedInstall>,
     notes: Arc<Notes>,
     store: PluginStore,
     clock: PartyClock,
@@ -187,19 +205,25 @@ pub(super) fn open(
             found,
         })
     };
+    if config.included.is_some() {
+        world.read_included_plugins();
+    }
     // One clock for what plugins ask and for what clients are told.
     let clock = PartyClock::start(wall_clock());
     world.keep_party_time(clock);
     let (sender, wanted) = watch::channel(PluginRuns::default());
+    let (installs, to_install) = mpsc::channel(1);
     let plugins = Plugins {
         store: store.clone(),
         wanted: sender,
         pages: AllPages::new(clock, max_pages_held),
+        to_install: installs,
     };
     let opened = Opened {
         config,
         wanted,
         to_read,
+        to_install,
         notes: Arc::new(notes),
         store,
         clock,
@@ -209,15 +233,17 @@ pub(super) fn open(
 
 /// Begins to run the plugins, now that the server listens. None of them is
 /// wanted before their packages are read.
-pub(super) fn run(world: &mpsc::Sender<Command>, opened: Opened) -> RunningPlugins {
+pub(super) fn run(shared: &Arc<Shared>, opened: Opened) -> RunningPlugins {
     let Opened {
         config,
         wanted,
         to_read,
+        to_install,
         notes,
         store,
         clock,
     } = opened;
+    let world = &shared.world;
     let engine = Engine {
         options: config.options,
         patience: config.patience,
@@ -230,26 +256,64 @@ pub(super) fn run(world: &mpsc::Sender<Command>, opened: Opened) -> RunningPlugi
     };
     let (stop, stopped) = oneshot::channel();
     RunningPlugins {
-        reading: to_read.map(|to_read| {
-            let (world, after) = (world.clone(), config.mended_after);
-            tokio::spawn(async move {
-                let lacking = read_packages(&world, &store, to_read).await;
-                mend(world, store, lacking, after).await;
-            })
-        }),
+        files: [
+            tokio::spawn(read_all(
+                world.clone(),
+                store.clone(),
+                to_read,
+                config.included,
+                config.mended_after,
+            )),
+            tokio::spawn(included::keep_installing(
+                Arc::clone(shared),
+                store,
+                to_install,
+            )),
+        ],
         keeper: tokio::spawn(runs::keep(Arc::new(engine), wanted, stopped)),
         stop: Some(stop),
     }
 }
 
+/// Reads what is installed. Then it reads what comes with the server, counts
+/// the files of the plugins, and tries again to write what could not be written.
+/// Each of these may take long or hang with its disk, and none waits for another.
+async fn read_all(
+    world: mpsc::Sender<Command>,
+    store: PluginStore,
+    to_read: Option<ToRead>,
+    included: Option<IncludedFolder>,
+    mended_after: Duration,
+) {
+    let (plugins, lacking) = match to_read {
+        Some(to_read) => read_packages(&world, &store, to_read).await,
+        None => Default::default(),
+    };
+    let including = async {
+        if let Some(folder) = included {
+            included::read(&world, folder).await;
+        }
+    };
+    let counting = async {
+        for plugin in plugins {
+            count_files(&world, &store, plugin).await;
+        }
+    };
+    tokio::join!(
+        mend(world.clone(), store.clone(), lacking, mended_after),
+        including,
+        counting
+    );
+}
+
 /// Reads the packages of the installed plugins, one after the other, and
-/// tells the world. Ends early when the world does. Gives those whose parts
-/// could not be written.
+/// tells the world. Ends early when the world does. Gives all of them, and
+/// those whose parts could not be written.
 async fn read_packages(
     world: &mpsc::Sender<Command>,
     store: &PluginStore,
     to_read: ToRead,
-) -> Vec<Lacking> {
+) -> (Vec<PluginId>, Vec<Lacking>) {
     let ToRead {
         installed,
         gone,
@@ -270,7 +334,7 @@ async fn read_packages(
     let plugins: Vec<_> = installed.iter().map(|(plugin, _)| plugin.clone()).collect();
     for (plugin, sha512) in installed {
         if world.is_closed() {
-            return Vec::new();
+            return Default::default();
         }
         let (store, id) = (store.clone(), plugin.clone());
         match on_disk(move || store.read_installed(&id, &sha512)).await {
@@ -303,11 +367,7 @@ async fn read_packages(
     let act: HostAction = Box::new(move |world, now| world.serve_plugins(packages, &gone, now));
     // A world that has ended needs no plugins.
     let _ = world.send(Command::Host { act }).await;
-    // Nobody waits for this, and a disk can take its time.
-    for plugin in plugins {
-        count_files(world, store, plugin).await;
-    }
-    lacking
+    (plugins, lacking)
 }
 
 /// Counts the files of a plugin and tells the world.
@@ -470,3 +530,6 @@ async fn install(
     drop(ticket);
     installed
 }
+
+#[cfg(test)]
+mod tests;

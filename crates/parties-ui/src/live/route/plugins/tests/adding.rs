@@ -39,7 +39,7 @@ pub(super) fn sketch(is_update: bool) -> PluginFile {
             was_approved: true,
             approved: ["voice-play".to_owned()].into(),
         }),
-        path: path(),
+        path: Some(path()),
         sha512: [7; 64],
         size: 900,
     }

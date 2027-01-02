@@ -37,6 +37,7 @@
 //! crash, after which the file is still there and the next start replaces
 //! it. The clean stop on Windows is tested in `tests/local_access.rs`.
 
+mod environment;
 mod ports;
 
 use core::net::SocketAddr;
@@ -50,19 +51,15 @@ use std::time::Instant;
 use parties_identity::SigningKey;
 use parties_serverd::http;
 
+use environment::SERVER_VARIABLES;
 use ports::{free_tcp_port, free_udp_port};
 
 /// The longest a process may take to start, answer or stop.
 const PROCESS_STEP: Duration = Duration::from_secs(30);
 
-/// The variables the two programs read; the test's own environment must
-/// not change what they do.
-const ENVIRONMENT: [&str; 11] = [
-    "PARTIES_PORT",
-    "PARTIES_DATA_DIR",
-    "PARTIES_OWNER_KEY",
-    "PARTIES_LOG_LEVEL",
-    "PARTIES_METRICS_LISTEN",
+/// The variables `partiesctl` reads; the test's own environment must not
+/// change what it does.
+const PARTIESCTL_VARIABLES: [&str; 6] = [
     "PARTIESCTL_SERVER",
     "PARTIESCTL_IDENTITY",
     "PARTIESCTL_KNOWN_SERVERS",
@@ -121,7 +118,7 @@ fn setup(root: &Path, name: &str) -> Setup {
 }
 
 fn quiet(command: &mut Command) {
-    for name in ENVIRONMENT {
+    for name in SERVER_VARIABLES.iter().chain(&PARTIESCTL_VARIABLES) {
         command.env_remove(name);
     }
     command.stdin(Stdio::null());

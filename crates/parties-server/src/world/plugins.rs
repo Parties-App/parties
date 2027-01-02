@@ -4,6 +4,7 @@
 //! | Request | What it does |
 //! |---|---|
 //! | `InstallPlugin` | Gives a token for an upload stream |
+//! | `InstallIncludedPlugin` | Puts one in its place that comes with the server (`included`) |
 //! | `ApprovePlugin` | Records that the owner agrees to what the plugin asks for |
 //! | `ConfigurePlugin` | Changes its settings (`settings`) |
 //! | `SetPluginChannels`, `EnablePlugin` | Change where it works, and whether |
@@ -27,6 +28,7 @@
 
 mod activities;
 mod commands;
+mod included;
 mod install;
 mod messages;
 mod pages;
@@ -41,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use parties_perm::{ChannelId, Permissions, Timestamp, UserId};
 use parties_plugin_api::manifest::PluginId;
-use parties_proto::plugins::{self, PluginError};
+use parties_proto::plugins::{self, PluginError, PluginListing};
 use parties_proto::request::{Area, RequestKind};
 use parties_proto::v2::{self, PluginSettingFault, response::Payload};
 
@@ -52,6 +54,7 @@ pub use self::questions::AskingPlugin;
 
 use self::activities::Activities;
 use self::commands::OpenCommands;
+use self::included::Included;
 use self::install::Install;
 use self::pages::OpenPages;
 use self::runs::Runs;
@@ -59,7 +62,7 @@ use super::World;
 use super::access::{Authorized, Reject, Reply};
 use crate::audit::{AuditAction, AuditChanges, AuditEntry, AuditTarget};
 use crate::model::ChannelKind;
-use crate::outcome::Outcome;
+use crate::outcome::{IncludedInstall, Outcome};
 use crate::plugins::{
     InstalledPlugin, OffBecause, PackageState, Packages, PartyClock, PluginFacts, Viewer,
 };
@@ -80,6 +83,10 @@ pub(super) struct PluginDesk {
     unwritten: BTreeMap<PluginId, AuditEntry>,
     /// The package that was announced last.
     install: Option<Install>,
+    /// What comes with the server.
+    included: Included,
+    /// The one of them that is to be installed, for the network part.
+    pub(super) to_install: Option<IncludedInstall>,
     /// The plugins that run or are to.
     runs: Runs,
     /// What of the activities is not in the database.
@@ -539,6 +546,10 @@ impl World {
             let (run, size) = (self.run_state(id), self.folder_size(id));
             plugin.listed(self.package_state(id), run, size, &viewer)
         });
-        Ok(Payload::ListPlugins(plugins::page(listed.collect())))
+        Ok(Payload::ListPlugins(plugins::page(PluginListing {
+            plugins: listed.collect(),
+            included: self.included_listed(&request.language),
+            is_reading_included: self.is_reading_included(),
+        })))
     }
 }

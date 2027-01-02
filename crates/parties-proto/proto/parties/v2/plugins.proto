@@ -252,6 +252,21 @@ message InstallPluginResult {
   bytes upload_token = 1;
 }
 
+// Installs a plugin that comes with the server, or updates it, without a
+// package being sent: `PluginIncluded` says which there are. Only the owner.
+// From then on it is as one that was sent. The server reads the package again
+// and answers when it is in its place. NOT_FOUND for one it does not offer;
+// CONFLICT says in `Status.plugin_conflict` what is in the way, and INVALID in
+// `Status.plugin_package` what is wrong with the package.
+message InstallIncludedPlugin {
+  string plugin_id = 1;
+  // SHA-512 of the package, as it is listed.
+  bytes sha512 = 2;
+  // SHA-512 of the package the party has of the plugin now, which goes. Empty:
+  // it has none.
+  bytes installed_sha512 = 3;
+}
+
 // Approves what a plugin asks for. Only the owner. CONFLICT when the version
 // or the capabilities are not those of the installed package, or it is another
 // file: then the owner was shown something else.
@@ -483,6 +498,22 @@ enum PluginPackageFault {
   PLUGIN_PACKAGE_FAULT_OLDER = 5;
 }
 
+// What is in the way of a package: of one that is announced
+// (`InstallPlugin`), of one that was sent, or of one that comes with the server
+// (`InstallIncludedPlugin`).
+enum PluginConflict {
+  PLUGIN_CONFLICT_UNSPECIFIED = 0;
+  // Another package is on its way, or is being put in its place.
+  PLUGIN_CONFLICT_ANOTHER_ON_ITS_WAY = 1;
+  // The server comes with another package of it than the one named, or the file
+  // is gone.
+  PLUGIN_CONFLICT_PACKAGE_CHANGED = 2;
+  // The party has another package of the plugin than the one named, or none.
+  PLUGIN_CONFLICT_PARTY_CHANGED = 3;
+  // The files of the plugin are still there, after somebody removed it.
+  PLUGIN_CONFLICT_STILL_REMOVING = 4;
+}
+
 // What a plugin that runs takes of the machine.
 message PluginUsage {
   // Its memory, in bytes, and the most it may have.
@@ -592,17 +623,49 @@ message PluginSetting {
   bool is_missing = 14;
 }
 
-// One entry of the list: a plugin, or a setting of the plugin before it.
+// A plugin that comes with the server and can be added with
+// `InstallIncludedPlugin`. One whose very package is installed is listed only
+// when the server lost that package or cannot read it: then it brings it back,
+// and has the same hash as the plugin in the list.
+message PluginIncluded {
+  string id = 1;
+  string version = 2;
+  // In the language of the request, but for the publisher, who has one name.
+  string name = 3;
+  string summary = 4;
+  string publisher = 5;
+  // The length of the package in bytes.
+  uint64 size = 6;
+  // SHA-512 of the package.
+  bytes sha512 = 7;
+  // What it asks for. What is `approved` the owner approved for the package
+  // that is installed.
+  repeated PluginAbility abilities = 8;
+  // The party has the plugin, and this package takes the place of the one that
+  // is installed: another version of it, or with the same hash that very package
+  // once more. It says nothing of an approval; `is_update` of `PluginInfo` is
+  // about that.
+  bool replaces_installed = 9;
+}
+
+// One entry of the list: a plugin, a setting of the plugin before it, or a
+// plugin that can be added. A client passes over an entry of a kind it does not
+// know.
 message PluginEntry {
   oneof kind {
     PluginInfo plugin = 1;
     PluginSetting setting = 2;
+    PluginIncluded included = 3;
   }
 }
 
-// The plugins in the order of their ids, each followed by its settings.
+// The plugins in the order of their ids, each followed by its settings, and
+// behind all of them what comes with the server, in the order of the ids.
 message PluginPage {
   repeated PluginEntry entries = 1;
+  // The server has just started and still reads what it comes with: none of it
+  // is in the list yet.
+  bool is_reading_included = 2;
 }
 
 // ---------------------------------------------------------------------------

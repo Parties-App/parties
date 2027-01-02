@@ -326,7 +326,9 @@ jobs:
       - name: Run
         run: |
           sudo sed -i 's/^#address = .*/address = "127.0.0.1"/' /etc/parties/server.toml
-          sudo -u parties parties-server check-config
+          sudo -u parties parties-server check-config | tee "$RUNNER_TEMP/config"
+          # The server finds the plugins and can read them.
+          grep -E '^  app\.parties\.poker [0-9]' "$RUNNER_TEMP/config"
           sudo systemctl enable --now parties-server
           for _ in $(seq 30); do
             sudo test -e /var/lib/parties/local-token.txt && break
@@ -400,7 +402,9 @@ jobs:
           dnf install -y "./$package"
           id parties
           test "$(stat -c '%U %a' /var/lib/parties)" = "parties 700"
-          parties-server check-config | grep -F 'configuration file: /var/lib/parties/server.toml'
+          parties-server check-config > "$RUNNER_TEMP/config"
+          grep -F 'configuration file: /var/lib/parties/server.toml' "$RUNNER_TEMP/config"
+          grep -E '^  app\.parties\.poker [0-9]' "$RUNNER_TEMP/config"
           test "$(parties-server --version)" = "parties-server $VERSION"
           partiesctl --version
           # The plugins, as in the job above.
@@ -492,6 +496,8 @@ jobs:
           test "$state" = healthy
           test "$(docker exec server parties-server --version)" = "parties-server $VERSION"
           docker exec server partiesctl --version
+          docker exec server parties-server check-config > config
+          grep -E '^  app\.parties\.poker [0-9]' config
           docker exec server parties-server backup
           docker cp server:/usr/share/doc - | tar -t > documents
           grep -F parties-server/THIRD-PARTY-NOTICES.txt documents
@@ -718,7 +724,9 @@ jobs:
           Set-Location "$env:RUNNER_TEMP/tried/$name"
           if ((.\parties-server.exe --version) -cne "parties-server $env:VERSION") { throw 'It has another version' }
           .\partiesctl.exe --version
-          .\parties-server.exe check-config --config server.toml --data-dir data
+          $config = .\parties-server.exe check-config --config server.toml --data-dir data
+          $config
+          if (-not ($config -match '^  app\.parties\.poker [0-9]')) { throw 'The server does not find the plugins' }
       - name: The plugins with it
         run: |
           unpacked="$RUNNER_TEMP/tried/parties-server-$VERSION-windows-x86_64"

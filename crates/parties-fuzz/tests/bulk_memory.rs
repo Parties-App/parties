@@ -175,6 +175,7 @@ fn a_list_of_plugins_full_of_nothing_stays_small() {
         entries: entries
             .map(|kind| v2::PluginEntry { kind: Some(kind) })
             .to_vec(),
+        ..v2::PluginPage::default()
     };
     let asked = Body::ListPlugins(v2::ListPlugins::default());
     let plugins = u32::try_from(MAX_PLUGINS).expect("a small number");

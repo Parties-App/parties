@@ -370,9 +370,9 @@ fn request() -> impl Strategy<Value = Request> {
         8 => (0u8..3, prop::bool::weighted(0.8))
             .prop_map(|(spare, valid)| Request::LinkKey { spare, valid }),
         8 => (0u8..3).prop_map(|spare| Request::UnlinkKey { spare }),
-        // Rare: the owner is refused, and anybody else is gone until a
-        // login brings a new member in.
-        1 => Just(Request::LeaveServer),
+        // Rare, for it takes a login to have a new member in place of who left. Not rarer: the
+        // fixed walk of `the_generator_reaches_every_kind_of_request_both_ways` has to see the owner refused.
+        2 => Just(Request::LeaveServer),
     ];
     let voice = prop_oneof![
         4 => (any::<u8>(), prop::bool::weighted(0.2), prop::bool::weighted(0.2))

@@ -40,6 +40,7 @@ pub(crate) const fn changes_the_list(body: &Body) -> bool {
     matches!(
         body,
         Body::InstallPlugin(_)
+            | Body::InstallIncludedPlugin(_)
             | Body::ApprovePlugin(_)
             | Body::ConfigurePlugin(_)
             | Body::SetPluginChannels(_)
@@ -73,8 +74,11 @@ impl SessionHandle {
                 continue;
             }
             *last += 1;
+            let listing = listed(page).map_err(|_| RequestError::MalformedResponse)?;
             return Ok(PluginList {
-                plugins: listed(page).map_err(|_| RequestError::MalformedResponse)?,
+                plugins: listing.plugins,
+                included: listing.included,
+                is_reading_included: listing.is_reading_included,
                 number: *last,
             });
         }

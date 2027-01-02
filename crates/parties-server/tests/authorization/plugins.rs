@@ -41,6 +41,10 @@ pub fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
             game(f);
             return command(GAME, f.text, "play");
         }
+        RequestKind::InstallIncludedPlugin => {
+            f.h.comes_with(&[dice()]);
+            return f.h.add_included(&dice());
+        }
         _ => {}
     }
     f.h.install(f.owner, &dice());
@@ -85,6 +89,7 @@ pub fn who_may(f: &mut Fixture, body: &Body) -> Client {
     let owner_alone = matches!(
         RequestKind::of(body),
         RequestKind::InstallPlugin
+            | RequestKind::InstallIncludedPlugin
             | RequestKind::ApprovePlugin
             | RequestKind::RemovePlugin
             | RequestKind::FetchPluginLog

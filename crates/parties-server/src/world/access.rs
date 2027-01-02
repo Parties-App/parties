@@ -21,7 +21,8 @@ use std::collections::BTreeSet;
 use parties_proto::ids::SessionId;
 use parties_proto::text::TextError;
 use parties_proto::v2::{
-    self, PluginSettingFault, PluginSettingRefusal, Status, StatusCode, response::Payload,
+    self, PluginConflict, PluginSettingFault, PluginSettingRefusal, Status, StatusCode,
+    response::Payload,
 };
 
 use super::{NO_OWNER, World};
@@ -221,6 +222,13 @@ impl Reject {
     /// the request contradicts the current state.
     pub(super) fn conflict(message: &str) -> Self {
         Self::new(StatusCode::Conflict, message)
+    }
+
+    /// Something is in the way of a plugin, which a client words itself.
+    pub(super) fn plugin_conflict(conflict: PluginConflict, message: &str) -> Self {
+        let mut reject = Self::conflict(message);
+        reject.0.0.plugin_conflict = conflict.into();
+        reject
     }
 
     /// A role limit, a quota or a capacity would be exceeded.

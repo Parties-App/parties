@@ -88,6 +88,7 @@ pub const REQUESTS: &[&str] = &[
     "end_activity",
     "run_command",
     "fetch_plugin_log",
+    "install_included_plugin",
 ];
 
 /// The events of section 5.5.

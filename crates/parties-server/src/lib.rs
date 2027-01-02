@@ -14,7 +14,7 @@
 //! | Module | Document, section | What it holds |
 //! |---|---|---|
 //! | [`plugins`] | 21, 6, 8 | What the server keeps of its plugins, and what it says of them |
-//! | [`world`] | 06, 5; 02, 5 | [`World`]: the single writer. Admission, the handlers of all 75 requests, events, time |
+//! | [`world`] | 06, 5; 02, 5 | [`World`]: the single writer. Admission, the handlers of all 76 requests, events, time |
 //! | [`gate`] | 05, 7.1 | [`gate::requirement`]: what every request needs, as one exhaustive `match` |
 //! | [`routing`] | 06, 5.3 | [`routing::RoutingTable`]: the immutable snapshot media forwarding reads |
 //! | [`outcome`] | 06, 5.2 | What a call hands back: events with their recipients, sessions to close, a new routing table, files to delete |
@@ -76,6 +76,8 @@
 //! | An upload stream ended | [`World::upload_completed`], [`World::upload_interrupted`] or [`World::upload_cancelled`] | The attachment for `UploadCompleted`, or an [`outcome::Outcome`] |
 //! | The server starts and has a place for plugins | [`World::read_plugins`], then [`World::serve_plugins`] with what the packages say | An [`outcome::Outcome`]. Before the first call every request about plugins is refused, before the second every one but the list |
 //! | An upload stream opened with the token of a package | [`World::plugin_ticket`], then [`World::plugin_checked`] and, once the package is in its place, [`World::plugin_placed`] | [`world::PluginTicket`]; then whether to go on; then the id for `UploadCompleted`, or the status to refuse with |
+//! | Plugins come with the server | [`World::read_included_plugins`] after `read_plugins` or `serve_plugins`, then [`World::included_plugins_read`] with what is in their folder | Nothing |
+//! | The package of one that comes with the server was put in its place, or not | [`World::included_plugin_installed`]; between, [`World::plugin_checked`] and [`World::plugin_placed`] as for one that was sent | An [`outcome::Outcome`] with the answer to the request |
 //! | The files of a removed plugin are gone | [`World::plugin_files_gone`] | An [`outcome::Outcome`] |
 //! | A download stream opened | [`World::download_ticket`] | [`world::DownloadTicket`]: which file, how long, which hash; or the status to refuse with |
 //! | A download stream opened that names a part of a plugin | [`World::part_ticket`] | [`world::PartTicket`]: whose part, how long; or the status to refuse with |
@@ -98,6 +100,8 @@
 //!   carries one of them.
 //! - `plugins`: which plugins are to run from now on, when that changed, and
 //!   which files of plugins the network part deletes.
+//! - `included`: a plugin that comes with the server is to be installed.
+//! - `answers`: answers to requests of earlier calls.
 //! - `storage_error`: the database failed; the call changed nothing.
 //!
 //! What stays with the network part, by request:

@@ -8,7 +8,7 @@ use parties_plugin_api::manifest::PluginId;
 use parties_proto::ids::SessionId;
 use parties_proto::limits::{CONTENT_HASH_LEN, MAX_PLUGINS, PLUGIN_UPLOAD_WAIT, UPLOAD_TOKEN_LEN};
 use parties_proto::plugins;
-use parties_proto::v2::{self, response::Payload};
+use parties_proto::v2::{self, PluginConflict, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
@@ -18,13 +18,15 @@ use crate::audit::{AuditAction, AuditChanges, AuditTarget};
 use crate::ids::PluginNumber;
 use crate::model::ChannelKind;
 use crate::outcome::Outcome;
-use crate::plugins::{InstalledPlugin, PluginFacts, SettingValue};
+use crate::plugins::{IncludedPlugin, InstalledPlugin, PluginFacts, SettingValue};
 use crate::storage::StoredValue;
 
 /// A package on its way.
 #[derive(Debug)]
 pub(super) struct Install {
-    token: [u8; UPLOAD_TOKEN_LEN],
+    /// What an upload stream names it by. `None`: it comes with the server, and
+    /// no stream brings it.
+    token: Option<[u8; UPLOAD_TOKEN_LEN]>,
     by: UserId,
     reason: String,
     size: u64,
@@ -49,8 +51,9 @@ impl Install {
     }
 }
 
-/// An upload stream may bring the package that was announced. No other is
-/// taken until this is dropped.
+/// An upload stream may bring the package that was announced, or the file of one
+/// that comes with the server may be read. No other is taken until this is
+/// dropped.
 #[derive(Debug)]
 pub struct PluginTicket {
     /// Names the package while it is on its way.
@@ -79,12 +82,9 @@ impl World {
         getrandom::fill(&mut token).map_err(|_| Reject::internal())?;
         let wait = u64::try_from(PLUGIN_UPLOAD_WAIT.as_millis()).unwrap_or(u64::MAX);
         let until = Timestamp(self.now.0.saturating_add(wait));
-        let desk = self.plugin_desk()?;
-        if desk.install.as_ref().is_some_and(Install::is_under_way) {
-            return Err(Reject::conflict("another package is on its way"));
-        }
-        desk.install = Some(Install {
-            token,
+        self.nothing_on_its_way()?;
+        self.plugin_desk()?.install = Some(Install {
+            token: Some(token),
             by: auth.user(),
             reason: reason.to_owned(),
             size: request.size,
@@ -100,6 +100,45 @@ impl World {
         )))
     }
 
+    fn nothing_on_its_way(&self) -> Result<(), Reject> {
+        let install = self.plugins.as_ref().and_then(|desk| desk.install.as_ref());
+        if install.is_some_and(Install::is_under_way) {
+            return Err(Reject::plugin_conflict(
+                PluginConflict::AnotherOnItsWay,
+                "another package is on its way",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The package of a plugin that comes with the server is on its way from
+    /// now on, as one is whose stream named its token.
+    pub(super) fn begin_included(
+        &mut self,
+        by: UserId,
+        reason: &str,
+        included: &IncludedPlugin,
+    ) -> Result<PluginTicket, Reject> {
+        self.nothing_on_its_way()?;
+        let ticket = PluginTicket {
+            number: PluginNumber(self.next_id()),
+            size: included.size,
+            sha512: included.facts.sha512,
+            hold: Arc::new(()),
+        };
+        self.plugin_desk()?.install = Some(Install {
+            token: None,
+            by,
+            reason: reason.to_owned(),
+            size: ticket.size,
+            sha512: ticket.sha512,
+            until: self.now,
+            ticket: Some(Arc::downgrade(&ticket.hold)),
+            found: None,
+        });
+        Ok(ticket)
+    }
+
     /// An upload stream named a token: what it may bring, if that is the
     /// token of a package its member announced a moment ago.
     pub fn plugin_ticket(
@@ -111,7 +150,7 @@ impl World {
         let user = self.session_user(session)?;
         let number = PluginNumber(self.next_id());
         let install = self.plugins.as_mut()?.install.as_mut()?;
-        let named = install.token == *token && install.by == user;
+        let named = install.token == Some(*token) && install.by == user;
         if !named || install.ticket.is_some() || install.until < now {
             return None;
         }
@@ -159,7 +198,8 @@ impl World {
             .ok_or_else(Reject::internal)?;
         self.owner_only(install.by, "installs plugins")?;
         if self.d.removed_plugins.contains_key(&found.id) {
-            return Err(Reject::conflict(
+            return Err(Reject::plugin_conflict(
+                PluginConflict::StillRemoving,
                 "the files of the plugin that was removed are still there: try again, \
                  or start the server again",
             ));

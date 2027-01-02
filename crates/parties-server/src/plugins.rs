@@ -12,6 +12,7 @@
 
 mod activities;
 mod clock;
+mod included;
 mod listing;
 mod pages;
 mod runs;
@@ -37,6 +38,7 @@ use self::activities::ActivityRules;
 
 pub use self::activities::KeptActivity;
 pub use self::clock::PartyClock;
+pub use self::included::IncludedPlugin;
 pub(crate) use self::listing::Viewer;
 pub use self::pages::{PageEar, PageNews};
 pub use self::runs::{

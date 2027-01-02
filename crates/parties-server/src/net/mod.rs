@@ -87,7 +87,7 @@ use self::command::Command;
 use self::files::FileStore;
 use self::limits::{MEDIA_TICK, NetLimits, PATH_SAMPLE_INTERVAL, WORLD_QUEUE};
 use self::media::MediaTable;
-pub use self::plugins::{HostOptions, Patience, PluginConfig};
+pub use self::plugins::{HostOptions, IncludedFolder, Patience, PluginConfig, included};
 use self::plugins::{Plugins, RunningPlugins};
 use self::police::{ArrivalClock, VideoClock};
 pub use self::probe::Probe;
@@ -630,7 +630,7 @@ impl Server {
             .map(|inbox| tokio::spawn(query::serve(inbox, Arc::clone(&shared), Arc::clone(&key))))
             .collect();
         let media_task = tokio::spawn(media_loop(Arc::clone(&shared)));
-        let plugins = opened.map(|opened| plugins::run(&shared.world, opened));
+        let plugins = opened.map(|opened| plugins::run(&shared, opened));
         Ok(Self {
             public_key: key.public_key(),
             shared,

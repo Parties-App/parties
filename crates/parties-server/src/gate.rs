@@ -233,7 +233,7 @@ const READ_CHAT: Permissions = Permissions::VIEW_CHANNEL.union(Permissions::READ
 /// | `CreateJoinCode` | Server | `CreateJoinCodes` | `ManageJoinCodes` for more than one use; H3, H4 for the roles it grants |
 /// | `RevokeJoinCode` | Server | none for one's own code | `ManageJoinCodes` for someone else's |
 /// | `FetchServerStats` | Server | `ManageServer` | |
-/// | `InstallPlugin`, `ApprovePlugin`, `RemovePlugin`, `FetchPluginLog` | Server | `ManageServer` | The owner alone |
+/// | `InstallPlugin`, `InstallIncludedPlugin`, `ApprovePlugin`, `RemovePlugin`, `FetchPluginLog` | Server | `ManageServer` | The owner alone |
 /// | `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | Channels the member may not view are not named |
 /// | `SetPluginChannels` | Server | `ManageServer` | `ViewChannel` in each; the owner alone adds one where a plugin hears or reads |
 /// | `StartActivity` | Channel | `UseActivities` | `Connect` in a voice channel; there, when the plugin plays sound, `UseAuxAudio`, being in the room and not being muted by a moderator |
@@ -408,6 +408,9 @@ pub fn requirement(body: &Body) -> Requirement {
         Body::FetchServerStats(_) => server(K::FetchServerStats, Permissions::MANAGE_SERVER),
 
         Body::InstallPlugin(_) => server(K::InstallPlugin, Permissions::MANAGE_SERVER),
+        Body::InstallIncludedPlugin(_) => {
+            server(K::InstallIncludedPlugin, Permissions::MANAGE_SERVER)
+        }
         Body::ApprovePlugin(_) => server(K::ApprovePlugin, Permissions::MANAGE_SERVER),
         Body::ConfigurePlugin(_) => server(K::ConfigurePlugin, Permissions::MANAGE_SERVER),
         Body::SetPluginChannels(_) => server(K::SetPluginChannels, Permissions::MANAGE_SERVER),

@@ -55,4 +55,4 @@ pub use network::{Host, HostError, NetworkRule, NetworkRuleError, Target, Transp
 pub use package::{Package, PackageError};
 pub use parts::{Assets, Code, Face, Part, Parts};
 pub use texts::TextsError;
-pub use version::ApiVersion;
+pub use version::{ApiVersion, is_older};

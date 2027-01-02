@@ -3,6 +3,7 @@
 //! and then sent on an upload stream.
 
 mod adding;
+mod included;
 mod listed;
 
 use std::sync::Arc;

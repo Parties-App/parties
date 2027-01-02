@@ -16,15 +16,29 @@ pub enum SetTo {
     Unset,
 }
 
+/// Where the package of `plugins install` is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackageFrom {
+    /// In a file of this device.
+    File(PathBuf),
+    /// It comes with the server.
+    Server {
+        /// The plugin.
+        id: String,
+        /// `--included`: no file is meant, also when one has this name.
+        is_certain: bool,
+    },
+}
+
 /// `plugins ...`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginCommand {
     /// `plugins list`
     List,
-    /// `plugins install FILE`
+    /// `plugins install PACKAGE [--included]`
     Install {
         /// The package.
-        file: PathBuf,
+        package: PackageFrom,
     },
     /// `plugins approve ID`
     Approve {

@@ -42,7 +42,11 @@ pub struct Party {
 
 impl Party {
     pub async fn new(seed: u8) -> Self {
-        let server = RealServer::start(seed);
+        Self::on(RealServer::start(seed), seed).await
+    }
+
+    /// On this server, which has no owner yet.
+    pub async fn on(server: RealServer, seed: u8) -> Self {
         let client = Client::new(seed);
         let link = ServerRef::link(&server.link(None)).expect("a link");
         let owner = sign_in(&client, link.with_join_code(server.owner_code())).await;

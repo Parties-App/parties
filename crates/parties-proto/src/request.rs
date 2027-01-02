@@ -305,6 +305,7 @@ requests! {
         EndActivity = 264, Activity;
         RunCommand = 265, Command;
         FetchPluginLog = 266, Pages;
+        InstallIncludedPlugin = 267, Admin;
     }
 }
 

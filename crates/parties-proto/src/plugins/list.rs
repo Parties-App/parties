@@ -3,16 +3,18 @@
 use bytes::Bytes;
 
 use super::{
-    PluginError, check_capabilities, check_commands, check_hash, check_id, count, present, within,
+    PluginError, check_capabilities, check_commands, check_hash, check_id, check_install, count,
+    present, within,
 };
 use crate::limits::{
     MAX_NAME_CHARS, MAX_PLUGIN_CAPABILITY_LEN, MAX_PLUGIN_CHANNELS, MAX_PLUGIN_CHOICES,
     MAX_PLUGIN_ID_LEN, MAX_PLUGIN_LIST_MEMORY, MAX_PLUGIN_SETTING_KEY_LEN, MAX_PLUGIN_SETTING_LEN,
-    MAX_PLUGIN_SETTINGS, MAX_PLUGIN_VERSION_LEN, MAX_PLUGINS,
+    MAX_PLUGIN_SETTINGS, MAX_PLUGIN_VERSION_LEN, MAX_PLUGINS, MAX_PLUGINS_INCLUDED,
 };
 use crate::v2::plugin_entry::Kind;
 use crate::v2::{
-    ApprovePlugin, PluginAbility, PluginCause, PluginEntry, PluginInfo, PluginPage, PluginSetting,
+    ApprovePlugin, InstallPlugin, PluginAbility, PluginCause, PluginEntry, PluginIncluded,
+    PluginInfo, PluginPage, PluginSetting,
 };
 
 /// The longest text of a list that is for people, in bytes: 200 characters
@@ -58,34 +60,67 @@ pub fn turned_all_off(plugins: &[ListedPlugin]) -> bool {
     plugins.any(|plugin| plugin.info.cause() == PluginCause::EndedOften)
 }
 
+/// What `ListPlugins` is answered with.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PluginListing {
+    /// The plugins that are installed.
+    pub plugins: Vec<ListedPlugin>,
+    /// What comes with the server and can be added.
+    pub included: Vec<PluginIncluded>,
+    /// The server has just started and still reads what it comes with: none of
+    /// it is in `included` yet.
+    pub is_reading_included: bool,
+}
+
+impl From<Vec<ListedPlugin>> for PluginListing {
+    fn from(plugins: Vec<ListedPlugin>) -> Self {
+        Self {
+            plugins,
+            ..Self::default()
+        }
+    }
+}
+
 /// The page of `ListPlugins` for these plugins.
 #[must_use]
-pub fn page(plugins: Vec<ListedPlugin>) -> PluginPage {
+pub fn page(listing: impl Into<PluginListing>) -> PluginPage {
+    let PluginListing {
+        plugins,
+        included,
+        is_reading_included,
+    } = listing.into();
     let entries = plugins.into_iter().flat_map(|plugin| {
         let settings = plugin.settings.into_iter().map(Kind::Setting);
         core::iter::once(Kind::Plugin(plugin.info)).chain(settings)
     });
     PluginPage {
         entries: entries
+            .chain(included.into_iter().map(Kind::Included))
             .map(|kind| PluginEntry { kind: Some(kind) })
             .collect(),
+        is_reading_included,
     }
 }
 
 /// The plugins of a page. An entry of a kind this version does not know is
 /// passed over. A plugin that breaks a rule costs nobody the others: of it
-/// only the id is left, in no state, with the rule as the reason.
+/// only the id is left, in no state, with the rule as the reason. One that comes
+/// with the server and breaks a rule is left out: nobody could add it.
 ///
 /// # Errors
 ///
 /// A [`PluginError`]: there are too many plugins, or a setting comes before
 /// every plugin, or all of it takes more than [`MAX_PLUGIN_LIST_MEMORY`].
-pub fn listed(page: PluginPage) -> Result<Vec<ListedPlugin>, PluginError> {
+pub fn listed(page: PluginPage) -> Result<PluginListing, PluginError> {
     let mut reader = ListReader::default();
+    let is_reading_included = page.is_reading_included;
     page.entries
         .into_iter()
         .try_for_each(|entry| reader.push(entry))?;
-    Ok(reader.finish())
+    Ok(PluginListing {
+        is_reading_included,
+        ..reader.finish()
+    })
 }
 
 /// Reads the entries of a list as they come. Each is checked before the next
@@ -94,7 +129,8 @@ pub fn listed(page: PluginPage) -> Result<Vec<ListedPlugin>, PluginError> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ListReader {
     plugins: Vec<ListedPlugin>,
-    /// Whether the last of them broke a rule.
+    included: Vec<PluginIncluded>,
+    /// Whether the last of the plugins broke a rule.
     is_broken: bool,
     /// What they take in memory, in bytes.
     held: usize,
@@ -111,6 +147,10 @@ impl ListReader {
         let broken = match entry.kind {
             Some(Kind::Plugin(info)) => self.plugin(info)?,
             Some(Kind::Setting(setting)) => self.setting(setting)?,
+            Some(Kind::Included(included)) => {
+                self.included(included)?;
+                None
+            }
             None => return Ok(()),
         };
         if let (Some(error), Some(plugin)) = (broken, self.plugins.last_mut()) {
@@ -130,8 +170,12 @@ impl ListReader {
     }
 
     /// The plugins that came.
-    pub fn finish(self) -> Vec<ListedPlugin> {
-        self.plugins
+    pub fn finish(self) -> PluginListing {
+        PluginListing {
+            plugins: self.plugins,
+            included: self.included,
+            is_reading_included: false,
+        }
     }
 
     /// Takes a plugin; gives the rule it breaks.
@@ -163,6 +207,22 @@ impl ListReader {
         let counted = count("settings", plugin.settings.len(), MAX_PLUGIN_SETTINGS);
         Ok(checked.and(counted).err())
     }
+
+    /// Takes one that comes with the server, if it breaks no rule.
+    fn included(&mut self, mut included: PluginIncluded) -> Result<(), PluginError> {
+        count(
+            "plugins that come with the server",
+            self.included.len() + 1,
+            MAX_PLUGINS_INCLUDED,
+        )?;
+        if check_included(&included).is_ok() {
+            // As in `plugin`.
+            included.sha512 = Bytes::copy_from_slice(&included.sha512);
+            self.held += included_memory(&included);
+            self.included.push(included);
+        }
+        Ok(())
+    }
 }
 
 impl ListedPlugin {
@@ -187,14 +247,33 @@ fn info_memory(info: &PluginInfo) -> usize {
         ..
     } = info;
     let texts = [id, version, name, summary, publisher, reason, notice].map(String::capacity);
-    let abilities: usize = info.abilities.iter().map(ability_memory).sum();
     size_of::<ListedPlugin>()
         + texts.iter().sum::<usize>()
         + info.sha512.len()
         + reserved(&info.channel_ids)
         + reserved(&info.channel_kinds)
-        + reserved(&info.abilities)
-        + abilities
+        + abilities_memory(&info.abilities)
+}
+
+/// As [`info_memory`], of one that comes with the server.
+fn included_memory(included: &PluginIncluded) -> usize {
+    let PluginIncluded {
+        id,
+        version,
+        name,
+        summary,
+        publisher,
+        ..
+    } = included;
+    let texts = [id, version, name, summary, publisher].map(String::capacity);
+    size_of::<PluginIncluded>()
+        + texts.iter().sum::<usize>()
+        + included.sha512.len()
+        + abilities_memory(&included.abilities)
+}
+
+fn abilities_memory(abilities: &Vec<PluginAbility>) -> usize {
+    reserved(abilities) + abilities.iter().map(ability_memory).sum::<usize>()
 }
 
 fn ability_memory(ability: &PluginAbility) -> usize {
@@ -254,18 +333,36 @@ fn check_info(info: &PluginInfo) -> Result<(), PluginError> {
     if !info.sha512.is_empty() {
         check_hash(&info.sha512)?;
     }
-    check_capabilities(info.abilities.iter().map(|one| one.capability.as_str()))?;
-    for ability in &info.abilities {
-        check_commands(&ability.commands)?;
-        let host = ability.network.as_ref().map_or("", |reach| &reach.host);
-        within("a place in the network", host, MAX_PLUGIN_CAPABILITY_LEN)?;
-    }
+    check_abilities(&info.abilities)?;
     count(
         "kinds of channels",
         info.channel_kinds.len(),
         MAX_CHANNEL_KINDS,
     )?;
     count("channels", info.channel_ids.len(), MAX_PLUGIN_CHANNELS)
+}
+
+fn check_included(included: &PluginIncluded) -> Result<(), PluginError> {
+    check_id(&included.id)?;
+    present("the version", &included.version, MAX_PLUGIN_VERSION_LEN)?;
+    within("the name", &included.name, MAX_NAME_LEN)?;
+    within("the summary", &included.summary, MAX_WORDS_LEN)?;
+    within("the publisher", &included.publisher, MAX_NAME_LEN)?;
+    check_install(&InstallPlugin {
+        size: included.size,
+        sha512: included.sha512.clone(),
+    })?;
+    check_abilities(&included.abilities)
+}
+
+fn check_abilities(abilities: &[PluginAbility]) -> Result<(), PluginError> {
+    check_capabilities(abilities.iter().map(|one| one.capability.as_str()))?;
+    for ability in abilities {
+        check_commands(&ability.commands)?;
+        let host = ability.network.as_ref().map_or("", |reach| &reach.host);
+        within("a place in the network", host, MAX_PLUGIN_CAPABILITY_LEN)?;
+    }
+    Ok(())
 }
 
 fn check_setting(setting: &PluginSetting) -> Result<(), PluginError> {

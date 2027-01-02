@@ -1,10 +1,13 @@
 //! `check-config` in words.
 
+mod included;
+
 use crate::config::Config;
 use crate::crash_reports;
 
 /// What a configuration amounts to, for `check-config`. Holds nothing
-/// secret: the owner key is a public key.
+/// secret: the owner key is a public key. Looks into the folder of the plugins
+/// that come with the server.
 #[must_use]
 pub fn describe(config: &Config) -> String {
     let addresses: Vec<String> = config.addresses.iter().map(ToString::to_string).collect();
@@ -19,7 +22,8 @@ new members a day from one address without a join code: {}
 owner: {}
 congestion control of what the server sends: {}
 retry: {}
-crash reports: {}",
+crash reports: {}
+plugins that come with the server: {}",
         config.file.as_ref().map_or_else(
             || "none: the defaults and the environment (server.toml in the data directory is read when there is one)".to_owned(),
             |file| file.display().to_string(),
@@ -56,5 +60,6 @@ crash reports: {}",
             "under load, and for an address with an unproven attempt"
         },
         crash_reports::said(config),
+        included::said(config),
     )
 }

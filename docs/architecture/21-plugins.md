@@ -943,7 +943,7 @@ With a `Cargo.lock` it builds with `--locked`. The same source gives the same by
 ## 10. In the window
 
 Drawn on 2026-12-30 and accepted by the owner: `design/plugins.mazok`, with [the spec](../design/specs/plugins.md). Built of it are the signs of a plugin in the chat (section 6),
-the card "Pictures and plugins" of the settings (section 7), the page "Plugins" (section 10.1), the lines and the menu "Activities" (section 10.2), the first half of what draws a page (section 5.7), and the page alone in the middle of a voice channel, in its frame (section 10.3). The manifest (section 3) has what it needs. Of the pages of poker and music each thing was held against the types of section 5.2 on 2026-12-31; what they do not say as drawn, and what a page says instead, is in the spec under
+the card "Pictures and plugins" of the settings (section 7), the page "Plugins" (section 10.1), the lines and the menu "Activities" (section 10.2), the first half of what draws a page (section 5.7), and the page in the middle of a voice channel, alone or beside pictures, in its frame (section 10.3). The manifest (section 3) has what it needs. Of the pages of poker and music each thing was held against the types of section 5.2 on 2026-12-31; what they do not say as drawn, and what a page says instead, is in the spec under
 "What the types do not say". What the drawing holds:
 
 | Place | What is there |

@@ -313,7 +313,8 @@ interface client {
     /// `update` is called with `tick` after this long, once; a later call replaces an earlier one. At least 33 ms.
     wake-after: func(ms: u32);
     /// A sound of the package, by its path below `assets/`, at most three seconds long, at the volume of the client's
-    /// own sounds. Four a second; one more is not heard.
+    /// own sounds and no louder than they are. Four a second, and one in ten seconds of a page nobody sees (`seen`);
+    /// one more is not heard.
     cue: func(name: string);
 }
 
@@ -334,6 +335,9 @@ world client-part {
         dark: bool,
         /// The user asked for less motion: entrances and motions are off, whatever the page says.
         still: bool,
+        /// The window is open and shows the page. One that is not seen runs on, and is to make a sound only for what the
+        /// user should come back for.
+        seen: bool,
         language: string,
     }
 

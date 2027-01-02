@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use lurq::core::effect::Effect as Watch;
 use parties_core::{
-    Acted, PageContext, PageHand, PluginPage, PluginPageEnd, RunPage, SessionHandle,
+    Acted, PageContext, PageHand, PageSound, PluginPage, PluginPageEnd, RunPage, SessionHandle,
     plugin_page::drawing::Size,
 };
 use parties_plugin_api::{Spent, page::Text};
@@ -167,13 +167,13 @@ impl Drop for OnShow<'_> {
 }
 
 /// The size of a page that was never shown.
-const UNSEEN: PageLook = PageLook {
+const NEVER_SHOWN: PageLook = PageLook {
     place: (960.0, 600.0),
     still: false,
 };
 
 /// The window is dark in every light it has.
-fn context(look: PageLook) -> PageContext {
+fn context(look: PageLook, seen: bool) -> PageContext {
     PageContext {
         place: Size {
             width: look.place.0,
@@ -182,6 +182,7 @@ fn context(look: PageLook) -> PageContext {
         touch: false,
         dark: true,
         still: look.still,
+        seen,
         language: language().to_owned(),
     }
 }
@@ -216,8 +217,9 @@ async fn run(
         return;
     };
     let mut looks = shared.page.look.subscribe();
-    let look = looks.borrow_and_update().unwrap_or(UNSEEN);
-    let mut told = context(look);
+    let look = looks.borrow_and_update().unwrap_or(NEVER_SHOWN);
+    let mut is_seen = wish.seen;
+    let mut told = context(look, is_seen);
     let page = handle.run_page(RunPage {
         activity_id: wish.activity,
         context: told.clone(),
@@ -254,8 +256,11 @@ async fn run(
             }
             tells(stage);
         }
-        let fits = context(looks.borrow_and_update().unwrap_or(UNSEEN));
+        let look = looks.borrow_and_update().unwrap_or(NEVER_SHOWN);
+        let fits = context(look, is_seen);
         let waits = told_at.map(|at| at + CONTEXT_EVERY).filter(|at| *at > now);
+        // What it may be heard of goes by this, so it waits for nothing.
+        let waits = waits.filter(|_| fits.seen == told.seen);
         if fits != told && waits.is_none() {
             // The language of the window is a tag there is.
             let _ = page.set_context(fits.clone());
@@ -267,18 +272,31 @@ async fn run(
             changed = wanted.changed() => {
                 let now = wanted.borrow_and_update().clone();
                 match now.filter(|now| changed.is_ok() && now.page == wish.page) {
-                    Some(now) => feed.is_seen(now.seen, shared, (wish, &page)),
+                    Some(now) => {
+                        is_seen = now.seen;
+                        feed.is_seen(is_seen, shared, (wish, &page));
+                    }
                     None => return,
                 }
             }
             news = page.next() => if let Some(news) = news {
                 *lock(&shared.page.hand) = Some((wish.page, page.hand()));
                 feed.takes(&news, shared, (wish, &page));
+                if page_of(&wanted.borrow()) == Some(wish.page) {
+                    plays(shared, news.sounds);
+                }
             },
             () = shared.page.turned.notified() => feed.looks_around(shared, (wish, &page)),
             Ok(()) = looks.changed() => {}
             () = until(again) => {}
         }
+    }
+}
+
+/// The window makes no sound by itself.
+fn plays(shared: &Shared, sounds: Vec<PageSound>) {
+    if let Some(plays) = &shared.options.page_sounds {
+        sounds.into_iter().for_each(|sound| plays(sound));
     }
 }
 

@@ -11,9 +11,11 @@
 
 use std::sync::Arc;
 
+pub use self::plugin::{MAX_PLAYING_PLUGIN_SOUNDS, MAX_PLUGIN_SOUND_PEAK, PluginSound};
 pub use self::wav::{WavError, decode_wav};
 use crate::constants::{VOLUME_MAX_POSITION, clamp_position, volume_position_to_gain};
 
+mod plugin;
 mod wav;
 
 /// How many cues play at the same time. A cue asked for while all are busy is
@@ -146,12 +148,16 @@ impl SoundBank {
     }
 }
 
-/// Plays cues into a signal. Asking for a cue and mixing never allocate.
+/// Plays cues and the sounds of plugins into a signal. Asking for one and mixing
+/// never allocate. The end of a sound of a plugin may free it, if nobody else has
+/// it any more: this is for a thread that feeds a device, and not for its callback.
 #[derive(Debug)]
 pub struct CuePlayer {
     bank: Arc<SoundBank>,
     /// The cue in each voice and how far it has played.
     playing: [Option<(Cue, usize)>; MAX_PLAYING_CUES],
+    /// The same for the sounds of plugins.
+    of_plugins: [Option<(PluginSound, usize)>; MAX_PLAYING_PLUGIN_SOUNDS],
     /// The position of the volume slider, 0 to 2.
     volume: f32,
 }
@@ -163,6 +169,7 @@ impl CuePlayer {
         Self {
             bank,
             playing: [None; MAX_PLAYING_CUES],
+            of_plugins: Default::default(),
             volume: 1.0,
         }
     }
@@ -186,6 +193,13 @@ impl CuePlayer {
         }
     }
 
+    /// Starts a sound of a plugin. Returns `false` when it is dropped: when
+    /// [`MAX_PLAYING_PLUGIN_SOUNDS`] of them are playing already.
+    pub fn play_plugin(&mut self, sound: PluginSound) -> bool {
+        let free = self.of_plugins.iter_mut().find(|voice| voice.is_none());
+        free.map(|voice| *voice = Some((sound, 0))).is_some()
+    }
+
     /// Sets the volume of all cues as a slider position from 0 to 2
     /// (`set_volume`). A value that is not a number is ignored.
     pub fn set_volume(&mut self, position: f32) {
@@ -200,15 +214,16 @@ impl CuePlayer {
         self.volume
     }
 
-    /// Whether no cue is playing.
+    /// Whether nothing is playing.
     #[must_use]
     pub fn is_idle(&self) -> bool {
-        self.playing.iter().all(Option::is_none)
+        self.playing.iter().all(Option::is_none) && self.of_plugins.iter().all(Option::is_none)
     }
 
-    /// Stops every cue.
+    /// Stops every cue and every sound of a plugin.
     pub fn stop_all(&mut self) {
         self.playing = [None; MAX_PLAYING_CUES];
+        self.of_plugins = Default::default();
     }
 
     /// Adds the playing cues to `output`, which holds interleaved frames of
@@ -218,29 +233,46 @@ impl CuePlayer {
         if channels == 0 {
             return;
         }
-        let frames = output.len() / channels;
         let gain = volume_position_to_gain(self.volume);
         for voice in &mut self.playing {
-            let Some((cue, position)) = *voice else {
+            let Some((cue, position)) = voice else {
                 continue;
             };
-            let samples = self.bank.samples(cue);
-            let remaining = &samples[position.min(samples.len())..];
-            let count = frames.min(remaining.len());
-            for (frame, &sample) in output.chunks_exact_mut(channels).zip(&remaining[..count]) {
-                let scaled = sample * gain;
-                for channel in frame {
-                    *channel += scaled;
-                }
+            let samples = self.bank.samples(*cue);
+            if add(output, channels, samples, position, gain) {
+                *voice = None;
             }
-            let position = position + count;
-            *voice = if position >= samples.len() {
-                None
-            } else {
-                Some((cue, position))
+        }
+        for voice in &mut self.of_plugins {
+            let Some((sound, position)) = voice else {
+                continue;
             };
+            if add(output, channels, sound.samples(), position, gain) {
+                *voice = None;
+            }
         }
     }
+}
+
+/// Adds what comes of `samples` from `position` on to `output`, and says whether
+/// that was the end of them.
+fn add(
+    output: &mut [f32],
+    channels: usize,
+    samples: &[f32],
+    position: &mut usize,
+    gain: f32,
+) -> bool {
+    let remaining = &samples[(*position).min(samples.len())..];
+    let count = (output.len() / channels).min(remaining.len());
+    for (frame, &sample) in output.chunks_exact_mut(channels).zip(&remaining[..count]) {
+        let scaled = sample * gain;
+        for channel in frame {
+            *channel += scaled;
+        }
+    }
+    *position += count;
+    *position >= samples.len()
 }
 
 #[cfg(test)]

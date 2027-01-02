@@ -68,7 +68,11 @@ impl State {
                     return false;
                 }
                 strain::obey(&context.language);
-                "context".to_owned()
+                if context.seen {
+                    "context".to_owned()
+                } else {
+                    "context:unseen".to_owned()
+                }
             }
             Input::Message(data) => {
                 return self.obey(&String::from_utf8(data).expect("a text"));
@@ -101,7 +105,7 @@ impl State {
                 return true;
             }
         };
-        let is_first = self.heard.is_empty() && heard == "context";
+        let is_first = self.heard.is_empty() && heard.starts_with("context");
         self.heard.push(heard);
         is_first
     }

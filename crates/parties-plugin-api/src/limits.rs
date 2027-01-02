@@ -192,6 +192,9 @@ pub const MAX_TEXT_CHARS: usize = 4096;
 pub const MAX_TEXT_SOURCE_LEN: usize = 4 * MAX_MESSAGE_LEN;
 /// How long a sound lasts at most.
 pub const MAX_SOUND_SECONDS: u32 = 3;
+/// The largest file of a sound: three seconds of 16-bit mono at 48 kHz are
+/// 288,000 bytes, and the rest is for what an editor writes beside them.
+pub const MAX_SOUND_LEN: usize = 288_000 + 64 * KIB;
 /// The most files of a package: the texts, the assets and the five others.
 pub const MAX_PACKAGE_FILES: usize = MAX_LANGUAGES + MAX_ASSET_FILES + 5;
 

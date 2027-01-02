@@ -69,7 +69,7 @@ mod notification;
 #[cfg(test)]
 mod switches;
 
-pub use self::cue::{SoundFor, cue, cue_volume};
+pub use self::cue::{SoundFor, cue, cue_volume, plugin_sound_volume};
 pub use self::notification::{Notification, NotifyFor, notification};
 
 /// The most characters of a name a notification shows.

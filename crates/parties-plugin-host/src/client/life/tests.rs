@@ -31,6 +31,7 @@ fn context() -> Context {
         touch: false,
         dark: false,
         still: false,
+        seen: true,
         language: "en".to_owned(),
     }
 }

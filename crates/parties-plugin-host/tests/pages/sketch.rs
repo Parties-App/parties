@@ -77,6 +77,7 @@ pub fn context(language: &str) -> Context {
         touch: false,
         dark: true,
         still: false,
+        seen: true,
         language: language.to_owned(),
     }
 }

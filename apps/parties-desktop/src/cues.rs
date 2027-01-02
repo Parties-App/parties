@@ -20,6 +20,11 @@
 //! whole buffer (more than two periods) at once. The device is closed
 //! [`LINGER`] after the last cue ended.
 //!
+//! The sounds of plugins ([`PluginSound`]) go the same way. The pages say when,
+//! so they have a count of their own among what waits ([`PLUGIN_SOUND_QUEUE`])
+//! and voices of their own in the player: no cue finds its place taken. They are
+//! read before they come here.
+//!
 //! When the device ran dry anyway, the thread says so in the log
 //! ([`DROPOUT_LOG_INTERVAL`]): that is what a crackling cue sounds like.
 //!
@@ -27,7 +32,7 @@
 //! chose for voice is the engine's to open; cues follow it once the engine
 //! plays them.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -39,13 +44,17 @@ use parties_audio::device::{
 };
 use parties_audio::diagnostics::{DropoutLog, Dropouts};
 use parties_audio::resample::Resampler;
-use parties_audio::sounds::{Cue, CuePlayer, SoundBank};
+use parties_audio::sounds::{Cue, CuePlayer, PluginSound, SoundBank};
 
-use crate::services::CueSink;
+use crate::services::{CueSink, StillWanted};
 
 /// How many cues may wait for the thread. One more is dropped: a burst of
 /// sounds is noise, not information.
 pub const CUE_QUEUE: usize = 16;
+
+/// How many sounds of plugins may wait beside them, as many as play at once. One
+/// more is dropped.
+pub const PLUGIN_SOUND_QUEUE: usize = parties_audio::sounds::MAX_PLAYING_PLUGIN_SOUNDS;
 
 /// How long the thread waits between two looks at the device while one is
 /// open. `std::thread::sleep` keeps it to a millisecond or so on Windows,
@@ -105,12 +114,15 @@ pub type CueDevicesFactory = Box<dyn FnOnce() -> CueDevices + Send>;
 
 enum Command {
     Play(Cue, f32),
+    PlayPlugin(PluginSound, f32, StillWanted),
     Stop,
 }
 
 /// The output of the interface sounds.
 pub struct CueOutput {
     commands: SyncSender<Command>,
+    /// How many of them are sounds of plugins.
+    of_plugins: Arc<AtomicUsize>,
     /// Set when the output is stopped: the thread looks at it before it
     /// waits, so that a full queue cannot keep the news from it.
     stopped: Arc<AtomicBool>,
@@ -130,16 +142,18 @@ impl CueOutput {
     ///
     /// What the system reports when the thread cannot be started.
     pub fn start(devices: CueDevicesFactory) -> std::io::Result<Self> {
-        let (commands, queue) = sync_channel(CUE_QUEUE);
+        let (commands, queue) = sync_channel(CUE_QUEUE + PLUGIN_SOUND_QUEUE);
         let stopped = Arc::new(AtomicBool::new(false));
+        let of_plugins = Arc::new(AtomicUsize::new(0));
         let thread = std::thread::Builder::new()
             .name("parties-cues".to_owned())
             .spawn({
-                let stopped = Arc::clone(&stopped);
-                move || run(devices, &queue, &stopped)
+                let (stopped, of_plugins) = (Arc::clone(&stopped), Arc::clone(&of_plugins));
+                move || run(devices, &queue, &of_plugins, &stopped)
             })?;
         Ok(Self {
             commands,
+            of_plugins,
             stopped,
             thread: Mutex::new(Some(thread)),
         })
@@ -167,6 +181,21 @@ impl CueSink for CueOutput {
     fn play(&self, cue: Cue, volume: f32) {
         if let Err(TrySendError::Full(_)) = self.commands.try_send(Command::Play(cue, volume)) {
             tracing::debug!(?cue, "too many cues are waiting: one was dropped");
+        }
+    }
+
+    fn play_plugin(&self, sound: PluginSound, volume: f32, wanted: StillWanted) {
+        let one_more = |waiting: usize| (waiting < PLUGIN_SOUND_QUEUE).then_some(waiting + 1);
+        let counted = &self.of_plugins;
+        if counted
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, one_more)
+            .is_err()
+        {
+            return;
+        }
+        let command = Command::PlayPlugin(sound, volume, wanted);
+        if self.commands.try_send(command).is_err() {
+            counted.fetch_sub(1, Ordering::AcqRel);
         }
     }
 
@@ -213,7 +242,12 @@ struct Mixing {
 }
 
 /// The thread of the output.
-fn run(devices: CueDevicesFactory, queue: &Receiver<Command>, stopped: &AtomicBool) {
+fn run(
+    devices: CueDevicesFactory,
+    queue: &Receiver<Command>,
+    of_plugins: &AtomicUsize,
+    stopped: &AtomicBool,
+) {
     let bank = match SoundBank::embedded() {
         Ok(bank) => Arc::new(bank),
         Err(error) => {
@@ -246,6 +280,7 @@ fn run(devices: CueDevicesFactory, queue: &Receiver<Command>, stopped: &AtomicBo
                 Err(_) => return,
             }
         };
+        let is_command = command.is_some();
         match command {
             Some(Command::Stop) => {
                 report_dropouts(mixing.dropouts.flush());
@@ -258,6 +293,17 @@ fn run(devices: CueDevicesFactory, queue: &Receiver<Command>, stopped: &AtomicBo
                 if open.is_some() {
                     mixing.player.set_volume(volume);
                     mixing.player.play(cue);
+                }
+            }
+            Some(Command::PlayPlugin(sound, volume, wanted)) => {
+                of_plugins.fetch_sub(1, Ordering::AcqRel);
+                if open.is_none() && wanted() {
+                    open = open_device(&mut *devices.backend);
+                }
+                // A device may take a second to open.
+                if open.is_some() && wanted() {
+                    mixing.player.set_volume(volume);
+                    mixing.player.play_plugin(sound);
                 }
             }
             None => {}
@@ -281,7 +327,7 @@ fn run(devices: CueDevicesFactory, queue: &Receiver<Command>, stopped: &AtomicBo
         } else {
             device.idle_since = None;
         }
-        if command.is_none() {
+        if !is_command {
             std::thread::sleep(TICK);
         }
     }

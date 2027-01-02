@@ -13,12 +13,13 @@ use parties_proto::plugins::page::ArrivedPicture;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, sleep_until, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::Place;
 use super::code::{UsedCode, words};
 use super::instance::{self, Instance};
 use super::rounds::Rounds;
+use super::sounds::Sounds;
 use super::standing::{Standing, Wanted, behind, end_of, may_be_told_more, reason_away, standing};
 use crate::limits::{PAGE_END_WITHIN, PAGE_RETRY_MIN};
 use crate::page::{OpenPageError, Page, PageEvent, PageState};
@@ -56,6 +57,7 @@ pub(super) struct Driver {
     pub(super) closing: Option<JoinHandle<PageEnd>>,
     /// Whether some code of it ran, and what that drew may still be shown.
     pub(super) has_run: bool,
+    sounds: Sounds,
     /// Free again after all of the above is gone.
     pub(super) place: Place,
 }
@@ -121,6 +123,7 @@ impl Driver {
             instance: None,
             closing: None,
             has_run: false,
+            sounds: Sounds::new(&place.sounds),
             place,
         }
     }
@@ -375,6 +378,9 @@ impl Driver {
         if news.page.is_some() {
             self.drew();
         }
+        if news.no_sound {
+            self.sounds.no_sound();
+        }
         self.sound(&news.sounds);
         Ok(Then::GoOn)
     }
@@ -399,17 +405,18 @@ impl Driver {
         });
     }
 
-    fn sound(&self, sounds: &[String]) {
-        let Some(instance) = self.instance.as_ref().filter(|_| !sounds.is_empty()) else {
+    fn sound(&mut self, names: &[String]) {
+        let Some(instance) = &self.instance else {
             return;
         };
-        self.board.say(|plain| {
-            for name in sounds {
-                if let Some(file) = instance.assets.files.get(name) {
-                    plain.sound(name, file);
-                }
+        let is_seen = self.context.borrow().seen;
+        for name in names {
+            let sound = (self.sounds).ask(name, &instance.assets, is_seen, Instant::now());
+            if let Some(sound) = sound {
+                self.board
+                    .say(|plain| plain.sound(name, sound, &self.board));
             }
-        });
+        }
     }
 
     // -------------------------------------------------------------- the party
@@ -488,6 +495,7 @@ pub(super) mod tests {
             touch: false,
             dark: false,
             still: false,
+            seen: true,
             language: "en".to_owned(),
         }
     }

@@ -121,6 +121,7 @@ impl Room<'_> {
                 touch: false,
                 dark: true,
                 still: false,
+                seen: true,
                 language: "en".to_owned(),
             },
             now: Arc::new(now),

@@ -95,6 +95,7 @@ fn wanted(activity_id: u64) -> RunPage {
             touch: false,
             dark: true,
             still: true,
+            seen: true,
             language: "en".to_owned(),
         },
         all_the_same: None,

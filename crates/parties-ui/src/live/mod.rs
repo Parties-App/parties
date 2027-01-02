@@ -761,7 +761,7 @@ pub use self::error::LiveError;
 pub use self::files::{ChooseFiles, FileRequest, NoPhoto, files_left_out};
 pub use self::licences::ReadLicences;
 use self::limits::STOP_POLL;
-pub use self::options::{ApplyOn, Clipboard, FullScreen, LiveOptions, Observer, OpenLink, Wake};
+pub use self::options::*;
 pub use self::project::project;
 pub use self::route::{route, settle};
 pub use self::source::{

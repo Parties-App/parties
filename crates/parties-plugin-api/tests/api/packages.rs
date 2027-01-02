@@ -2,11 +2,11 @@
 
 use parties_plugin_api::limits::{
     MAX_ASSET_FILES, MAX_CODE_LEN, MAX_FACE_LEN, MAX_ICON_LEN, MAX_LANGUAGES, MAX_LICENCES_LEN,
-    MAX_MANIFEST_LEN, MAX_SERVER_CODE_LEN, MAX_TEXTS_LEN,
+    MAX_MANIFEST_LEN, MAX_SERVER_CODE_LEN, MAX_SOUND_LEN, MAX_TEXTS_LEN,
 };
 use parties_plugin_api::{
     Face, LineError, Manifest, ManifestError, Package, PackageError, PictureError, SoundError,
-    TextsError,
+    TextsError, read_sound,
 };
 use parties_proto::text::TextError;
 
@@ -234,6 +234,24 @@ fn a_sound_is_short_and_what_the_client_plays() {
         };
     // Three seconds are in the plugin that is right.
     assert_eq!(error(wav(3 * 48_000 + 1)), SoundError::TooLong);
+    // An editor writes lists of its own into the file, but not of any length.
+    let beside = |len: usize| {
+        let head = [b"LIST", &(len as u32).to_le_bytes()[..]].concat();
+        [wav(10), head, vec![0; len]].concat()
+    };
+    let most = MAX_SOUND_LEN - beside(0).len();
+    let with = |contents| Plugin::music().with("assets/start.wav", contents);
+    with(beside(most)).read().expect("as large as may be");
+    assert_eq!(read_sound(&beside(most)), Ok(&[0; 20][..]));
+    assert_eq!(read_sound(&beside(most + 1)), Err(SoundError::TooLarge));
+    // It is not even unpacked.
+    assert!(matches!(
+        with(beside(most + 1)).refused(),
+        PackageError::FileTooLarge {
+            most: MAX_SOUND_LEN,
+            ..
+        }
+    ));
     let changed = |at: usize, value: u8| {
         let mut file = wav(10);
         file[at] = value;

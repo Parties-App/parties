@@ -4,7 +4,7 @@
 use parties_audio::sounds::Cue;
 use parties_ui::model::{AppSettings, AppSwitch};
 
-use super::{Happening, NotifyFor, SoundFor, cue, notification};
+use super::{Happening, NotifyFor, SoundFor, cue, cue_volume, notification, plugin_sound_volume};
 
 const SWITCHES: [AppSwitch; 7] = [
     AppSwitch::SoundMentions,
@@ -111,4 +111,22 @@ fn a_switch_is_about_its_event_and_about_nothing_else() {
 fn do_not_disturb_silences_both_groups_whatever_the_switches_say() {
     told_as(&page(|_| true, false), |_| true, "every switch on");
     told_as(&page(|_| true, true), |_| false, "do not disturb");
+}
+
+/// The switches for what others do say nothing about the page of a plugin.
+#[test]
+fn the_sounds_of_plugins_play_at_the_volume_of_the_cues() {
+    let heard = |sounds, do_not_disturb, sound_volume| {
+        plugin_sound_volume(&AppSettings {
+            sounds,
+            sound_volume,
+            ..page(|_| false, do_not_disturb)
+        })
+    };
+    for percent in [0, 1, 50, 200] {
+        let cues = cue_volume(true, percent);
+        assert_eq!(heard(true, false, percent), cues, "{percent}");
+    }
+    assert_eq!(heard(false, false, 100), None, "the sound is off");
+    assert_eq!(heard(true, true, 100), None, "do not disturb");
 }

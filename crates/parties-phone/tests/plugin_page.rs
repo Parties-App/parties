@@ -70,6 +70,7 @@ fn the_page_of_a_plugin_does_not_open_on_a_phone() {
                 touch: true,
                 dark: false,
                 still: false,
+                seen: true,
                 language: "en".to_owned(),
             },
             all_the_same: None,

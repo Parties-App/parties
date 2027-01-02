@@ -928,14 +928,8 @@ impl Shell {
                 })
             }),
             files: Some(outside::chooses(Arc::clone(&inner.dialogs))),
-            full_screen: Some({
-                let inner = Arc::downgrade(&inner);
-                Arc::new(move |on: bool| {
-                    if let Some(inner) = inner.upgrade() {
-                        inner.set_full_screen(on);
-                    }
-                })
-            }),
+            full_screen: Some(outside::fills(&inner)),
+            page_sounds: Some(told::plays(&inner)),
             updater: Some(Arc::new(updating::ShellUpdater::of(&inner))),
             #[cfg(windows)]
             card: parties_ui::live::video::CardOpener::new(crate::os::windows::win32::card_frames),

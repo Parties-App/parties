@@ -31,7 +31,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use parties_audio::sounds::Cue;
+use parties_audio::sounds::{Cue, PluginSound};
 pub use parties_shell::facts::Notification;
 use parties_ui::live::authenticator::Authenticator;
 use parties_ui::model::{HotkeyAction, KeyReader, Unread};
@@ -135,10 +135,18 @@ pub trait Notifier: Send + Sync {
     fn notify(&self, notification: &Notification) -> Result<(), ServiceError>;
 }
 
+/// Whether a sound is still to be heard. Asked right before it would begin, on
+/// the thread that plays.
+pub type StillWanted = Box<dyn Fn() -> bool + Send>;
+
 /// Where interface sounds are played.
 pub trait CueSink: Send + Sync {
     /// Plays a cue at a volume given as a slider position, 0 to 2.
     fn play(&self, cue: Cue, volume: f32);
+
+    /// Plays a sound of a plugin among the cues, if it is `wanted` by the time it
+    /// would begin.
+    fn play_plugin(&self, sound: PluginSound, volume: f32, wanted: StillWanted);
 
     /// The client ends: whatever plays is cut off and the device closed.
     fn stop(&self) {}

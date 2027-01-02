@@ -5,13 +5,13 @@ use std::time::{Duration, Instant};
 
 use parties_plugin_api::limits::{MAX_PAGE_NODES, MAX_PAGE_TEXT_LEN};
 use parties_plugin_api::page::{Page, PageFault};
-use parties_plugin_host::client::{OpenError, PageEnd};
+use parties_plugin_host::client::{Context, OpenError, PageEnd};
 use parties_plugin_host::limits::{MAX_HOST_PAGES, MAX_PAGE_FAULTS, PAGE_SOUNDS_A_SECOND};
 use parties_proto::limits::{
     MAX_PAGE_MESSAGES, MAX_PAGE_REQUEST_LEN, PAGE_MESSAGES_A_SECOND, PAGE_MESSAGES_AT_ONCE,
 };
 
-use crate::sketch::{Sketch, load, new_host, start, text};
+use crate::sketch::{Sketch, context, load, new_host, start, text};
 
 #[tokio::test]
 async fn a_page_that_breaks_a_rule_leaves_the_one_before() {
@@ -154,6 +154,20 @@ async fn four_sounds_a_second_and_only_sounds() {
     }
     other.settled().await;
     assert_eq!(other.sounds, ["cards/deal.wav"]);
+}
+
+/// A page that is not seen runs on, and is told so.
+#[tokio::test]
+async fn a_page_knows_whether_it_is_seen() {
+    let mut sketch = Sketch::open().await;
+    assert_eq!(sketch.ask("heard").await, "context");
+    for (seen, heard) in [(false, "context:unseen"), (true, "context")] {
+        sketch.page.context(Context {
+            seen,
+            ..context("en")
+        });
+        assert_eq!(sketch.ask("heard").await, heard);
+    }
 }
 
 #[tokio::test]

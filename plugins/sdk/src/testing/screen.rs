@@ -91,6 +91,7 @@ impl<C: ClientPart> TestPage<C> {
             touch: false,
             dark: true,
             still: false,
+            seen: true,
             language: "en".to_owned(),
         };
         let mut page = Self {

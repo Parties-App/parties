@@ -37,6 +37,8 @@ pub struct Context {
     pub dark: bool,
     /// The user asked for less motion.
     pub still: bool,
+    /// The user can see the page now.
+    pub seen: bool,
     /// A tag of BCP 47.
     pub language: String,
 }
@@ -61,6 +63,9 @@ pub struct News {
     pub messages: Vec<Vec<u8>>,
     /// Sounds of the package to play now, by their paths below `assets/`.
     pub sounds: Vec<String>,
+    /// It also asked for what cannot be the name of a sound. That alone is no
+    /// news, and comes with the next there is.
+    pub no_sound: bool,
     /// What to tell the server that the page took, if it is enough to tell.
     pub taken: Option<u32>,
     /// The newest page that broke a rule, which nobody sees. The one before it
@@ -86,8 +91,10 @@ pub(super) struct Desk {
     newest: Option<Arc<Page>>,
     /// The one the client took last, on which a person acts.
     shown: Arc<Page>,
-    /// All but the page.
+    /// All but the page and [`News::no_sound`].
     said: News,
+    /// It asked for what cannot be the name of a sound.
+    no_sound: bool,
     /// Nobody holds the page any more.
     pub(super) closed: bool,
     /// How it ended, once nothing of it is left.
@@ -176,7 +183,11 @@ impl Desk {
         if let Some(newest) = &self.newest {
             self.shown = Arc::clone(newest);
         }
-        (take(&mut self.said), self.newest.take())
+        let said = News {
+            no_sound: take(&mut self.no_sound),
+            ..take(&mut self.said)
+        };
+        (said, self.newest.take())
     }
 
     // The page's side.
@@ -230,9 +241,11 @@ impl Desk {
         is_counted
     }
 
-    /// A name that cannot be one of a sound is forgotten.
+    /// Of a name that cannot be one of a sound only that is remembered.
     pub(super) fn cue(&mut self, name: &str) {
-        if self.said.sounds.len() < PAGE_SOUNDS_A_SECOND && is_packed_sound(name) {
+        if !is_packed_sound(name) {
+            self.no_sound = true;
+        } else if self.said.sounds.len() < PAGE_SOUNDS_A_SECOND {
             self.said.sounds.push(name.to_owned());
         }
     }

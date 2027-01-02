@@ -16,6 +16,7 @@ pub(in crate::client) fn context(language: &str) -> Context {
         touch: false,
         dark: false,
         still: false,
+        seen: true,
         language: language.to_owned(),
     }
 }
@@ -334,6 +335,22 @@ fn a_server_that_takes_what_it_was_not_sent_makes_nothing_grow() {
     let (news, _) = desk.news();
     assert_eq!(news.messages.len(), MAX_PAGE_MESSAGES);
     assert!(desk.send(&[0], || true));
+}
+
+/// Whoever plays them is to say so once; it is no news by itself.
+#[test]
+fn a_name_that_is_of_no_sound_is_remembered_and_not_said() {
+    let mut desk = desk();
+    let long = format!("{}.wav", "a".repeat(5_000));
+    for name in ["deal.ogg", "../deal.wav", "", &long] {
+        desk.cue(name);
+        assert!(!desk.has_news());
+    }
+    desk.cue("deal.wav");
+    let (news, _) = desk.news();
+    assert_eq!(news.sounds, ["deal.wav"]);
+    assert!(news.no_sound);
+    assert_eq!(desk.news(), (News::default(), None));
 }
 
 #[test]

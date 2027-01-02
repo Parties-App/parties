@@ -121,7 +121,8 @@ pub enum Event<M, A> {
     Act(A),
     /// The time of [`Client::wake_after`] is over.
     Woke,
-    /// The [`Context`] changed: the size of the page, its language, the theme.
+    /// The [`Context`] changed: the size of the page, its language, the theme,
+    /// whether it is seen.
     Context,
     /// The names of the members the page names, once it does and when one of
     /// them changes. Whoever shows an [`avatar`](build::avatar) or names a
@@ -183,6 +184,8 @@ impl<C: ClientPart> Client<C> {
     }
 
     /// Plays a sound of the package, by its path below `assets/`: `bell.wav`.
+    /// Four a second are heard, and one in ten seconds while nobody sees the
+    /// page ([`Context::seen`]). Whether the user hears any is not said.
     pub fn cue(&self, sound: &str) {
         self.outside.cue(sound);
     }

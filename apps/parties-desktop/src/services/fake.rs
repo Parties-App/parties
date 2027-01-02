@@ -6,6 +6,8 @@
 //! system's part: holds keys down, answers a dialog, puts the window
 //! in front.
 
+mod cues;
+
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -13,6 +15,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use parties_store::settings::{Key, Modifiers};
 use parties_ui::live::authenticator::FakeAuthenticator;
 
+pub use self::cues::FakeCues;
 use super::*;
 use crate::hotkeys::KeyState;
 use crate::updates::fake::FakeInstaller;
@@ -305,30 +308,6 @@ impl Notifier for FakeNotifier {
     fn notify(&self, notification: &Notification) -> Result<(), ServiceError> {
         lock(&self.shown).push(notification.clone());
         Ok(())
-    }
-}
-
-/// Cues that are kept, not played.
-#[derive(Debug, Default)]
-pub struct FakeCues {
-    played: Mutex<Vec<(Cue, f32)>>,
-}
-
-impl FakeCues {
-    /// Every cue with its volume, oldest first.
-    pub fn played(&self) -> Vec<(Cue, f32)> {
-        lock(&self.played).clone()
-    }
-
-    /// The cues alone.
-    pub fn cues(&self) -> Vec<Cue> {
-        lock(&self.played).iter().map(|(cue, _)| *cue).collect()
-    }
-}
-
-impl CueSink for FakeCues {
-    fn play(&self, cue: Cue, volume: f32) {
-        lock(&self.played).push((cue, volume));
     }
 }
 

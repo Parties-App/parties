@@ -103,6 +103,13 @@ impl Board {
         self.plain().acts_of(run).is_some()
     }
 
+    /// Whether this run goes on and somebody wants the page.
+    pub fn is_running(&self, run: u64) -> bool {
+        let plain = self.plain();
+        let is_over = matches!(plain.state, PluginPageState::Over(_));
+        plain.run == run && !is_over && !*self.is_stopped.borrow()
+    }
+
     /// What is new, and the newest page. `None` once the end was taken.
     pub async fn news(&self) -> Option<(PluginPageNews, Option<Drawn>)> {
         loop {

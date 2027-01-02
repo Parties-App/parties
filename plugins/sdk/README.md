@@ -412,6 +412,14 @@ below `assets/` and of a symbol.
 
 - `package/assets/` may have pictures (PNG, WebP) and short sounds (WAV) for the
   page: `packed("cards/ace.png")`, `client.cue("bell.wav")`.
+- A sound is PCM of 16 bits, mono, at 48 kHz, and no longer than three seconds;
+  `parties-pack` refuses any other. It is played at the volume the user set for
+  the sounds of Parties, and not at all where they turned those off or do not want
+  to be disturbed. One that is louder than those of Parties (a sample above a
+  tenth of full scale, -20 dB) is turned down. Four a second are heard, and at most
+  four at the same time. Of a page nobody sees (`context.seen` is false: the window
+  is in the tray, or shows something else) one in ten seconds is: keep that for
+  what the user should come back for.
 - `LICENSES.txt` is made for you from what is compiled in. Left out is what is
   yours: the crates of the parts, and those in the folder or the workspace of the
   plugin with the same `license` and no other `authors`. A copy of somebody else's

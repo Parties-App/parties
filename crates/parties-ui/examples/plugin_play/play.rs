@@ -319,6 +319,7 @@ impl Play {
                 touch: self.stage.touch,
                 dark: true,
                 still: self.stage.still,
+                seen: true,
                 language: LANGUAGE.to_owned(),
             },
             now: Arc::new(move || clock.now()),

@@ -3,13 +3,13 @@
 
 use core::mem::discriminant;
 
-use parties_audio::sounds::decode_wav;
+use parties_audio::sounds::{MAX_PLUGIN_SOUND_PEAK, PluginSound};
 use parties_plugin_api::fuzzing::{check_file, texts};
 use parties_plugin_api::limits::{
-    MAX_TEXT_CHARS, MAX_TEXT_DEPTH, MAX_TEXT_SOURCE_LEN, MAX_TEXT_STEPS,
+    MAX_SOUND_SECONDS, MAX_TEXT_CHARS, MAX_TEXT_DEPTH, MAX_TEXT_SOURCE_LEN, MAX_TEXT_STEPS,
 };
 use parties_plugin_api::{
-    Assets, Code, Face, Host, NetworkRule, Package, PackageError, TextValue, Texts,
+    Assets, Code, Face, Host, NetworkRule, Package, PackageError, TextValue, Texts, read_sound,
 };
 
 use crate::alloc::bounded;
@@ -99,12 +99,7 @@ fn plugin_package(data: &[u8]) -> Reached {
 /// The length of the name and how far the check of the contents came.
 fn one_file(name: &str, contents: &[u8]) -> (usize, u64) {
     let checked = bounded(most_held(contents.len()), || check_file(name, contents));
-    if checked.is_ok() && name.ends_with(".wav") {
-        // What the client plays its sounds with takes every sound of a
-        // plugin, and all of it.
-        let samples = decode_wav(contents).expect("a sound for the client");
-        assert!(samples.len() <= 3 * 48_000);
-    }
+    hear(contents);
     if let Some((texts, keys)) = bounded(most_held(contents.len()), || texts(contents)) {
         for key in keys.iter().take(MOST_TOLD) {
             assert!(tell(&texts, key), "a message of the file is not found");
@@ -119,6 +114,18 @@ fn one_file(name: &str, contents: &[u8]) -> (usize, u64) {
         }
     }
     (name.len(), place(&checked))
+}
+
+/// Reads any bytes as a client reads the sound a page asks for.
+fn hear(contents: &[u8]) {
+    let Ok(pcm) = bounded(0, || read_sound(contents)) else {
+        return;
+    };
+    assert!(pcm.len() <= MAX_SOUND_SECONDS as usize * 48_000 * 2);
+    let sound = bounded(256 + 2 * pcm.len(), || PluginSound::from_pcm(pcm));
+    assert_eq!(sound.samples().len(), pcm.len() / 2);
+    let most = MAX_PLUGIN_SOUND_PEAK + f32::EPSILON;
+    assert!(sound.samples().iter().all(|sample| sample.abs() <= most));
 }
 
 /// How many messages of a file are told for one input.

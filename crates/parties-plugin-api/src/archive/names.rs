@@ -4,8 +4,9 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry as Place;
 
+use parties_proto::plugins::is_device;
+
 use super::{ArchiveError, Entry};
-use crate::device::is_device;
 use crate::limits::MAX_NAME_LEN;
 use crate::shown::shown;
 

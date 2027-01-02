@@ -9,3 +9,11 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# What is made to be sent can be: `Seen`, and the `Action` that comes back.
+serde = ["dep:serde"]
+
+[dependencies]
+# Only with the feature of its name (MIT OR Apache-2.0).
+serde = { version = "1", features = ["derive"], optional = true }

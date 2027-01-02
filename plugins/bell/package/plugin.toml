@@ -1,0 +1,11 @@
+[plugin]
+id = "app.parties.bell"
+version = "1.0.0"
+api = "1.0"
+name = "plugin-name"
+summary = "plugin-summary"
+publisher = "Parties"
+
+[activity]
+channels = ["voice", "text"]
+opens = "page"

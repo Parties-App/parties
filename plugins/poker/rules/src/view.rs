@@ -11,6 +11,7 @@ use crate::seat::Seat;
 
 /// Who looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Viewer {
     /// Who sits there, and sees their own cards. A seat that does not play
     /// this hand sees what a watcher sees.
@@ -26,6 +27,7 @@ impl Viewer {
 
 /// All that one [`Viewer`] may know: made to be sent to them.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Seen {
     /// Whose view it is. That of a seat is for nobody else.
     pub viewer: Viewer,
@@ -37,6 +39,7 @@ pub struct Seen {
 
 /// How a hand stands, for one [`Viewer`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Table {
     pub dealer: Seat,
     pub small_blind: u64,
@@ -56,6 +59,7 @@ pub struct Table {
 /// A seat as everybody sees it. What its cards are is told at the showdown:
 /// [`Ending::Showdown`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SeatView {
     pub seat: Seat,
     /// The chips behind the bet.
@@ -69,6 +73,7 @@ pub struct SeatView {
 
 /// The cards of who looks.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Own {
     pub cards: [Card; 2],
     /// What they make with the cards on the table so far.
@@ -79,6 +84,7 @@ pub struct Own {
 
 /// Whether the hand goes on.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Stage {
     /// Somebody is next, and may do this.
     Next(Choices),
@@ -87,6 +93,7 @@ pub enum Stage {
 
 /// How a hand ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Ending {
     /// All but one folded. Nobody shows anything.
     Uncontested { won: PotWon },

@@ -5,6 +5,7 @@ use crate::card::{Card, Rank, Suit};
 /// What a hand is called, from the lowest to the highest. The texts are those
 /// of whoever shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Called {
     HighCard(Rank),
     Pair(Rank),
@@ -43,6 +44,7 @@ pub struct Strength {
 /// The best five of a player's cards. Two of them are compared by their
 /// [`Best::strength`]: equal hands can be of different cards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Best {
     pub called: Called,
     /// The five that count, in the order in which they decide: what makes the

@@ -20,8 +20,7 @@ use tokio::task::{Id, JoinSet};
 
 use super::super::effect::{Outcome, StreamKey};
 use super::super::route::StreamWish;
-use super::{Input, Shared};
-use crate::model::StreamName;
+use super::{Input, Shared, wishes::want};
 use crate::view_model::ShellModel;
 
 /// The streams whose pictures the engine is asked for right now, and which
@@ -251,27 +250,28 @@ async fn wait_until(
     false
 }
 
-/// Hears from the canvas which of its cells have room for a camera, for
-/// [`follow_camera_cells`].
-pub(super) fn watch_camera_cells(shared: &Arc<Shared>, model: &ShellModel) -> Watch {
-    let (shared, cells) = (Arc::clone(shared), model.camera_cells_signal());
-    Watch::new(move || cells.with(|cells: &Vec<StreamName>| shared.cells_drawn(cells)))
+/// Hears from the canvas how it is drawn, for [`follow_canvas`]. It is said on the
+/// thread that draws, so this only wakes that task.
+pub(super) fn watch_canvas(shared: &Arc<Shared>, model: &ShellModel) -> Watch {
+    let (shared, drawn) = (Arc::clone(shared), model.canvas_drawn_signal());
+    Watch::new(move || want(&shared.canvas_drawn, drawn.get()))
 }
 
-/// Has a turn take which cells of the canvas the window drew large enough
-/// for the camera in the corner of a screen, whenever that changed.
-pub(in crate::live) async fn follow_camera_cells(shared: Arc<Shared>, model: ShellModel) {
-    let mut cells = shared.camera_cells.subscribe();
+/// Has a turn take how the window drew its canvas, whenever that changed: which
+/// cells are large enough for the camera in the corner of a screen, and whether a
+/// page and pictures have room beside each other.
+pub(in crate::live) async fn follow_canvas(shared: Arc<Shared>, model: ShellModel) {
+    let mut drawn = shared.canvas_drawn.subscribe();
     let mut stopped = shared.stopped();
     while !*stopped.borrow() {
         tokio::select! {
             _ = stopped.changed() => break,
-            changed = cells.changed() => {
+            changed = drawn.changed() => {
                 if changed.is_err() {
                     break;
                 }
-                let cells = cells.borrow_and_update().clone();
-                shared.background(&model, Input::CameraCells(cells));
+                let drawn = drawn.borrow_and_update().clone();
+                shared.background(&model, Input::CanvasDrawn(drawn));
             }
         }
     }

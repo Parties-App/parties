@@ -35,11 +35,10 @@ pub(super) fn open(
     let Some(session) = sources.session_of(activity.party.0) else {
         return Vec::new();
     };
-    // On the way to another channel they come back for it. Also where they are on the
-    // way back already: the party may still take them through the other one, and what
-    // is open by then goes with the channel.
+    // On the way to another channel, or out of this one, they come back for it. Also
+    // where they are on the way back already: the party may still take them through
+    // the other one, and what is open by then goes with the channel.
     let own_room = session.data.own_room();
-    let stays = view.room_presses.ahead().is_none();
     // The one that is open can be gone back to whatever its plugin does now.
     let pages = &view.activities.pages;
     let is_open = pages.is_open(session.key, activity);
@@ -51,6 +50,8 @@ pub(super) fn open(
         return Vec::new();
     };
     view.pressed(Press::ForPage);
+    let is_on_the_way = view.room_presses.ahead().is_some();
+    let stays = !is_on_the_way && !view.room_presses.leaves(session.key, room);
     if stays && (is_open || own_room == Some(room)) {
         show_page(view, sources, (session.key, activity), now_ms);
         return Vec::new();
@@ -63,6 +64,7 @@ pub(super) fn open(
         room,
         press: press.number,
         until_ms: None,
+        stream_since: false,
     });
     effects
 }
@@ -89,7 +91,7 @@ fn come_in(view: &mut ViewState, sources: &Sources, of: PageOf) {
         return;
     }
     // A dialog the user has under their hand is not taken from them.
-    if view.prompt.is_none() {
+    if !view.has_dialog() {
         view.close_menus();
         view.prompt = Some(confirm_open(sources, &of));
         view.activities.pages.asked = Some(AskedPage {
@@ -131,7 +133,7 @@ pub(super) fn close(view: &mut ViewState, number: PageNumber) {
     if let Some(page) = view.activities.pages.named(number) {
         let press = Press::AgainstPage(page.of.session, page.of.activity);
         view.pressed(press);
-        view.close_page();
+        view.activities.pages.close();
     }
 }
 
@@ -194,7 +196,6 @@ pub fn wanted_page(view: &ViewState, sources: &Sources) -> Option<PageWish> {
         .open()
         .filter(|page| !page.is_over())?;
     let of = &page.of;
-    let on_show = room_on_show(view, sources).is_some_and(|(_, it, _)| it.key == of.session);
     Some(PageWish {
         page: page.number(),
         session: of.session,
@@ -202,8 +203,16 @@ pub fn wanted_page(view: &ViewState, sources: &Sources) -> Option<PageWish> {
         plugin: of.plugin.plugin.clone(),
         code: of.code,
         all_the_same: page.all_the_same,
-        seen: view.shown && page.in_front && on_show,
+        seen: view.shown && is_drawn(view, sources, of.session),
     })
+}
+
+/// Whether the window draws the page that is open, which is of `session`: its room is
+/// what the middle shows, the canvas has room for it, and no stream is over it.
+fn is_drawn(view: &ViewState, sources: &Sources, session: SessionKey) -> bool {
+    room_on_show(view, sources).is_some_and(|(_, it, _)| it.key == session)
+        && view.on_canvas().page
+        && view.watched.full_screen().is_none()
 }
 
 /// Opens the page of what the user started and what began: that is what they
@@ -212,11 +221,7 @@ pub fn wanted_page(view: &ViewState, sources: &Sources) -> Option<PageWish> {
 pub(super) fn begun(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     let shown = room_on_show(view, sources);
     let shown = shown.map(|(party, session, room)| (party, session.key, room));
-    let opens = view
-        .activities
-        .pages
-        .starts
-        .filter(|_| view.prompt.is_none());
+    let opens = view.activities.pages.starts.filter(|_| !view.has_dialog());
     let mut began = None;
     view.activities.keep_starts(|start| {
         let place = start.place();
@@ -242,6 +247,7 @@ pub(super) fn begun(view: &mut ViewState, sources: &Sources, now_ms: i64) {
         false
     });
     if let Some(of) = began.and_then(|activity| page_of(sources, activity, now_ms)) {
+        view.watched.leave_screen();
         come_in(view, sources, of);
     }
 }
@@ -260,7 +266,7 @@ pub(super) fn ended_by(
     session: SessionKey,
     (activity, by): (&v2::Activity, u64),
 ) -> bool {
-    let is_shown = room_on_show(view, sources).is_some_and(|(_, it, _)| it.key == session);
+    let is_drawn = is_drawn(view, sources, session);
     let Some(data) = self::session(sources, session).map(|it| &it.data) else {
         return false;
     };
@@ -271,12 +277,12 @@ pub(super) fn ended_by(
         return false;
     }
     if by == data.user_id {
-        view.close_page();
+        view.activities.pages.close();
         return false;
     }
     let who = data.member_name(by).to_owned();
     page.stage = PageStage::Over(PageEnd::EndedBy(who));
-    is_shown && page.in_front
+    is_drawn
 }
 
 /// How far the page with this number is, as the task that runs it says.
@@ -285,7 +291,7 @@ pub(super) fn stands(view: &mut ViewState, number: PageNumber, stage: PageStage)
         // It has nothing to say: the session is gone, or the page was closed.
         PageStage::Over(PageEnd::Page(PluginPageEnd::Closed | PluginPageEnd::Left(_))) => {
             if view.activities.pages.named(number).is_some() {
-                view.close_page();
+                view.activities.pages.close();
             }
         }
         stage => view.activities.pages.stands(number, stage),
@@ -308,7 +314,7 @@ fn page_upkeep(view: &mut ViewState, sources: &Sources) {
     };
     let data = session(sources, page.of.session).map(|session| &session.data);
     let Some(data) = data.filter(|data| room_of(data) == Some(page.of.room)) else {
-        view.activities.pages.goes_with_its_room();
+        view.activities.pages.close();
         return;
     };
     let found = data.plugins.activities.get(page.of.activity.id);
@@ -328,9 +334,8 @@ fn page_upkeep(view: &mut ViewState, sources: &Sources) {
         };
         page.stage = PageStage::Over(PageEnd::Page(end));
     }
-    // Whichever was opened last has the middle. What is over in its line has
-    // nothing to come back to.
-    if page.in_front && view.watched.has_canvas() || (!page.in_front && page.is_over()) {
+    // What is over in its line has nothing to come back to.
+    if !page.in_front && page.is_over() {
         view.activities.pages.put_away();
     }
 }
@@ -351,7 +356,7 @@ fn room_of(data: &PartyData) -> Option<u64> {
 /// they turned to meanwhile, a question among it, and nothing after a way that led
 /// nowhere.
 fn arrival(view: &mut ViewState, sources: &Sources, now_ms: i64) {
-    let has_dialog = view.prompt.is_some();
+    let has_dialog = view.has_dialog();
     let Some(mut ahead) = view.activities.pages.ahead.take() else {
         return;
     };
@@ -368,6 +373,9 @@ fn arrival(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     if view.room_presses.ahead().is_none() {
         if session.data.own_room() == Some(ahead.room) {
             show_page(view, sources, (ahead.session, ahead.activity), now_ms);
+            if ahead.stream_since {
+                view.activities.pages.stream_opened();
+            }
             return;
         }
         let wait = i64::try_from(PAGE_ROOM_WITHIN.as_millis()).unwrap_or(i64::MAX);

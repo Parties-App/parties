@@ -5,8 +5,11 @@ use super::page::{asking, trust};
 use super::page_way::{ATTIC, with_attic};
 use super::party::give_page;
 use super::*;
-use crate::live::view::{PageEnd, PageStage};
-use crate::model::{StreamSource, UserId};
+use crate::live::updates::UpdatesView;
+use crate::live::view::{CameraPick, MusicPick, PageEnd, PageStage, SharePick};
+use crate::model::{
+    KeyDialog, Picture, PictureCrop, ShareKind, StreamSource, TrustDialog, TrustKind, UserId,
+};
 use parties_core::PluginPageEnd;
 
 /// What is on its way, beside the page of 1 that is open.
@@ -346,5 +349,170 @@ fn a_start_opens_nothing_under_another_question() {
         window.go(Command::CancelPrompt);
         assert_eq!(window.page(), None, "{at}");
         assert!(window.line(7).can_open, "{at}");
+    }
+}
+
+/// The stream they gave the whole screen came last: the page does not take it back.
+#[test]
+fn the_whole_screen_for_a_stream_takes_a_start_back() {
+    let seen = (UserId(21), StreamSource::Screen);
+    for fills in [false, true] {
+        let mut window = asking();
+        trust(&mut window, &[POKER]);
+        window.party(|party| run(party, Vec::new()));
+        window.streams(1);
+        window.go(Command::WatchStream(seen.0, seen.1));
+        window.start(POKER);
+        if fills {
+            window.go(Command::SetStreamFullscreen(Some(seen)));
+        }
+        window.party(|party| run(party, vec![activity(7, POKER, LOBBY, ME)]));
+        let opened = (!fills).then_some(7);
+        assert_eq!(window.in_front(), opened);
+        let on_screen = window.state().watching.full_screen;
+        assert_eq!(on_screen, fills.then_some(seen));
+        assert!(window.line(7).can_open);
+    }
+}
+
+/// The party still names the channel they left, or the one before the way: what they
+/// press counts by where they are going.
+#[test]
+fn who_leaves_or_goes_elsewhere_is_taken_back_by_a_press() {
+    let goes: [fn(&mut Window); 2] = [
+        |window| window.go(Command::LeaveRoom),
+        |window| window.go(Command::JoinRoom(RoomId(ATTIC))),
+    ];
+    let comes_back: [fn(&mut Window); 2] = [
+        |window| window.open_page(1),
+        |window| window.go(Command::JoinRoom(RoomId(LOBBY))),
+    ];
+    for (at, goes) in goes.into_iter().enumerate() {
+        for (by, comes_back) in comes_back.into_iter().enumerate() {
+            let mut window = with(Ahead::WayToAnother);
+            goes(&mut window);
+            window.joins();
+            comes_back(&mut window);
+            let [(number, LOBBY)] = window.joins()[..] else {
+                panic!("{at} {by}: they join again");
+            };
+            window.party(|party| people(party, &[(71, JONAS, LOBBY)]));
+            window.joined(number, Ok(()));
+            window.is_in(LOBBY);
+            let opened = (by == 0).then_some(1);
+            assert_eq!(window.in_front(), opened, "{at} {by}");
+        }
+    }
+}
+
+/// On the way to another channel that one is theirs, and the one they come from is another:
+/// a press on the first leaves a start alone, and one on the second takes it back.
+#[test]
+fn on_the_way_the_channel_they_go_to_is_theirs() {
+    for (again, opens) in [(STUDIO, true), (LOBBY, false)] {
+        let mut window = asking();
+        trust(&mut window, &[POKER]);
+        window.party(|party| run(party, Vec::new()));
+        window.go(Command::JoinRoom(RoomId(STUDIO)));
+        window.press(ActivityCommand::Start {
+            party: PartyId(1),
+            room: RoomId(again),
+            plugin: POKER.to_owned(),
+        });
+        window.go(Command::JoinRoom(RoomId(again)));
+        for (number, _) in window.joins() {
+            window.joined(number, Ok(()));
+        }
+        window.is_in(again);
+        window.party(|party| run(party, vec![activity(7, POKER, again, ME)]));
+        assert_eq!(window.in_front(), opens.then_some(7), "{again}");
+        assert!(window.line(7).can_open);
+    }
+}
+
+/// Once the party took them out, or said no to that, the channel they left is one like
+/// any other.
+#[test]
+fn a_channel_that_was_left_is_forgotten_with_the_answer() {
+    let mut window = with(Ahead::Start);
+    window.go(Command::LeaveRoom);
+    window.outcome(Outcome::VoiceRefused {
+        failed: "words".to_owned(),
+        error: denied(),
+    });
+    window.go(Command::ShowRoom);
+    window.open_page(1);
+    assert!(window.joins().is_empty(), "they are there still");
+    assert_eq!(window.in_front(), Some(1));
+
+    window.go(Command::LeaveRoom);
+    window.party(|party| people(party, &[(71, JONAS, LOBBY)]));
+    // Somebody moves them back.
+    window.is_in(LOBBY);
+    window.go(Command::ShowRoom);
+    window.open_page(1);
+    assert!(window.joins().is_empty(), "they are there again");
+    assert_eq!(window.in_front(), Some(1));
+}
+
+type Opens = (&'static str, fn(&mut Window));
+
+/// Each dialog there is.
+const DIALOGS: [Opens; 9] = [
+    ("join", |it| it.go(Command::JoinWithCode)),
+    ("trust", |it| {
+        it.view.trust = Some(TrustDialog {
+            party_name: "Old Guild".to_owned(),
+            address: "party.example:7800".to_owned(),
+            kind: TrustKind::FirstContact {
+                fingerprint: String::new(),
+                matches_link: false,
+                remember: false,
+            },
+        });
+    }),
+    ("key", |it| {
+        it.view.key_dialog = Some(KeyDialog::PasskeyIntro);
+    }),
+    ("crop", |it| {
+        let picture = Picture::from_bytes(vec![1, 2, 3]);
+        it.view.crop = Some(PictureCrop::new(picture, (400, 300)));
+    }),
+    ("share", |it| {
+        let settings = parties_store::settings::VideoSettings::default();
+        it.view.share = Some(SharePick::new(ShareKind::Screen, &settings));
+    }),
+    ("camera", |it| it.view.camera = Some(CameraPick::default())),
+    ("music", |it| it.view.music = Some(MusicPick::default())),
+    ("features", |it| {
+        it.view.updates = Some(UpdatesView::new(parties_update::Channel::Stable));
+        it.go(Command::OpenFeatures);
+    }),
+    ("question", |it| {
+        let asks = Confirm::restart_in_a_call("2.1.0");
+        it.view.prompt = Some(Prompt::Confirm(asks));
+    }),
+];
+
+/// Neither what was started nor what they are on the way to opens under one.
+#[test]
+fn nothing_opens_under_any_dialog() {
+    for (which, opens) in DIALOGS {
+        for ahead in [Ahead::Start, Ahead::WayToAnother] {
+            let mut window = with(ahead);
+            window.press(ActivityCommand::Close(window.number()));
+            let joins = window.joins();
+            opens(&mut window);
+            assert!(window.view.has_dialog(), "{which}");
+            assert!(window.state().dialog().is_some(), "{which}: it is drawn");
+            for (number, _) in joins {
+                window.joined(number, Ok(()));
+                window.is_in(STUDIO);
+            }
+            if ahead == Ahead::Start {
+                window.party(|party| run(party, vec![activity(7, POKER, LOBBY, ME)]));
+            }
+            assert_eq!(window.page(), None, "{which}: {ahead:?}");
+        }
     }
 }

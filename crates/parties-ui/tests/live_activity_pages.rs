@@ -21,6 +21,7 @@ use live_support::{
     real::TempDir,
     soon,
     table::{CUT, POKER, Table, has_right},
+    video::{assert_moving, decoded, numbers_on_show, share},
 };
 use parties_perm::Permissions;
 use parties_plugin_api::page::Action;
@@ -28,13 +29,15 @@ use parties_proto::v2;
 use parties_ui::{
     Command,
     commands::ActivityCommand,
-    model::{ActivityPage, PageOffer, PageStands},
+    model::{ActivityPage, PageOffer, PageStands, StreamName, StreamSource},
 };
 
 /// A page hears of another size so often at most.
 const CONTEXT_EVERY: Duration = Duration::from_millis(100);
 /// How many sizes a window has one after the other.
 const SIZES: u32 = 60;
+/// The smallest window, which has room for a page or for pictures.
+const SMALL: (u32, u32) = (1020, 640);
 const FIELD: &str = "in page:field:chat-field";
 
 /// Jonas starts it, which opens it for him; Mila comes by its line. Each sees what
@@ -273,6 +276,82 @@ async fn a_page_out_of_sight_runs_on_and_is_right_when_it_is_back() {
 
     hers.live.core.stop().await;
     table.stop(his.live).await;
+}
+
+/// A stream that is watched lies beside the page, and each goes on while the other is
+/// pressed, closed or has the room there is. What is not drawn is not received.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_and_a_stream_go_on_beside_each_other() {
+    let (table, jonas, _) = Table::with_jonas(89, &plugin("1.0.0", 0)).await;
+    let mut his = Seat::at(jonas);
+    his.starts().await;
+    his.clicks("prompt-accept").await;
+    his.reads("Hello Jonas").await;
+    let number = his.is_open().await.number;
+
+    share(&table.mila, StreamSource::Screen).await;
+    let screen = (table.mila.state().me.user, StreamSource::Screen);
+    his.clicks(&format!("strip-stream-{}-screen", screen.0.0))
+        .await;
+    moves(&his, screen, "beside the page").await;
+    let both = |window: &mut Harness| window.exists("activity-page") && picture(window).is_some();
+    his.draws("both of them", both).await;
+    let (page, beside) = (width(&mut his, "activity-page"), picture(&mut his.window));
+    assert!((page - 340.0).abs() < 1.0, "{page}");
+    his.clicks(PRESS).await;
+    his.reads("pressed press").await;
+    assert_eq!(his.is_open().await.number, number, "it is the same page");
+
+    // The stream came last: it is drawn where there is room for one.
+    his.window.tree.resize(SMALL.0, SMALL.1);
+    let no_page = |window: &mut Harness| !window.exists("activity-page");
+    his.draws("the stream alone", no_page).await;
+    moves(&his, screen, "without the page").await;
+    his.opens().await;
+    his.reads("pressed press").await;
+    stands_still(&his, screen).await;
+    assert_eq!(his.live.state().watching.on_canvas().count(), 1);
+
+    his.window.tree.resize(1440, 900);
+    his.draws("both of them again", both).await;
+    moves(&his, screen, "beside the page again").await;
+    his.clicks("activity-page-close").await;
+    his.has_no_page().await;
+    moves(&his, screen, "after the page").await;
+    let (whole, beside) = (picture(&mut his.window), beside.expect("it was there"));
+    assert!(
+        whole.is_some_and(|whole| whole > beside + 300.0),
+        "{whole:?}"
+    );
+    table.stop(his.live).await;
+}
+
+fn width(seat: &mut Seat, id: &str) -> f32 {
+    seat.window.bounds(id).2
+}
+
+/// How wide the canvas of the pictures is.
+fn picture(window: &mut Harness) -> Option<f32> {
+    let canvas = "stream-canvas";
+    window.exists(canvas).then(|| window.bounds(canvas).2)
+}
+
+/// The pictures of the stream go on.
+async fn moves(seat: &Seat, (owner, source): StreamName, what: &str) {
+    let drawn = numbers_on_show(&seat.live.model, owner, source, 4).await;
+    assert_moving(&drawn, what);
+}
+
+/// The engine gives the pictures of the stream back, and the user watches it still.
+async fn stands_still(seat: &Seat, (owner, source): StreamName) {
+    let given_back = async {
+        while !decoded(&seat.live).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    soon(given_back).await;
+    let state = seat.live.state();
+    assert!(state.watching.get((owner, source)).is_some());
 }
 
 /// A window that is resized tells the page so, the last size always and not each

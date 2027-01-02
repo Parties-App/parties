@@ -1,14 +1,13 @@
 //! What a press of the person takes back of what they pressed before, as far as
 //! that leads to the page of an activity. All of it is said here and nowhere
-//! else, so that the press that came last counts in whatever order they come, but for
-//! what is named at the end.
+//! else, so that the press that came last counts in whatever order they come.
 //!
 //! | Press | The way to a page | The question about one | A start that is not answered |
 //! |---|---|---|---|
 //! | For a page: its line, "Try again", "Open" in the question | goes, this one is in its place | stays | opens its line only |
 //! | The channel the user is in | goes | stays | stays |
 //! | Another channel, or to leave | goes | goes | opens its line only |
-//! | A stream: to watch it, or to bring it back from its own window | stays | stays | opens its line only |
+//! | A stream: to watch or add it, to bring it back from its own window, to give it the whole screen | stays, and comes behind the stream | stays | opens its line only |
 //! | A start | stays | stays | the earlier one opens its line only, and so does this one beside a way or a question |
 //! | Against a page: "Close", into its line, "End for everybody" | goes if it is that page | goes if it is that page | stays |
 //! | "Cancel" in the question | stays | goes | was taken back by what asked |
@@ -18,22 +17,34 @@
 //! press: who turned to a text channel, to Home, to another party or to a question
 //! has nothing opened under that (`route::activity_page`).
 //!
-//! What does not hold yet. Each of these needs a press while the party has not
-//! answered the one before, or a start that did not begin:
+//! # A page and streams on the canvas
 //!
-//! - The line of a page in the channel the user has just left, before the party
-//!   answered that: it takes them for somebody who is there still and does not join
-//!   again. The page opens and closes with the channel. In the same way a press on
-//!   the channel the party named last counts as one on their own, also while they
-//!   are on the way to another.
-//! - A dialog that is no question (sharing, the camera menu, joining with a code and
-//!   the others the window has beside `ViewState::prompt`) stops nothing: a page
-//!   opens behind it.
-//! - To give a stream the whole screen is no press here: what was started before
-//!   opens its page and takes the screen from it.
-//! - A stream leaves the way to a page alone, for that leads out of the channel of
-//!   the stream. Where the way leads back into the channel the user is in, the page
-//!   comes over the stream, though that was pressed last.
+//! They lie beside each other, and a press for one of them leaves the other alone:
+//!
+//! | Press | The page | The streams of the canvas |
+//! |---|---|---|
+//! | For a page, and a start that opens one | opens, or comes back onto the canvas | stay; none keeps the whole screen |
+//! | "Watch" | stays | only this one |
+//! | "Add" | stays | this one too |
+//! | "Stop watching", and the way back in the bar of a stream | stays | without this one |
+//! | "Close", "End for everybody" | goes | stay |
+//! | Escape, the channel on show pressed in its block | goes into its line | none |
+//! | Back to the channel from a canvas of streams | stays | none |
+//!
+//! Where there is no room for both, what was pressed last of a page and a stream is
+//! drawn ([`ViewState::on_canvas`]). The other is open still: the sound of a stream
+//! goes on, a page runs on, and it is drawn again once there is room. A change of
+//! size is no press and changes nothing of which was last.
+//!
+//! # Where the person is
+//!
+//! The party says late where it has them, so a press counts by where they are
+//! going: after "Leave" they are in no channel, and on the way to another that one is
+//! theirs ([`RoomPresses`](super::RoomPresses)).
+//!
+//! # A dialog
+//!
+//! Nothing opens under one, whichever it is ([`ViewState::has_dialog`]).
 
 use super::{AskedPage, StartNumber, ViewState};
 use crate::live::source::SessionKey;
@@ -60,6 +71,7 @@ impl ViewState {
             Press::ForPage => {
                 pages.ahead = None;
                 pages.starts = None;
+                self.watched.leave_screen();
             }
             Press::OwnRoom => pages.ahead = None,
             Press::OtherRoom => {
@@ -67,7 +79,10 @@ impl ViewState {
                 pages.starts = None;
                 self.asks_no_more(|_| true);
             }
-            Press::Stream => pages.starts = None,
+            Press::Stream => {
+                pages.starts = None;
+                pages.stream_opened();
+            }
             Press::Start(number) => {
                 let is_alone = pages.ahead.is_none() && pages.asked.is_none();
                 pages.starts = is_alone.then_some(number);
@@ -80,6 +95,21 @@ impl ViewState {
                 self.asks_no_more(|asked| (asked.session, asked.activity) == is_it);
             }
         }
+    }
+
+    /// Whether a dialog is open, of all that lie over the window: the ones of
+    /// [`ShellState::dialog`](crate::model::ShellState::dialog).
+    pub fn has_dialog(&self) -> bool {
+        let features = self.updates.as_ref().map(|updates| &updates.features);
+        self.join.is_some()
+            || self.trust.is_some()
+            || self.key_dialog.is_some()
+            || self.crop.is_some()
+            || self.share.is_some()
+            || self.camera.is_some()
+            || self.music.is_some()
+            || self.prompt.is_some()
+            || features.is_some_and(Option::is_some)
     }
 
     /// Whether the dialog on show is the question about a page.

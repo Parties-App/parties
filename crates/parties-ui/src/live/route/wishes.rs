@@ -10,7 +10,7 @@
 //!
 //! | Where the stream is | Pictures |
 //! |---|---|
-//! | On the canvas | While the room is in view, and no other stream has the whole screen |
+//! | On the canvas | While the room is in view, the canvas has room for it beside a page, and no other stream has the whole screen |
 //! | On the whole screen | While the room is in view |
 //! | In a window of its own | Always: that window is on the screen for as long as it is open |
 //! | The camera in the corner of its owner's screen | While its small picture is drawn |
@@ -115,7 +115,8 @@ fn in_room<'a>(
 fn is_in_view(view: &ViewState, party: u64, data: &PartyData, watched: &WatchedStream) -> bool {
     let full_screen = view.watched.full_screen();
     let uncovered = full_screen.is_none_or(|stream| stream == watched.shared());
-    watched.popped_out || (uncovered && room_in_view(view, party, data))
+    let has_room = uncovered && view.on_canvas().pictures;
+    watched.popped_out || (has_room && room_in_view(view, party, data))
 }
 
 /// The cameras that are drawn in the corners of the screens of their owners:
@@ -280,7 +281,9 @@ pub fn diagnostics_in_view(view: &ViewState, sources: &Sources) -> DiagnosticsWi
         .is_some_and(|(party, session)| room_in_view(view, party, &session.data));
     let mut watched = view.watched.iter();
     DiagnosticsWish {
-        streams: room && watched.any(|stream| view.watched.has_card_in_view(stream)),
+        streams: room
+            && view.on_canvas().pictures
+            && watched.any(|stream| view.watched.has_card_in_view(stream)),
         share: room && view.watched.is_empty() && view.share_diagnostics.is_some(),
         overlay: sources.client.settings.app.diagnostics_overlay,
     }

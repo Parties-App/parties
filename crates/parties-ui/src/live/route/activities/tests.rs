@@ -18,6 +18,7 @@ mod ending;
 mod lines;
 mod menu;
 mod page;
+mod page_beside;
 mod page_ends;
 mod page_trust;
 mod page_way;

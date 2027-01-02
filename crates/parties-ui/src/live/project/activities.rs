@@ -181,7 +181,7 @@ pub(super) fn shown(
     let page = open_page(view, sources, now_ms);
     let menu_of = page
         .as_ref()
-        .filter(|page| page.on_canvas)
+        .filter(|_| view.on_canvas().page)
         .map(|page| page.number);
     Activities {
         page_menu: menu_of.is_some() && view.activities.page_menu == menu_of,

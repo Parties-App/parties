@@ -76,8 +76,8 @@ pub use self::{
     },
     camera::{CameraChoice, CameraMenu},
     canvas::{
-        Arrangement, CANVAS_GAP, CanvasLayout, Cell, Lines, UNKNOWN_RATIO, arrange, nearest,
-        picture_ratio,
+        Arrangement, CANVAS_GAP, CanvasDrawn, CanvasLayout, Cell, Lines, OnCanvas, UNKNOWN_RATIO,
+        arrange, nearest, page_column, picture_ratio,
     },
     channel_settings::{
         AdminChannel, ChannelOverride, ChannelSettings, EffectiveCheck, OverrideState,
@@ -433,9 +433,13 @@ pub struct VoiceRoom {
     pub streams: Vec<RoomStream>,
 }
 
-/// From this many streams with a picture on, the strip under a stream has a
-/// tile for each: with fewer there is nothing to switch to.
-pub const STRIP_TILES_FROM: usize = 2;
+/// From how many streams with a picture on the strip has a tile for each. Under a
+/// stream it is two: with fewer there is nothing to switch to. Where a page is open on
+/// the canvas it is one, whatever else is there: a tile that is pressed stays where it
+/// is, and it is the only way to a stream the page has the room of.
+pub const fn strip_tiles_from(has_page: bool) -> usize {
+    if has_page { 1 } else { 2 }
+}
 
 /// A stream shared into a voice room.
 #[derive(Clone, Debug, PartialEq)]

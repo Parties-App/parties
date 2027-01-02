@@ -175,27 +175,6 @@ impl WatchedStreams {
         self.retain(|watched| watched.popped_out);
     }
 
-    /// Takes the streams off the canvas for something that has it from now on.
-    pub fn take_canvas(&mut self) -> Vec<WatchedStream> {
-        let streams = self.on_canvas().copied().collect();
-        self.clear_canvas();
-        streams
-    }
-
-    /// Puts back what was [taken](Self::take_canvas), unless other streams have
-    /// the canvas by now.
-    pub fn put_back(&mut self, streams: Vec<WatchedStream>) {
-        if streams.is_empty() || self.has_canvas() {
-            return;
-        }
-        self.begin_canvas();
-        for stream in streams {
-            if has_room_beside(self.streams.len()) && !self.contains(stream.shared()) {
-                self.streams.push(stream);
-            }
-        }
-    }
-
     /// Leaves every stream, those in windows of their own too.
     pub fn clear(&mut self) {
         self.retain(|_| false);

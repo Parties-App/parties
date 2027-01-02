@@ -17,7 +17,8 @@
 //! the canvas ([`CanvasPlace`]). A stream that is added to it, leaves it or
 //! ends changes that place and makes no other; "Watch", which puts another
 //! canvas in its stead, does, and going back brings the streams back that it
-//! replaced, without those that ended.
+//! replaced, without those that ended. The page of an activity on the canvas is no
+//! part of the place: going back or forward leaves it where it is.
 
 use std::collections::VecDeque;
 
@@ -178,9 +179,13 @@ impl Place {
         match part {
             PartyPlace::Chat(channel) if selected == Some(channel) => way.push(Command::ShowChat),
             PartyPlace::Chat(channel) => way.push(Command::SelectChannel(channel)),
-            // The first brings the room into view, with the stream that was
-            // watched there; the second goes from that to the tiles.
-            PartyPlace::Room(_) => way.extend([Command::ShowRoom, Command::ShowRoom]),
+            // From the chat the room comes into view as it is. Each stream goes by
+            // itself: the page of an activity, which is no place, stays.
+            PartyPlace::Room(_) => {
+                let streams = canvas.iter().flat_map(CanvasPlace::streams);
+                way.extend([Command::ShowChat, Command::ShowRoom]);
+                way.extend(streams.map(Command::LeaveStream));
+            }
             PartyPlace::Canvas(place) => way.extend(place.way(canvas)),
             PartyPlace::Settings(_) => {}
         }

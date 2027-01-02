@@ -24,6 +24,10 @@ use crate::{
 /// what runs in them.
 pub fn rooms_upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     moves_upkeep(view, sources, now_ms);
+    view.room_presses.follow(|key, room| {
+        let mut sessions = sources.sessions.iter();
+        sessions.any(|session| session.key == key && session.data.own_room() == Some(room))
+    });
     activities::upkeep(view, sources, now_ms);
 }
 
@@ -37,7 +41,8 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
     }
     // A room that was joined, or clicked again, comes into view.
     view.center = CenterView::Room;
-    let is_own = session.data.own_room() == Some(room);
+    let own = session.data.own_room();
+    let is_own = view.room_presses.heads_for(session.key, own) == Some(room);
     view.pressed(if is_own {
         Press::OwnRoom
     } else {
@@ -61,12 +66,13 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
 /// The user wants to be in no voice room: neither in the one they are in
 /// nor in one they are on the way to.
 pub(super) fn leave(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
-    view.room_presses.out();
+    let voice = voice(view, sources);
+    let own = voice.and_then(|(_, session)| Some((session.key, session.data.own_room()?)));
+    view.room_presses.out(own);
     view.pressed(Press::OtherRoom);
     // The share dialog and the camera menu are the room's; the middle of
     // the window and the watched streams are the party in front's, and go
     // only when that is the room that is left.
-    let voice = voice(view, sources);
     if voice.map(|(party, _)| party) == view.front {
         view.leave_room_view();
         view.watched.clear();
@@ -100,7 +106,10 @@ pub(super) fn settle(view: &mut ViewState, outcome: Outcome, now_ms: i64) {
             view.activities.pages.did_not_come(number);
             (msg::failed_join_room().to_owned(), error)
         }
-        Outcome::VoiceRefused { failed, error } => (failed, error),
+        Outcome::VoiceRefused { failed, error } => {
+            view.room_presses.stays();
+            (failed, error)
+        }
         _ => return,
     };
     view.failed(text::refused(&failed, &error), now_ms);

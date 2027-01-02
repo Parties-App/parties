@@ -170,6 +170,7 @@ pub fn open_page(state: &ShellState, activity: ActivityRef) -> Option<ActivityPa
         started_by: "tuxick".to_owned(),
         can_end: line.can_end,
         on_canvas: true,
+        opened_last: true,
         stands: PageStands::Open,
     })
 }

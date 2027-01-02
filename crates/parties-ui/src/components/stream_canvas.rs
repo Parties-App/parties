@@ -1,6 +1,5 @@
-//! The canvas: the middle of the window while streams are watched, with a
-//! cell for each of them, and the strip of the room's streams and people
-//! under it ([`super::stream_strip`]).
+//! The pictures of the streams that are watched, with a cell for each of them,
+//! on the canvas in the middle of the window ([`super::room_canvas`]).
 //!
 //! How the cells lie is the rule of [`arrange`]: it runs when a stream comes
 //! or goes, when the shape of a picture is known or changes, and when the
@@ -41,11 +40,9 @@ use lurq::{
 };
 
 use super::{
-    activity_page::page_and_strip,
     control::{Role, Said},
     icon::{Icon, icon},
     party_settings::primary_button,
-    stream_strip::{GAP, STRIP, StreamStrip, StreamStripProps},
     stream_view::{StreamInWindow, StreamInWindowProps, cell_id},
     surface::{FILL, surfaced},
     tokens,
@@ -53,14 +50,14 @@ use super::{
 use crate::{
     commands::Command,
     model::{
-        Arrangement, CanvasLayout, Cell, STRIP_TILES_FROM, StreamName, UNKNOWN_RATIO, UserId,
-        VoiceRoom, arrange, picture_ratio,
+        Arrangement, CanvasLayout, Cell, StreamName, UNKNOWN_RATIO, VoiceRoom, arrange,
+        picture_ratio,
     },
     msg,
     theme::{
         Animated, Enter, Exit, Surface, TextRole, Tokens, tokens::RADIUS_MENU, typography::text,
     },
-    view_model::{ShellModel, set_if_changed},
+    view_model::ShellModel,
 };
 
 mod leaving;
@@ -78,64 +75,16 @@ const WORDS_INSET: f32 = 24.0;
 /// from the first other size it has: a system may shrink it in steps.
 const COMES_BACK: Duration = Duration::from_secs(2);
 
-/// What has taken the place of the tiles of `room`: the page of an activity, or
-/// the streams that are watched, in a stage of `size`.
-pub(super) fn in_place_of_tiles(
-    model: &ShellModel,
-    room: &VoiceRoom,
-    (me, size): (UserId, (f32, f32)),
-) -> Option<Element> {
-    let page = model.activity_page();
-    let page = page.filter(|page| page.fills(model.switcher().view, room.id));
-    if let Some(page) = page {
-        return Some(page_and_strip(model, room, page, (me, size)).into());
-    }
-    let watched = [model.canvas(), model.popped_out()].concat();
-    let is_watched = watched.into_iter().any(|name| room.stream(name).is_some());
-    is_watched.then(|| canvas_and_strip(model, room, (me, size)).into())
-}
-
-/// The middle panel while streams of `room` are watched: the canvas and the
-/// strip, in a stage of `size`.
-fn canvas_and_strip(
-    model: &ShellModel,
-    room: &VoiceRoom,
-    (me, size): (UserId, (f32, f32)),
-) -> Column {
-    let canvas = StreamCanvasProps {
-        model: model.clone(),
-        room: room.clone(),
-        size: (size.0, (size.1 - STRIP - GAP).max(0.0)),
-    };
-    let strip = StreamStripProps {
-        model: model.clone(),
-        me,
-        room: room.clone(),
-        on_canvas: model.canvas(),
-        apart: model.popped_out(),
-        tiles_from: STRIP_TILES_FROM,
-        width: size.0,
-    };
-    // Named, both: a component without a key is another one whenever
-    // something before it has a component more or less.
-    let canvas = Element::component_keyed::<StreamCanvas>("stream-canvas", canvas);
-    let strip = Element::component_keyed::<StreamStrip>("stream-strip", strip);
-    Column::new()
-        .width(FILL)
-        .flex(1.0)
-        .spacing(GAP)
-        .child(canvas)
-        .child(strip)
-}
-
 #[derive(Clone, PartialEq)]
-struct StreamCanvasProps {
-    model: ShellModel,
-    room: VoiceRoom,
-    size: (f32, f32),
+pub(super) struct StreamCanvasProps {
+    pub(super) model: ShellModel,
+    pub(super) room: VoiceRoom,
+    pub(super) size: (f32, f32),
+    /// The pictures come beside something that is there already.
+    pub(super) comes: bool,
 }
 
-struct StreamCanvas {
+pub(super) struct StreamCanvas {
     model: ShellModel,
     laid_out: Mutex<LaidOut>,
     pictures: Arc<Pictures>,
@@ -289,9 +238,9 @@ impl Component for StreamCanvas {
     type Props = StreamCanvasProps;
 
     fn create(ctx: &mut Ctx) -> Self {
-        let model = ctx.props::<StreamCanvasProps>().model.clone();
+        let StreamCanvasProps { model, comes, .. } = ctx.props::<StreamCanvasProps>().clone();
         model.forget_the_passed_keyboard();
-        let pictures = Arc::new(Pictures::new());
+        let pictures = Arc::new(Pictures::new(comes));
         let under = Arc::clone(&pictures);
         ctx.watch(&model.watching_signal(), move |watching| {
             if watching.full_screen.is_some() {
@@ -309,7 +258,10 @@ impl Component for StreamCanvas {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
-        let StreamCanvasProps { model, room, size } = ctx.props::<StreamCanvasProps>().clone();
+        let props = ctx.props::<StreamCanvasProps>().clone();
+        let StreamCanvasProps {
+            model, room, size, ..
+        } = props;
         let mut streams = model.canvas();
         streams.retain(|name| room.stream(*name).is_some());
         let now = Instant::now();
@@ -329,7 +281,7 @@ impl Component for StreamCanvas {
         let camera_cells = cells.clone();
         let camera_cells = camera_cells.filter(|(_, cell)| has_camera_room(cell));
         let camera_cells = camera_cells.map(|(stream, _)| *stream).collect();
-        set_if_changed(&model.camera_cells_signal(), camera_cells);
+        model.canvas_is_drawn(|drawn| drawn.camera_cells = camera_cells);
 
         // Tab comes to one of them: where the keyboard was, or the first.
         let kept = self.pictures.kept.get();
@@ -341,7 +293,7 @@ impl Component for StreamCanvas {
         let mut canvas = Stack::new()
             .id("stream-canvas")
             .width(FILL)
-            .flex(1.0)
+            .height(FILL)
             .role(Role::Group)
             .called(msg::control_canvas())
             .keeps_leaving();

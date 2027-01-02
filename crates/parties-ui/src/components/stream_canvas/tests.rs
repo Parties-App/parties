@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::{
+    components::stream_strip::{GAP, STRIP},
     fixtures::{self, MIXED, Pictures},
     model::MAX_WATCHED,
     theme::metrics::main_panel,

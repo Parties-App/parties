@@ -1,5 +1,5 @@
-//! What opens the page of an activity, what has the middle of the room, and what
-//! closes it.
+//! What opens the page of an activity and what closes it. What lies beside it is in
+//! [`super::page_beside`].
 
 use super::party::give_page;
 use super::*;
@@ -124,7 +124,7 @@ impl Window {
         self.party(|party| in_lobby(party, Vec::new(), rows));
     }
 
-    fn watches(&self) -> Vec<u64> {
+    pub fn watches(&self) -> Vec<u64> {
         let streams = self.state().watching.streams;
         streams.iter().map(|stream| stream.owner.0).collect()
     }
@@ -244,77 +244,6 @@ fn a_start_opens_nothing_where_the_user_went_elsewhere() {
         window.go(Command::ShowRoom);
         assert_eq!(window.page(), None, "{at}");
     }
-}
-
-#[test]
-fn streams_make_room_for_a_page_and_come_back_when_it_closes() {
-    let mut window = trusting();
-    window.streams(2);
-    window.go(Command::WatchStream(UserId(21), StreamSource::Screen));
-    window.open_page(1);
-    assert_eq!((window.in_front(), window.watches()), (Some(1), vec![]));
-    window.press(ActivityCommand::Close(window.number()));
-    assert_eq!((window.page(), window.watches()), (None, vec![21]));
-    assert_eq!(window.wish(), None);
-
-    // One that ended meanwhile does not.
-    window.open_page(1);
-    window.streams(0);
-    window.press(ActivityCommand::Close(window.number()));
-    assert_eq!(window.watches(), [0; 0]);
-}
-
-/// They are of the party they were watched in: not behind another one, and not
-/// when that is in front again.
-#[test]
-fn what_a_page_took_the_place_of_goes_with_its_party() {
-    let mut window = trusting();
-    let other = session(9, 2, party_data("Old Guild"));
-    window.sources.sessions.push(other);
-    for is_back in [false, true] {
-        window.streams(1);
-        window.go(Command::ShowRoom);
-        window.go(Command::WatchStream(UserId(21), StreamSource::Screen));
-        window.open_page(1);
-        window.go(Command::ShowView(View::Party(PartyId(2))));
-        if is_back {
-            window.go(Command::ShowView(View::Party(PartyId(1))));
-        }
-        window.press(ActivityCommand::Close(window.number()));
-        assert!(window.view.watched.is_empty(), "{is_back}");
-        window.go(Command::ShowView(View::Party(PartyId(1))));
-    }
-}
-
-/// Nor do they come back for a turn when it goes with its channel.
-#[test]
-fn what_a_page_took_the_place_of_goes_with_its_channel() {
-    let mut window = trusting();
-    window.streams(1);
-    window.go(Command::WatchStream(UserId(21), StreamSource::Screen));
-    window.open_page(1);
-    window.is_in(STUDIO);
-    assert!(window.page().is_none() && window.view.watched.is_empty());
-}
-
-#[test]
-fn a_stream_puts_the_page_into_its_line_where_it_runs_on() {
-    let mut window = trusting();
-    window.streams(2);
-    window.open_page(1);
-    let number = window.number();
-    window.go(Command::WatchStream(UserId(22), StreamSource::Screen));
-    assert_eq!((window.in_front(), window.watches()), (None, vec![22]));
-    let wish = window.wish().expect("it runs on");
-    assert_eq!((wish.page, wish.seen), (number, false));
-    assert!(window.line(1).is_open, "the line leads back");
-
-    // The same page comes back, and the stream after it.
-    window.open_page(1);
-    assert_eq!((window.in_front(), window.number()), (Some(1), number));
-    assert!(window.wish().is_some_and(|wish| wish.seen));
-    window.press(ActivityCommand::Close(number));
-    assert_eq!(window.watches(), [22]);
 }
 
 #[test]

@@ -19,7 +19,7 @@ use super::video::video_kind;
 use super::wishes::room_on_show;
 use super::{front, show_party, voice};
 use crate::commands::Command;
-use crate::model::{CenterView, PartyId, StreamName, StreamView, UserId, View};
+use crate::model::{CanvasDrawn, CenterView, PartyId, StreamName, StreamView, UserId, View};
 
 /// Routes a command about a watched stream.
 pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -> Vec<Effect> {
@@ -44,6 +44,7 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
             if let Some(stream) = stream_of(name).filter(|_| on_show) {
                 view.watched.fill_screen(stream);
                 if view.watched.full_screen() == Some(stream) {
+                    view.pressed(Press::Stream);
                     view.close_menus();
                 }
             }
@@ -103,6 +104,13 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
 /// is nothing of it to watch.
 pub(in crate::live) fn stream_of((UserId(owner), source): StreamName) -> Option<StreamOf> {
     Some((owner, video_kind(source)?))
+}
+
+/// The window drew its canvas like this: what it has no room for is not received.
+pub fn canvas_drawn(view: &mut ViewState, drawn: CanvasDrawn) {
+    let cells = drawn.camera_cells.into_iter().filter_map(stream_of);
+    view.watched.take_camera_cells(cells.collect());
+    view.canvas_holds_both = drawn.holds_both;
 }
 
 fn with(name: StreamName, act: impl FnOnce(StreamOf)) {

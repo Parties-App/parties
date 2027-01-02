@@ -93,8 +93,11 @@ fn the_streams_of_the_room_lie_in_a_strip_under_the_page() {
     shell.click(&tiles[0]);
     let now = shell.model.snapshot();
     assert_eq!(now.watching.on_canvas().count(), 1, "a press watches it");
-    assert!(!shell.exists("activity-page"), "in the place of the page");
-    assert!(now.activities.page.is_some_and(|page| !page.on_canvas));
+    assert!(shell.exists("activity-page"), "beside the page");
+    let page = now.activities.page.expect("it is open");
+    assert!(page.on_canvas && !page.opened_last);
+    shell.key("Escape");
+    assert!(!shell.exists("activity-page"), "the tiles are there");
     shell.click(&format!("activity-{}", POKER.id));
     assert!(shell.exists("activity-page"), "its line leads back");
 }

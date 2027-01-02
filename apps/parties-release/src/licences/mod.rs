@@ -142,12 +142,25 @@ impl Product {
     #[must_use]
     pub fn title(self, target: &str) -> &'static str {
         match self {
-            Self::Client if has_an_installer(target) => "the Parties client and its installer",
-            Self::Client => "the Parties client",
+            Self::Client if has_an_installer(target) => {
+                "the Parties client and its installer,\nand the plugins that come with the Parties server"
+            }
+            Self::Client => "the Parties client\nand the plugins that come with the Parties server",
             Self::Server => "the Parties server and what comes with it",
             Self::Plugins => "the plugins that come with the Parties server",
             Self::Android => "the Parties client for Android",
             Self::Ios => "the Parties client for iOS",
+        }
+    }
+
+    /// What those parts of the plugins are built for that its bills do not name
+    /// and its notices do, because whoever has this product has or gets them. The
+    /// clients for phones run none (docs/architecture/21-plugins.md, section 13).
+    const fn plugin_parts(self) -> &'static [&'static str] {
+        match self {
+            Self::Server => &included::TARGETS,
+            Self::Client => &[plugin::CLIENT_TARGET],
+            Self::Plugins | Self::Android | Self::Ios => &[],
         }
     }
 
@@ -229,7 +242,7 @@ pub struct Papers {
 pub fn papers(product: Product, target: &str) -> Result<Papers, ReleaseError> {
     let beside = match product {
         Product::Client | Product::Server | Product::Ios => Vec::new(),
-        Product::Plugins => included::beside(target),
+        Product::Plugins => plugin::the_c_library(target).into_iter().collect(),
         Product::Android => beside_the_android_library()?,
     };
     papers_with(product, target, &beside)
@@ -282,13 +295,13 @@ fn papers_with(product: Product, target: &str, beside: &[Part]) -> Result<Papers
         }
         everything.add(linked);
     }
+    // Their bills are made once, where they are built, and not with the programs
+    // for each system.
+    let plugin_parts = product.plugin_parts();
+    everything.add(included::linked(&root, &ours, plugin_parts)?);
     let mut beside = beside.to_vec();
-    if product == Product::Server {
-        // Their bills are made once, where they are built, and not with the
-        // server for each system.
-        everything.add(included::linked(&root, &ours)?);
-        beside.extend(included::TARGETS.into_iter().flat_map(included::beside));
-    }
+    let c_libraries = plugin_parts.iter().copied();
+    beside.extend(c_libraries.filter_map(plugin::the_c_library));
     let parts = collect::parts(&everything, &toolchain, &beside)?;
     let page = if product.has_a_page() {
         let own = collect::read_text(&root.join("LICENSE"))?;

@@ -200,6 +200,8 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends cmake python3
       - run: python3 .github/scripts/set_version.py "$VERSION"
+      # The tests build plugins, and with RUSTUP_TOOLCHAIN nothing installs the targets of rust-toolchain.toml.
+      - run: rustup target add wasm32-wasip2 wasm32-unknown-unknown
       - name: Test
         run: cargo test --locked -p parties-serverd -p partiesctl
       # With debug information, which is then taken out of both: the one of the
@@ -486,11 +488,11 @@ jobs:
           docker exec server parties-server backup
           docker cp server:/usr/share/doc - | tar -t > documents
           grep -F parties-server/THIRD-PARTY-NOTICES.txt documents
-          # The plugins: these files and no other, of root, and anybody reads them.
-          docker cp server:/usr/share/parties-server/plugins "$RUNNER_TEMP/in-the-image"
-          bash .github/scripts/handover.sh check "$PLUGINS" "$RUNNER_TEMP/in-the-image"
+          # The plugins: of root, anybody reads them, and these files and no other.
           docker cp server:/usr/share/parties-server - | tar --numeric-owner -tv | tee plugins-listed
           if grep -vE '^(drwxr-xr-x|-rw-r--r--) 0/0 ' plugins-listed; then exit 1; fi
+          docker cp server:/usr/share/parties-server/plugins "$RUNNER_TEMP/in-the-image"
+          bash .github/scripts/handover.sh check "$PLUGINS" "$RUNNER_TEMP/in-the-image"
           docker stop server
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
       - id: digest

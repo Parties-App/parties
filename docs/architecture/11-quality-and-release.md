@@ -259,7 +259,7 @@ and runs in every test run from then on.
 
 | Control | Detail |
 |---|---|
-| Pinned toolchain and lockfile | `rust-toolchain.toml` and `Cargo.lock` are committed; updates are deliberate changes |
+| Pinned toolchain and lockfile | `rust-toolchain.toml` and `Cargo.lock` are committed; updates are deliberate changes. What is built in a container does not follow that file and names the version itself: the job `linux` of `server-packages.yml`, `client-linux-packages.yml` and `packaging/server/Dockerfile`. The first and the last name the two targets for plugins too, because they build some |
 | Licence allow-list | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode; MPL-2.0 case by case. Copyleft and proprietary licences need an explicit, recorded exception (see D-18) |
 | Advisories | `cargo deny` on every change of the dependencies and once a day (`deny.toml`, `.github/workflows/supply-chain.yml`). Written 2026-12-22 and **not run yet**. GitHub runs a daily job for the default branch only, so it begins with the cutover. The lock file of the Android client is checked too, by the same `deny.toml` (since 2026-12-25, not run yet); a schedule against the lockfile of the last release is still to be added when there is one. A crate in `vendor/` is, as far as we know, compared with no advisory: look at those by hand while the copy is here |
 | Dependency review | New direct dependencies are justified in the change that adds them; prefer widely used crates; avoid build scripts that download |
@@ -615,7 +615,10 @@ are made for the machine the command runs on, `android` for
 phones build for a computer too, without most of what a phone gets. `plugins`
 are those that come with the server, and it has to be told which part:
 `wasm32-wasip2` is the one for the server, `wasm32-unknown-unknown` the one for
-the clients. The notices of `server` have both parts in them already.
+the clients. The notices of `server` have both parts in them already, and those
+of `client` the second one: a client gets it from a server, without a text of its
+licences. That covers the poker of the same release and no other plugin. The
+bills of materials of the client do not name it.
 
 | Question | Answer |
 |---|---|

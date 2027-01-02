@@ -4,13 +4,15 @@
 //! Each has a `LICENSES.txt` in its own package ([`super::plugin`]). Whoever
 //! has the server has them too, so the notices beside it name what is in them
 //! as well, and each of their two parts has a bill of materials like a program.
+//! A client gets one of the parts from a server and no text with it, so the
+//! notices of the clients that run plugins name what is in that one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::collect::Part;
+use super::Program;
 use super::graph::{self, Linked};
-use super::{Program, plugin};
+use super::plugin::{CLIENT_TARGET, SERVER_TARGET};
 use crate::{ReleaseError, file};
 
 /// The folder of their workspace, below the root of the source tree.
@@ -23,27 +25,21 @@ pub(super) const INCLUDED: &[Program] = &[Program {
     binary: "app.parties.poker",
 }];
 
-/// What the two parts of a plugin are built for: the one that runs in the
-/// server, and the one the clients get from it.
-pub(super) const TARGETS: [&str; 2] = ["wasm32-wasip2", "wasm32-unknown-unknown"];
+/// What their two parts are built for.
+pub(super) const TARGETS: [&str; 2] = [SERVER_TARGET, CLIENT_TARGET];
 
-/// The crates of all of them, both parts of each.
-pub(super) fn linked(root: &Path, ours: &[PathBuf]) -> Result<Linked, ReleaseError> {
+/// The crates of all of them, in the parts for these `targets`.
+pub(super) fn linked(
+    root: &Path,
+    ours: &[PathBuf],
+    targets: &[&str],
+) -> Result<Linked, ReleaseError> {
     let packages: Vec<_> = INCLUDED.iter().map(|plugin| plugin.package).collect();
     let mut everything = Linked::default();
-    for target in TARGETS {
+    for target in targets {
         everything.add(graph::read(&root.join(WORKSPACE), ours, &packages, target)?);
     }
     Ok(everything)
-}
-
-/// What is in a part for `target` and is no crate.
-pub(super) fn beside(target: &str) -> Vec<Part> {
-    let has_a_c_library = target.contains("-wasi");
-    has_a_c_library
-        .then(plugin::the_c_library)
-        .into_iter()
-        .collect()
 }
 
 /// The version of a plugin. Its manifest says it, and its crate has none.
@@ -82,6 +78,20 @@ mod tests {
         notices.contains(&format!("\n{name}"))
     }
 
+    /// What stands in the list of some notices, each with its version.
+    fn names(notices: &str) -> Vec<&str> {
+        let (list, _) = notices.split_once("\n====").expect("a list");
+        // The name of an entry begins its line, and what is said of it does not.
+        let names: Vec<_> = list
+            .lines()
+            .skip_while(|line| !line.starts_with("then the texts"))
+            .skip(1)
+            .filter(|line| !line.is_empty() && !line.starts_with(' '))
+            .collect();
+        assert!(names.len() > 5, "{names:?}");
+        names
+    }
+
     #[test]
     fn the_notices_beside_the_server_name_what_is_in_its_plugins() {
         for target in [
@@ -91,23 +101,48 @@ mod tests {
         ] {
             let server = papers(Product::Server, target).expect("papers").notices;
             for papers in &*PAPERS {
-                let (list, _) = papers.notices.split_once("\n====").expect("a list");
-                // The name of an entry begins its line, and what is said of it does not.
-                let of_plugins = list
-                    .lines()
-                    .skip_while(|line| !line.starts_with("then the texts"));
-                let names: Vec<_> = of_plugins
-                    .skip(1)
-                    .filter(|line| !line.is_empty() && !line.starts_with(' '))
-                    .collect();
-                assert!(names.len() > 5, "{names:?}");
-                for name in names {
+                for name in names(&papers.notices) {
                     assert!(has(&server, &format!("{name}\n")), "{target}: {name}");
                 }
             }
             // In no program of the server, so nothing else brings it there.
             assert!(has(&server, "wasi-libc\n"));
         }
+    }
+
+    #[test]
+    fn a_client_that_runs_plugins_names_what_is_in_the_part_it_gets() {
+        let [_, part] = &*PAPERS;
+        for target in [
+            "x86_64-pc-windows-msvc",
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin",
+            "x86_64-unknown-linux-gnu",
+        ] {
+            let papers = papers(Product::Client, target).expect("papers");
+            for name in names(&part.notices) {
+                assert!(
+                    has(&papers.notices, &format!("{name}\n")),
+                    "{target}: {name}"
+                );
+            }
+            assert!(has(&papers.notices, "wit-bindgen "), "{target}");
+            // Of the other part, which stays in the server.
+            assert!(!has(&papers.notices, "wasi-libc"), "{target}");
+            let title = "and the plugins that come with the Parties server";
+            assert!(papers.notices.contains(title), "{target}");
+            // It does not come with the client, so no bill of the client names it.
+            for (name, bill) in &papers.boms {
+                assert!(!bill.contains("\"wit-bindgen\""), "{name}");
+            }
+        }
+        // No code of a plugin gets to an iPhone.
+        let phone = papers(Product::Ios, "aarch64-apple-ios").expect("papers");
+        assert!(!has(&phone.notices, "wit-bindgen "));
+    }
+
+    #[test]
+    fn only_the_part_in_the_server_has_a_c_library() {
         let [server_part, client_part] = &*PAPERS;
         assert!(has(&server_part.notices, "wasi-libc\n"));
         assert!(!has(&client_part.notices, "wasi-libc\n"));

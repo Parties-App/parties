@@ -8,7 +8,7 @@ use super::super::project::{selected_channel, stream_source};
 use super::super::source::{SessionSource, Sources};
 use super::super::view::{ViewState, WatchedStream};
 use super::route;
-use super::watched::{is_shared, stream_of};
+use super::watched::{is_shared, opens_a_stream, stream_of};
 use crate::model::{
     CanvasPlace, ChannelId, Direction, PartyPlace, Place, ShellState, StreamName, UserId,
 };
@@ -23,7 +23,9 @@ pub fn note_place(view: &mut ViewState, sources: &Sources, state: &ShellState) {
 }
 
 /// Goes back or forward: the commands of the way to the next place that is
-/// still there, each as if the user had sent it.
+/// still there, each as if the user had sent it. The streams of it are the one
+/// exception: nobody pressed them, so they come back behind what was opened last
+/// and take no start back.
 pub(super) fn travel(
     view: &mut ViewState,
     sources: &Sources,
@@ -51,7 +53,12 @@ pub(super) fn travel(
         view.watched.begin_canvas();
     }
     (place.way(selected, now).into_iter())
-        .flat_map(|command| route(view, sources, command, now_ms))
+        .flat_map(|command| {
+            if opens_a_stream(view, sources, &command) {
+                return Vec::new();
+            }
+            route(view, sources, command, now_ms)
+        })
         .collect()
 }
 

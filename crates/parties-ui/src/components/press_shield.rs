@@ -6,16 +6,20 @@
 //! then, on whichever button. This lies over that place of the window until no
 //! such press can come any more, or the pointer went elsewhere
 //! ([`ShellModel::pressed_elsewhere`]), and does nothing with it.
+//!
+//! The page of an activity has one of its own ([`PageShield`]), for the presses of the
+//! client that bring it under the pointer.
 
 use lurq::{
     app::{component::Component, ctx::Ctx, events::MouseEvent},
-    components::Row,
-    node::{Element, color::Color},
+    components::{Row, Stack},
+    core::{ElementRect, ElementRef, Signal},
+    node::{Element, HitTestBehavior, color::Color},
 };
 
-use super::swallow_press;
+use super::{surface::FILL, swallow_press};
 use crate::view_model::{
-    ShellModel,
+    ShellModel, set_if_changed,
     watched::{InWindow, SAME_PLACE_OF_A_FINGER},
 };
 
@@ -47,14 +51,60 @@ impl Component for PressShield {
         // This is drawn again with every move of its window.
         model.window_stands(window, &handle);
         let place = model.pressed_elsewhere(window).filter(is_near);
-        let Some((x, y)) = place else {
-            return Row::new().width(0.0).height(0.0);
-        };
-        Row::new()
-            .id("press-shield")
-            .absolute(x - to_edge, y - to_edge, 2.0 * to_edge, 2.0 * to_edge)
-            .background(Color::new(0, 0, 0, 0))
-            .on_mouse_down(swallow_press)
-            .on_click(|event: MouseEvent| event.stop_propagation())
+        match place {
+            Some(place) => over(place).id("press-shield"),
+            None => Row::new().width(0.0).height(0.0),
+        }
+    }
+}
+
+/// What lies over a place, as far around it as a second press may be, and takes the
+/// presses there.
+fn over((x, y): (f32, f32)) -> Row {
+    let to_edge = SAME_PLACE_OF_A_FINGER;
+    Row::new()
+        .absolute(x - to_edge, y - to_edge, 2.0 * to_edge, 2.0 * to_edge)
+        .background(Color::new(0, 0, 0, 0))
+        .on_mouse_down(swallow_press)
+        .on_click(|event: MouseEvent| event.stop_propagation())
+}
+
+/// Lies over all that a plugin draws, and takes what is the second half of a press the
+/// client had at that place ([`ShellModel::pressed_before_page`]). Beside the page it
+/// keeps nothing from anybody.
+pub(super) struct PageShield {
+    page: ElementRef,
+    /// Where that is laid out.
+    place: Signal<Option<ElementRect>>,
+}
+
+impl Component for PageShield {
+    type Props = ShellModel;
+
+    fn create(_ctx: &mut Ctx) -> Self {
+        Self {
+            page: ElementRef::new(),
+            place: Signal::new(None),
+        }
+    }
+
+    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+        let model = ctx.props::<ShellModel>().clone();
+        let to = self.place.clone();
+        self.page
+            .observe_rect_before_paint(move |rect| set_if_changed(&to, Some(rect)));
+        let pressed = model.pressed_before_page(|| ctx.window());
+        let shield = pressed.and_then(|(x, y)| {
+            let page = self.place.get()?;
+            let (x, y) = (x - page.x, y - page.y);
+            let is_on_it = (0.0..page.width).contains(&x) && (0.0..page.height).contains(&y);
+            is_on_it.then(|| over((x, y)).id("page-press-shield"))
+        });
+        Stack::new()
+            .ref_element(self.page.clone())
+            .width(FILL)
+            .height(FILL)
+            .hit_test(HitTestBehavior::ContentOnly)
+            .with_children(shield)
     }
 }

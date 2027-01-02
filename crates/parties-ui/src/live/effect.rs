@@ -40,7 +40,7 @@ pub use self::reports::{
 };
 pub use self::request::PartyRequest;
 pub use self::sound::RoomSound;
-pub use self::voice::{JoinEnd, RoomJoin};
+pub use self::voice::{JoinEnd, RoomJoin, VoiceRefusal};
 use super::files::NoPhoto;
 use super::licences::LicencesError;
 use super::source::SessionKey;
@@ -465,8 +465,8 @@ pub enum Outcome {
     },
     /// A join ended, whatever became of it.
     JoinVoice(JoinEnd),
-    /// A voice request (leave, unmute, undeafen) was refused.
-    VoiceRefused { failed: String, error: RequestError },
+    /// A request about the user's voice was refused.
+    VoiceRefused(VoiceRefusal),
     /// The identity was made; these are the words of its recovery phrase.
     IdentityCreated { words: Secret<Vec<String>> },
     /// The words of `phrase` were read: the fingerprint of the key they

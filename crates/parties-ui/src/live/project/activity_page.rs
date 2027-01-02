@@ -112,6 +112,7 @@ pub(super) fn open_page(view: &ViewState, sources: &Sources, now_ms: i64) -> Opt
         // It may go on for the others after this page is over.
         can_end: found.is_some_and(|found| may_end(data, found, now_ms)),
         on_canvas: page.in_front,
+        opened_last: page.opened_last,
         stands: match &page.stage {
             PageStage::Opening => PageStands::Opening,
             PageStage::GettingReady { done, waits } => PageStands::GettingReady {

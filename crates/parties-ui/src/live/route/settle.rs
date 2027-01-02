@@ -249,7 +249,7 @@ pub fn settle(
             }
             Vec::new()
         }
-        Outcome::JoinVoice(_) | Outcome::VoiceRefused { .. } => {
+        Outcome::JoinVoice(_) | Outcome::VoiceRefused(_) => {
             super::rooms::settle(view, outcome, now_ms);
             Vec::new()
         }

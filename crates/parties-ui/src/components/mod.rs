@@ -154,6 +154,7 @@ pub mod prompts;
 pub mod qr;
 mod report_dialog;
 mod room_block;
+mod room_canvas;
 mod room_members;
 pub mod room_stage;
 pub mod settings;

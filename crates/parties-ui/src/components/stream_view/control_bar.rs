@@ -187,10 +187,11 @@ const fn spacing(on: OnPicture) -> f32 {
     }
 }
 
-/// What the way back is called: the room is there again only after the last
-/// of the streams.
+/// What the way back is called: the tiles of the room are there again only after the
+/// last of the streams, and not beside the page of an activity.
 pub(super) fn back_name(model: &ShellModel) -> &'static str {
-    if model.watches_several() {
+    let has_page = model.activity_page().is_some_and(|page| page.on_canvas);
+    if model.watches_several() || has_page {
         msg::strip_stop()
     } else {
         msg::control_back_to_room()

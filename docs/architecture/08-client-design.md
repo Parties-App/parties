@@ -3483,6 +3483,15 @@ has four parts, three of them pure:
   the task to the board and not through the state, and what is done on it goes
   to the plugin without a turn, so neither redraws the window nor is in its
   state.
+  On the canvas it lies beside the pictures of streams
+  (`components/room_canvas.rs`): each of the two keeps its place in the tree
+  while the other comes and goes, so the page is not drawn anew and keeps the
+  keyboard. What is drawn where there is room for one is `model::OnCanvas`, of
+  which was opened last, from the state, and whether both have room, from the
+  window. Everything that fetches or draws asks that one rule. Counted on
+  2027-01-02, without a window: ten steps of a resize with two pictures draw
+  422 parts of the window, and 434 with a page beside them
+  (`tests/page_beside_streams.rs`).
 - **Reporting, and the page of the reports** ([07](07-server-management.md)
   section 12; drawn in
   [the specification](../design/specs/reports.md)). "Report" is in the menu of
@@ -3943,6 +3952,11 @@ has four parts, three of them pure:
     finger and a pen within 40 (`SAME_PLACE_OF_A_FINGER`). One that counts for
     nothing does not start the time anew, a pointer that went further ends it, and
     a press elsewhere counts at once. So "Add" on one tile and on the next both count.
+  - What a plugin draws on its page has no guard of its own, and may be under the
+    pointer after any press of the client: the last stream is left, a dialog closes,
+    the whole screen ends. So the place of every press that was not on the page
+    itself is kept as long, by where it is on the screen, and a shield over the page
+    takes the next one there (`view_model/watched/page_press.rs`, `press_shield.rs`).
   - A key is one press until it is let go, for the system repeats it as long as
     it is held and begins with that when it likes. The keyboard may be on any
     button by then, so this is a rule of the window and not of these buttons: the
@@ -4050,7 +4064,7 @@ has four parts, three of them pure:
   watched as a stream itself, and not in a cell of less than 480 by 210
   (`Cell::holds_camera`), unless the stream is alone on the canvas. Where the
   cells are laid out is where that is known: the canvas says which ones have
-  the room (`ShellModel::camera_cells_signal`), and a task of the driver has a
+  the room (`ShellModel::canvas_drawn_signal`), and a task of the driver has a
   turn take it. A camera has no
   sound, so nothing of it is kept in between. The picture is dragged
   with the pointer and never leaves the stream's area; let go, it goes
@@ -4714,13 +4728,14 @@ has four parts, three of them pure:
   the rule of Escape, one layer at a time; Forward does nothing under a
   layer. A place that is gone (a party that was left or is not connected, a
   deleted channel, a room the user is no longer in, a canvas whose streams all
-  ended) is passed, and so is a canvas of which no more is left than what is on show. Neither ever joins or leaves a room, connects, leaves a party or
+  ended) is passed, and so is a canvas of which no more is left than what is on show. The page of an activity is no part of a place and stays where it is, so going back from a canvas to the tiles takes off its streams one by one. The streams a place brings back were pressed by nobody: what was opened last of them and a page stays that, and what the user started opens all the same. Neither ever joins or leaves a room, connects, leaves a party or
   shares, and there is none before the first run is done. lurq's router is
   not used: it changes the view by itself, and here only a command does.
 - **A watched stream** is left without leaving the room by the first
   control of its bar (an arrow back) and by "Stop watching" in the strip; with the
   last one the tiles come back. The arrow is called "Stop watching" while others
-  are watched, and "Back to the room" on the last one
+  are watched or the page of an activity is on the canvas, and "Back to the room"
+  on the last one
   (`stream_view::control_bar::back_name`). Escape leaves the whole canvas;
   on the whole screen the first Escape goes back into the window and the
   second back to the tiles.
@@ -5140,7 +5155,7 @@ stop without a name.
 | The description of a party in its settings | Enter, Ctrl+Enter (Cmd+Enter) | A new line; saves |
 | The buttons in the strip under a stream | Left, Right, Home, End | Through the buttons of every tile, to the first and the last: one stop, which Tab enters at the first stream that is watched. Enter and Space press the button, the menu key opens the card of who shares |
 | A stream alone in the window | Tab, Shift+Tab | Bring its bar when they come to it, from before or after it, and go through it; it stays while the keyboard is in it |
-| Several streams in the window | Tab | Enters at the picture the keyboard was on last, else at the first; then through the bar of that picture, control by control, and on to the strip. Eight streams are nine stops at most, so the button that closes a card of diagnostics and the camera in a corner are none here: the bar has a button for the first, and the whole screen the second |
+| Several streams in the window | Tab | Enters at the picture the keyboard was on last, else at the first; then through the bar of that picture, control by control, and on to the strip. Eight streams are nine stops at most, so the button that closes a card of diagnostics and the camera in a corner are none here: the bar has a button for the first, and the whole screen the second. Where the page of an activity is beside them it comes after the pictures and before the strip |
 | | Arrows | To the nearest picture on that side, not round |
 | | Home, End | To the first and the last picture |
 | | Enter, Space | The picture on the whole screen |

@@ -13,13 +13,15 @@ use lurq::core::{ElementRef, Signal};
 
 use super::{ShellModel, set_if_changed};
 use crate::model::{
-    CenterView, SelfState, ShellState, StreamName, StreamView, UserId, View, VoiceRoom, Watching,
+    CanvasDrawn, CenterView, SelfState, ShellState, StreamName, StreamView, UserId, View,
+    VoiceRoom, Watching,
 };
 
 pub(crate) mod keyboard;
 mod opened;
 mod own_window;
 mod own_windows;
+mod page_press;
 mod pointer;
 mod presses;
 
@@ -87,15 +89,15 @@ pub(super) struct WatchedPlace {
     room: Signal<RoomOfVoice>,
     /// One for each watched stream, and none for others.
     held: Mutex<HashMap<StreamName, Held>>,
-    /// The streams whose cells were laid out large enough for a camera. Not
-    /// part of the state: it says what the window drew.
-    camera_cells: Signal<Vec<StreamName>>,
+    /// What the window drew of its canvas: no part of the state.
+    canvas_drawn: Signal<CanvasDrawn>,
     /// Where the tiles of the streams of the room are drawn.
     room_tiles: Mutex<HashMap<StreamName, ElementRef>>,
     /// The last press by a key, until the keyboard went where it leads.
     by_key: Mutex<Option<ByKey>>,
     keyboard: keyboard::Keyboard,
     presses: presses::Presses,
+    page_press: page_press::PagePress,
     pointer: pointer::Pointer,
     by_tap: opened::ByTap,
     own_windows: own_windows::OwnWindows,
@@ -111,11 +113,12 @@ impl WatchedPlace {
             held: Mutex::new(held.collect()),
             watching: Signal::new(state.watching.clone()),
             room: Signal::new(room),
-            camera_cells: Signal::new(Vec::new()),
+            canvas_drawn: Signal::new(CanvasDrawn::default()),
             room_tiles: Mutex::default(),
             by_key: Mutex::default(),
             keyboard: keyboard::Keyboard::new(),
             presses: presses::Presses::new(),
+            page_press: page_press::PagePress::new(),
             pointer: pointer::Pointer::new(),
             by_tap: opened::ByTap::new(),
             own_windows: own_windows::OwnWindows::new(),
@@ -302,11 +305,20 @@ impl ShellModel {
         self.inner.watched.held_of(stream).camera_drag
     }
 
-    /// Which streams have a cell on the canvas that is large enough for the
-    /// camera in its corner. The canvas writes it when it is laid out, and
-    /// the owner of the state asks for no camera beyond these.
-    pub fn camera_cells_signal(&self) -> Signal<Vec<StreamName>> {
-        self.inner.watched.camera_cells.clone()
+    /// How the canvas is drawn: which streams have a cell that is large enough for
+    /// the camera in its corner, and whether a page and pictures have room beside
+    /// each other. The canvas writes it when it is laid out, and the owner of the
+    /// state asks for no picture beyond that.
+    pub fn canvas_drawn_signal(&self) -> Signal<CanvasDrawn> {
+        self.inner.watched.canvas_drawn.clone()
+    }
+
+    /// The canvas is drawn with one part of that changed.
+    pub(crate) fn canvas_is_drawn(&self, change: impl FnOnce(&mut CanvasDrawn)) {
+        let signal = &self.inner.watched.canvas_drawn;
+        let mut drawn = signal.get_untracked();
+        change(&mut drawn);
+        set_if_changed(signal, drawn);
     }
 
     /// Whether more than one stream is watched, on the canvas or in windows

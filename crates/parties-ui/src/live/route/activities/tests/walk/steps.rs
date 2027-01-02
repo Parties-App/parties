@@ -5,9 +5,9 @@ use super::super::page::reconnecting;
 use super::super::party::give_page;
 use super::*;
 use crate::live::effect::{JoinEnd, RoomJoin};
-use crate::live::route::sessions_changed;
+use crate::live::route::{canvas_drawn, sessions_changed};
 use crate::live::view::PageEnd;
-use crate::model::{PageNumber, StreamSource, UserId};
+use crate::model::{CanvasDrawn, PageNumber, StreamName, StreamSource, UserId};
 use parties_core::{ConnectionState, PluginPageEnd};
 
 const OTHER_MAKER: &str = "Somebody Else";
@@ -33,6 +33,8 @@ pub(super) enum Step {
     IsBack(Party),
     /// The user is in the party by another session.
     Anew(Party),
+    /// The window has room on its canvas for a page and pictures, or for one.
+    HasRoom(bool),
     /// The task that runs the page says how far it is, or what said so of an older
     /// page comes late.
     Stands(u64, PageStage),
@@ -125,8 +127,8 @@ impl Walk {
                 room: RoomId(self.own_room(front)),
                 plugin: self.one_of(&PLUGINS).to_owned(),
             }),
-            37..52 => {
-                let source = StreamSource::Screen;
+            37..54 => {
+                let stream = (UserId(self.one_of(&SHARERS)), StreamSource::Screen);
                 let room = RoomId(self.one_of(&ROOMS));
                 let does = [
                     Command::ShowView(View::Party(id_of(party))),
@@ -140,13 +142,37 @@ impl Walk {
                     Command::JoinRoom(room),
                     Command::JoinRoom(room),
                     Command::LeaveRoom,
-                    Command::WatchStream(UserId(SHARER), source),
-                    Command::WatchStream(UserId(SHARER), source),
+                    Command::WatchStream(stream.0, stream.1),
+                    Command::WatchStream(stream.0, stream.1),
+                    Command::AddStream(stream),
+                    Command::AddStream(stream),
+                    Command::LeaveStream(stream),
+                    Command::PopOutStream(stream),
+                    Command::ReturnStream(stream),
+                    Command::ReturnStreams,
+                    Command::GoBack,
+                    Command::GoBack,
+                    Command::GoBack,
+                    Command::GoForward,
+                    Command::SetStreamFullscreen(Some(stream)),
+                    Command::SetStreamFullscreen(None),
                     Command::CloseStream,
+                    Command::ChooseShare(StreamSource::Camera),
+                    Command::CloseCameraMenu,
+                    Command::CloseCameraMenu,
+                    Command::JoinWithCode,
+                    Command::CancelJoin,
+                    Command::CancelJoin,
                 ];
-                Step::Do(self.one_of(&does))
+                Step::Do(match self.one_of(&does) {
+                    // Its tile has that button and neither "Watch" nor "Add".
+                    Command::WatchStream(..) | Command::AddStream(_) if self.is_apart(stream) => {
+                        Command::ReturnStream(stream)
+                    }
+                    command => command,
+                })
             }
-            52..74 => Step::Comes(self.dice.throw(3)),
+            54..74 => Step::Comes(self.dice.throw(3)),
             74..80 => Step::Begins(party, self.one_of(&PLUGINS), self.one_of(&ROOMS)),
             80..83 => {
                 let word = self.one_of(&[None, Some(true), Some(false)]);
@@ -161,8 +187,15 @@ impl Walk {
             89..91 => Step::IsBack(party),
             91..92 => Step::Anew(party),
             92..93 => Step::Waits(self.dice.throw(6) as i64),
+            93..95 => Step::HasRoom(self.dice.hits(50)),
             _ => Step::Stands(self.number().0, self.stage()),
         }
+    }
+
+    /// Whether the stream has a window of its own.
+    fn is_apart(&self, (UserId(owner), _): StreamName) -> bool {
+        let mut watched = self.window.view.watched.iter();
+        watched.any(|it| it.owner == owner && it.popped_out)
     }
 
     /// The channel the user is in there, or mostly so.
@@ -195,7 +228,7 @@ impl Walk {
         let mut outcomes = Vec::new();
         // Who looks at no party or has another dialog before them is on the way to no
         // page: nothing opens under that.
-        let has_dialog = self.window.view.prompt.is_some() && self.person.asked.is_none();
+        let has_dialog = self.has_dialog && self.person.asked.is_none();
         if has_dialog || !matches!(self.window.view.view, View::Party(_)) {
             self.person.wants = None;
         }
@@ -269,10 +302,21 @@ impl Walk {
                 // What they were about in the one before is over.
                 self.person.wants.take_if(|(of, _)| *of == party);
             }
+            Step::HasRoom(holds_both) => {
+                let drawn = CanvasDrawn {
+                    holds_both,
+                    ..CanvasDrawn::default()
+                };
+                canvas_drawn(&mut self.window.view, drawn);
+            }
             Step::Stands(page, stage) => outcomes.push(Outcome::ActivityPage {
                 page: PageNumber(page),
                 stage,
             }),
+        }
+        let is_left = self.person.left.is_some();
+        if is_left && self.person.left != self.voice_room() {
+            self.person.left = None;
         }
         let (view, sources) = (&mut self.window.view, &self.window.sources);
         let effects = sessions_changed(view, &before, sources, self.window.now);
@@ -343,7 +387,7 @@ impl Walk {
     fn comes(&mut self, late: Late) -> Option<Outcome> {
         match late {
             Late::Joined(number, is_in) => {
-                if self.person.way == Some(number) {
+                if self.person.way.is_some_and(|(press, ..)| press == number) {
                     self.person.way = None;
                     if !is_in {
                         self.person.wants = None;
@@ -404,9 +448,10 @@ impl Walk {
                     channel,
                     session,
                 }) => {
-                    self.person.way = Some(number);
                     self.window.sources.on_the_way = Some(session);
                     let party = party_of(PartyId(party));
+                    self.person.way = Some((number, party, channel));
+                    self.person.left = None;
                     let other = 1 - party;
                     let is_in = self.dice.hits(85);
                     let mut says = vec![Late::Joined(number, is_in)];

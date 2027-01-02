@@ -8,7 +8,8 @@
 //! ([`Place::way`]), so going back does to a draft, to a stream or to a
 //! role that is being changed what a press on the switcher or on a channel
 //! does, and never more: no command that joins or leaves a room, leaves a
-//! party or starts a share is among them.
+//! party or starts a share is among them. Going back is no press for a stream
+//! all the same: what was opened last of a page and the streams stays that.
 //!
 //! What lies over a place (a menu, a card, a dialog) is no place: going
 //! back closes that first (`ShellModel::go`).
@@ -17,7 +18,8 @@
 //! the canvas ([`CanvasPlace`]). A stream that is added to it, leaves it or
 //! ends changes that place and makes no other; "Watch", which puts another
 //! canvas in its stead, does, and going back brings the streams back that it
-//! replaced, without those that ended.
+//! replaced, without those that ended. The page of an activity on the canvas is no
+//! part of the place: going back or forward leaves it where it is.
 
 use std::collections::VecDeque;
 
@@ -119,15 +121,20 @@ impl CanvasPlace {
             return Vec::new();
         };
         if now.is_some_and(|now| now.has_streams_of(self)) {
-            // They are watched, and only the room has to come into view: a
-            // stream that is there already is not added a second time.
-            return vec![Command::AddStream(first)];
+            // They are watched, and only the room has to come into view.
+            return room_as_it_is().into();
         }
         let watch = Command::WatchStream(first.0, first.1);
         core::iter::once(watch)
             .chain(names.map(Command::AddStream))
             .collect()
     }
+}
+
+/// What brings the room into view with all that is on it. Pressed while it is on show
+/// its channel leads to the tiles.
+const fn room_as_it_is() -> [Command; 2] {
+    [Command::ShowChat, Command::ShowRoom]
 }
 
 impl Place {
@@ -178,9 +185,13 @@ impl Place {
         match part {
             PartyPlace::Chat(channel) if selected == Some(channel) => way.push(Command::ShowChat),
             PartyPlace::Chat(channel) => way.push(Command::SelectChannel(channel)),
-            // The first brings the room into view, with the stream that was
-            // watched there; the second goes from that to the tiles.
-            PartyPlace::Room(_) => way.extend([Command::ShowRoom, Command::ShowRoom]),
+            // Each stream goes by itself: the page of an activity, which is no
+            // place, stays.
+            PartyPlace::Room(_) => {
+                let streams = canvas.iter().flat_map(CanvasPlace::streams);
+                way.extend(room_as_it_is());
+                way.extend(streams.map(Command::LeaveStream));
+            }
             PartyPlace::Canvas(place) => way.extend(place.way(canvas)),
             PartyPlace::Settings(_) => {}
         }

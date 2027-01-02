@@ -128,6 +128,8 @@ strip-own-window = In its own window
 # watching this one.
 strip-add = Add
 strip-stop = Stop watching
+# The same in a button beside "Watch", which is narrower.
+strip-stop-short = Stop
 # Why "Add" does nothing.
 # $count (Number) - the most streams that can be watched at once
 strip-full = You watch { $count } streams. Stop one to add this.

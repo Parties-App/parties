@@ -8,7 +8,8 @@ use super::super::super::testing::plugins::{MUSIC, POKER};
 use super::super::super::testing::{JONAS, LOBBY, ME, MY_SESSION, NOW, data, party_data, session};
 use super::super::super::view::TimedToast;
 use super::super::{
-    pages_upkeep, rooms_upkeep, route as route_any, settle, stream_upkeep, write_through,
+    note_place, pages_upkeep, rooms_upkeep, route as route_any, settle, stream_upkeep,
+    write_through,
 };
 use super::*;
 use crate::commands::Command;
@@ -18,6 +19,7 @@ mod ending;
 mod lines;
 mod menu;
 mod page;
+mod page_beside;
 mod page_ends;
 mod page_trust;
 mod page_way;
@@ -40,6 +42,9 @@ struct Window {
     effects: Vec<Effect>,
     now: i64,
 }
+
+/// Something that becomes of a window.
+type Happens = fn(&mut Window);
 
 impl Window {
     fn open() -> Self {
@@ -129,6 +134,12 @@ impl Window {
     fn answers_start(&mut self, result: Result<(), RequestError>) {
         let (session, start) = self.asked_start();
         self.done(session, PluginDone::ActivityStarted(start, result));
+    }
+
+    /// The window remembers where it is, as at the end of every turn.
+    fn notes_the_place(&mut self) {
+        let state = self.state();
+        note_place(&mut self.view, &self.sources, &state);
     }
 
     fn state(&self) -> ShellState {

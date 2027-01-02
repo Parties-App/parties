@@ -107,7 +107,11 @@ fn a_picture_that_goes_takes_neither_the_pointer_nor_the_keyboard() {
     for what in ["stream-view", "stream-stop", "stream-bar"] {
         assert!(shell.tree.get_element_by_id(&gone(what)).is_none());
     }
-    let cells = shell.model.camera_cells_signal().get_untracked();
+    let cells = shell
+        .model
+        .canvas_drawn_signal()
+        .get_untracked()
+        .camera_cells;
     assert!(!cells.contains(&named[0]));
     shell.move_to((x + width * 0.4, y + height * 0.5));
     shell.move_to((x + width * 0.4 + 1.0, y + height * 0.5));

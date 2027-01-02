@@ -89,7 +89,7 @@ pub use self::stills::wanted_stills;
 pub use self::updates::{updates_told, updates_upkeep};
 pub(super) use self::video::shown;
 pub use self::video::stream_upkeep;
-pub(super) use self::watched::{camera_of, heard, stream_of};
+pub(super) use self::watched::{camera_of, canvas_drawn, heard};
 pub use self::wishes::{
     DiagnosticsWish, StreamWish, diagnostics_in_view, full_screen, shown_streams, stats_in_view,
     stream_wishes,

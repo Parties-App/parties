@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use parties_core::{Engine, RequestError, SessionHandle};
+use parties_core::{Engine, SessionHandle};
 
-use super::super::effect::{JoinEnd, Outcome, RoomJoin};
+use super::super::effect::{JoinEnd, Outcome, RoomJoin, VoiceRefusal};
 use super::super::route::{Flag, FlagSet};
 use super::super::source::{SessionKey, Sources};
 use super::{Shared, lock};
@@ -28,7 +28,10 @@ impl Shared {
             // It was given up meanwhile, and the room with it.
             None => Ok(()),
         };
-        // The window has them in the room before it hears that they arrived.
+        // The window has them in the room before it hears that they arrived: the
+        // server says where they are before it answers, and the session keeps that
+        // order. A press for a page counts on it (`route::activity_page::open`): one in
+        // the room they came from would open a page that goes at once.
         self.refresh_sessions(model);
         Outcome::JoinVoice(JoinEnd {
             number: join.number,
@@ -38,7 +41,10 @@ impl Shared {
 
     pub(super) async fn leave_room(engine: &Engine, session: SessionKey) -> Option<Outcome> {
         let result = Self::session(engine, session)?.leave_voice().await;
-        refused(msg::failed_leave_room(), result)
+        result
+            .err()
+            .map(VoiceRefusal::Leave)
+            .map(Outcome::VoiceRefused)
     }
 
     /// Tells the engine of a press of mute or deafen. The press is on its way
@@ -77,7 +83,10 @@ impl Shared {
             Flag::Mute => msg::failed_unmute_you(),
             Flag::Deafen => msg::failed_undeafen_you(),
         };
-        refused(failed, result)
+        result.err().map(|error| {
+            let failed = failed.to_owned();
+            Outcome::VoiceRefused(VoiceRefusal::Flag { failed, error })
+        })
     }
 
     /// Shows the user's flags as they are in every party: as the engine has
@@ -98,12 +107,4 @@ impl Shared {
     fn session(engine: &Engine, key: SessionKey) -> Option<SessionHandle> {
         engine.session(Self::session_id(engine, key)?)
     }
-}
-
-/// What to say of a request that ended.
-fn refused(failed: &str, result: Result<(), RequestError>) -> Option<Outcome> {
-    result.err().map(|error| Outcome::VoiceRefused {
-        failed: failed.to_owned(),
-        error,
-    })
 }

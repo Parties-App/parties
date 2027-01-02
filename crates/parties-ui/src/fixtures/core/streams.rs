@@ -151,6 +151,7 @@ fn with_camera(state: &mut ShellState, name: StreamName, change: impl FnOnce(&mu
 /// stays there.
 pub(super) fn leave_canvas(state: &mut ShellState) {
     state.watching.retain(|view| view.popped_out);
+    super::activities::put_away(state);
 }
 
 /// Puts a stream in the place of all that is on the canvas.
@@ -159,6 +160,7 @@ fn watch(state: &mut ShellState, name: StreamName) {
         return;
     }
     state.center = CenterView::Room;
+    super::activities::put_away(state);
     let watching = &mut state.watching;
     let alone = watching.on_canvas().map(StreamView::name).eq([name]);
     if alone || watching.get(name).is_some_and(|view| view.popped_out) {

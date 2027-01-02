@@ -11,7 +11,7 @@ use parties_core::PartError;
 use parties_core::limits::PART_TIME;
 use parties_plugin_api::limits::{MAX_ASSETS_LEN, MAX_FACE_LEN};
 use parties_proto::codes::StreamResetCode;
-use parties_proto::v2::{self, Plugin, StatusCode, download_reply, event};
+use parties_proto::v2::{self, Plugin, event};
 use parties_transport::StreamError;
 use parts_server::*;
 use support::{soon, wait_for};
@@ -170,7 +170,7 @@ async fn a_part_is_fetched_for_all_who_wait_and_no_longer_than_one_does() {
     drop((first, second));
     let stopped = fetch.until_stopped().await;
     assert_eq!(stopped, StreamError::Stopped(StreamResetCode::Cancelled));
-    // It did not fail: it may be asked for again at once.
+    // It did not fail: whoever wants it waits for no more than the pace.
     let mut again = stage.asks().await;
     Fetch::next(&stage.peer).await.gives(&assets).await;
     soon(again.ready()).await.expect("they come");
@@ -207,16 +207,7 @@ async fn a_part_goes_on_with_the_next_connection() {
 async fn a_refusal_is_told_and_does_not_last() {
     let mut stage = Stage::with_face(189, |_| {}).await;
     let mut asked = stage.asks().await;
-    let mut fetch = Fetch::next(&stage.peer).await;
-    fetch
-        .says(v2::DownloadReply {
-            kind: Some(download_reply::Kind::Refused(v2::Status {
-                code: StatusCode::NotFound.into(),
-                ..v2::Status::default()
-            })),
-        })
-        .await;
-    fetch.send.finish().expect("finished");
+    Fetch::next(&stage.peer).await.refuses().await;
     let error = soon(asked.ready()).await.expect_err("there is none");
     assert!(matches!(error, PartError::NotSent(_)), "{error}");
     stage.has_not(&error).await;

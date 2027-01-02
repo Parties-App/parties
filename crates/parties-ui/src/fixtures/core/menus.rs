@@ -12,6 +12,7 @@ pub(super) fn close_menus(state: &mut ShellState) {
     state.home_menu = None;
     state.activities.menu = None;
     state.activities.line_menu = None;
+    state.activities.page_menu = false;
     state.profile_card = None;
     state.profile.picture_menu = None;
 }

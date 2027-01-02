@@ -1,11 +1,14 @@
 //! What plugins run in the voice rooms of the party of the fixtures, and the
 //! menu "Activities" with a row in each way a row stands.
 
+pub mod pages;
+
 use super::{NIGHT_SHIFT, Pictures, ROOM_GENERAL, ROOM_LATE_NIGHT, glass_room};
 use crate::{
     model::{
-        Activities, ActivityLine, ActivityMenu, ActivityRef, ActivityRow, ActivityStanding,
-        Confirm, ConfirmAction, Prompt, RoomActivities, RoomId, ShellState,
+        Activities, ActivityLine, ActivityMenu, ActivityPage, ActivityRef, ActivityRow,
+        ActivityStanding, Confirm, ConfirmAction, PageNumber, PageStands, Prompt, RoomActivities,
+        RoomId, ShellState,
     },
     msg,
 };
@@ -151,6 +154,26 @@ pub fn many_activity_rows() -> Vec<ActivityRow> {
     activity_rows().into_iter().take(2).chain(more).collect()
 }
 
+/// The page of this activity, open in the middle of the room.
+pub fn open_page(state: &ShellState, activity: ActivityRef) -> Option<ActivityPage> {
+    let before = state.activities.page.as_ref();
+    let number = before.map_or(0, |page| page.number.0);
+    let (room, line) = state.activities.line(activity)?;
+    let rows = activity_rows();
+    let row = rows.iter().find(|row| row.activity == Some(activity.id));
+    Some(ActivityPage {
+        number: PageNumber(number + 1),
+        activity,
+        room: room.room,
+        name: row.map_or_else(|| line.text.clone(), |row| row.name.clone()),
+        picture: None,
+        started_by: "tuxick".to_owned(),
+        can_end: line.can_end,
+        on_canvas: true,
+        stands: PageStands::Open,
+    })
+}
+
 fn room((room, name): (RoomId, &str), lines: Vec<ActivityLine>) -> RoomActivities {
     RoomActivities {
         room,
@@ -165,6 +188,8 @@ pub fn line(activity: ActivityRef, text: &str, can_end: bool) -> ActivityLine {
         picture: None,
         text: text.to_owned(),
         can_end,
+        can_open: true,
+        is_open: false,
     }
 }
 
@@ -183,5 +208,6 @@ pub fn row(name: &str, line: &str, standing: ActivityStanding) -> ActivityRow {
         picture: None,
         line: line.to_owned(),
         standing,
+        can_open: standing == ActivityStanding::Runs,
     }
 }

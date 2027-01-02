@@ -28,9 +28,8 @@ Source: `design/plugins.mazok`, frames:
 Components are in the same file, in its kit. "Window / ...", "Settings menu", "Phone", "Stream picture" and "Face" are the surroundings and no design of them. The
 people, plugins, tracks and covers in the drawing are invented.
 
-**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, and, without anything that opens a page, the line under a voice channel, the button
-and the menu "Activities" and "End for everybody" from the menu of the line. So a press on a line does nothing yet, a row of what runs has no "Open", no line has a speaker (nothing plays yet), and the question before the end leaves out how
-to leave alone. Not built: the frame, what it says, its question and its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
+**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, the line under a voice channel, the button and the menu "Activities", and a page alone on the canvas: its frame, what the frame says, the question before the first opening and the one after an unexpected end.
+No line has a speaker, for nothing plays yet. Not built, and not shown as if it were: a page beside pictures, a second page, one in a window of its own or on the whole screen, its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
 
 Brief: what document 21 asks for in its section 10, and the two first plugins: "poker around the table" and "music, now and next".
 
@@ -512,6 +511,28 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
   pressed and all of it shows, it stays on the button "Activities", and Escape closes.
 - **A line comes and goes** as the row of a member under the channel does, with its motion (`Enter::Row`, `Exit::Row`).
 - **The menu of a line** is 244 wide.
+
+### As built: the page in its frame
+
+- **The question before the first opening** has the sentence of foreign plugins for every plugin. The one for our own waits until a package comes with the server's release and there is a hash to know it by.
+- **What the frame says beyond the table:** where there is no room for the page (too many are open, the plugin takes none now, no memory for its code) it is "There is no room for it now. Try again in a moment." with "Try again". A link to the plugin that
+  was given up is "stopped answering". Nothing is offered to press while the page could not be opened anyway.
+- **Whoever ends it for everybody** has their own page closed, whatever its frame said by then, and the frame says nothing to them. When somebody else does while the page is over for another reason, the frame says that from then on, as in the
+  table: "`<who>` ended `<name>`" with its text and "Close".
+- **A page that did not arrive** offers "Try again" only where that can help. What would be as wrong the next time (its files are broken, are of another plugin or break a rule) is "It does not work on this computer." without a button. One press
+  is one new try, and the frame says at once that the page is made ready.
+- **While nobody hears a press** the page stays at 0.52 and is no stop of Tab either, and no letter reaches a field in it: from the loss of the connection until the page is live again. When the party starts the plugin again, the frame says
+  "Getting `<name>` ready" with "Starting again." in the place of the sentence, and has no bar: nobody knows how long it takes, and what was made ready is not made ready once more.
+- **"End for everybody"** stays in the bar while the activity is there, also when the page is over for this user.
+- **The line of a page that is over** is not lit, and is a button where the page can be opened anew.
+- **The keyboard** goes to the frame when the button or the field that had it is gone, and from there with Tab into the bar. It shows no ring there, for nothing in it can be pressed.
+  Where the page only broke off, it goes back to the same button or field, with the caret where it was, once the page is live again, unless the user went elsewhere or it is gone.
+- **A page that closes** goes at once, as the last stream on the canvas does: the exit of a stream is for one among several, and a page is alone here.
+- **The last press decides what has the canvas**, and nothing opens under a question. Four cases are not so yet, all of them when the next press comes before the party has answered: the line of a page right after "Leave" in the same channel opens a
+  page that closes at once; a page opens behind a dialog that is no question, as the share dialog and the camera menu; a stream that was just given the whole screen loses it to a page that was started before; and a stream pressed on the way back
+  to a page in the same channel is covered by the page. They are corrected with the next piece of the frame.
+- **The sizes.** 688 by 448 in the smallest window is the page under its bar; with the bar and its line the frame is 688 by 492, and 1108 by 752 at 1440 by 900, both without the list of members.
+- **The card that asks for a key** lies in the side panel, so it is never over a page.
 
 ## Behaviour
 

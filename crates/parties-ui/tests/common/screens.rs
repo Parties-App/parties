@@ -47,7 +47,7 @@ pub const SIZES: [(u32, u32); 9] = [
 
 /// The ids of what keeps the keyboard while it is open, the topmost first: a
 /// press beside it, or Escape, closes it, and nothing else is in reach.
-const LAYERS: [&str; 15] = [
+const LAYERS: [&str; 16] = [
     "list-popup",
     "message-menu",
     "picture-menu",
@@ -59,6 +59,7 @@ const LAYERS: [&str; 15] = [
     "home-party-menu",
     "activity-menu",
     "activity-line-menu",
+    "activity-page-menu",
     "emoji-picker",
     "dialog-layer",
     "picture-viewer",

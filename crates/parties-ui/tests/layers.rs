@@ -11,13 +11,13 @@ use lurq::app::events::MouseButton;
 use parties_ui::{
     Command,
     fixtures::{
-        self, CHANNEL_CLIPS, MESSAGE_SARA, Pictures, ROOM_GENERAL, glass_camera_menu, glass_crop,
-        glass_join, glass_key_changed, glass_key_dialog, glass_music_menu, glass_share,
-        glass_shell, glass_stream, glass_trust,
+        self, CHANNEL_CLIPS, MESSAGE_SARA, Pictures, ROOM_GENERAL, activities::pages,
+        glass_camera_menu, glass_crop, glass_join, glass_key_changed, glass_key_dialog,
+        glass_music_menu, glass_share, glass_shell, glass_stream, glass_trust,
     },
     model::{
-        AdminChannel, ChatItem, Dialog, HotkeyAction, Layer, MessageId, Popup, Prompt,
-        SettingsPage, ShellState, WayOut,
+        AdminChannel, ChatItem, Dialog, HotkeyAction, Layer, MessageId, PageStands, PartyId, Popup,
+        Prompt, SettingsPage, ShellState, WayOut,
     },
 };
 
@@ -516,4 +516,20 @@ fn focused(shell: &Harness) -> Option<String> {
         .tree
         .focused_element()
         .and_then(|element| element.id().map(str::to_owned))
+}
+
+/// Another party may have a voice channel with the number of the one in front: its
+/// page is neither drawn there nor what Escape is for.
+#[test]
+fn a_page_of_another_party_is_no_layer() {
+    for is_here in [true, false] {
+        let mut shown = pages::glass_activity_page(&Pictures::none(), PageStands::Open);
+        let page = shown.activities.page.as_mut().expect("a page");
+        if !is_here {
+            page.activity.party = PartyId(777);
+        }
+        let mut shell = Harness::with(shown);
+        assert_eq!(layers(&shell).contains(&Layer::Stream), is_here);
+        assert_eq!(shell.exists("activity-page"), is_here);
+    }
 }

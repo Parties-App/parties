@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use parties_core::{EngineConfig, SessionHandle};
 use parties_plugin_api::Package;
@@ -28,6 +29,9 @@ use super::support::{Client, Peer, TestServer, soon, wait_for};
 /// What the server has, by the hash it is asked for.
 type Files = Arc<Mutex<BTreeMap<Bytes, Bytes>>>;
 
+/// What was asked for, and when.
+type Asks = Arc<Mutex<Vec<(Bytes, Instant)>>>;
+
 /// This version of the plugin: its page, and a picture of its own.
 pub fn edition(turn: u64) -> TestPlugin {
     without_page(turn).with_page(sketch().to_vec())
@@ -42,6 +46,7 @@ pub struct Stage {
     pub peer: Peer,
     pub member: SessionHandle,
     files: Files,
+    asks: Asks,
     sides: mpsc::UnboundedReceiver<Side>,
     _server: TestServer,
 }
@@ -49,7 +54,7 @@ pub struct Stage {
 impl Stage {
     /// The first version of the plugin runs, and so does its activity.
     pub async fn new(seed: u8, config: EngineConfig) -> Self {
-        let files = Files::default();
+        let (files, asks) = (Files::default(), Asks::default());
         let ready = Ready {
             plugins: vec![puts(&files, &edition(0))],
             ..playing()
@@ -59,12 +64,14 @@ impl Stage {
         let session = client.join(&server).await;
         let peer = server.peer().await;
         let (tells, sides) = mpsc::unbounded_channel();
-        tokio::spawn(serves(peer.connection.clone(), Arc::clone(&files), tells));
+        let has = (Arc::clone(&files), Arc::clone(&asks));
+        tokio::spawn(serves(peer.connection.clone(), has, tells));
         Self {
             member: client.engine.session(session).expect("the session"),
             client,
             peer,
             files,
+            asks,
             sides,
             _server: server,
         }
@@ -83,6 +90,28 @@ impl Stage {
             running.is_some_and(|running| **running == plugin)
         })
         .await;
+    }
+
+    /// The server does not find the code of the plugin for now. Gives back what
+    /// has it there again.
+    pub fn loses_the_code(&self) -> impl FnOnce() + use<> {
+        let state = self.member.state();
+        let code = state.plugins.running[MUSIC].code.as_ref().expect("code");
+        let (name, files) = (code.sha512.clone(), Arc::clone(&self.files));
+        let code = files.lock().expect("nobody failed").remove(&name);
+        let code = code.expect("it was there");
+        move || {
+            files.lock().expect("nobody failed").insert(name, code);
+        }
+    }
+
+    /// When the code of the plugin was asked for.
+    pub fn code_asked(&self) -> Vec<Instant> {
+        let state = self.member.state();
+        let code = state.plugins.running[MUSIC].code.as_ref().expect("code");
+        let asks = self.asks.lock().expect("nobody failed");
+        let of_code = asks.iter().filter(|(name, _)| *name == code.sha512);
+        of_code.map(|(_, at)| *at).collect()
     }
 
     /// The next page the client asks for, which the plugin takes.
@@ -121,7 +150,11 @@ fn puts(files: &Files, plugin: &TestPlugin) -> Plugin {
     }
 }
 
-async fn serves(connection: Connection, files: Files, pages: mpsc::UnboundedSender<Side>) {
+async fn serves(
+    connection: Connection,
+    (files, asks): (Files, Asks),
+    pages: mpsc::UnboundedSender<Side>,
+) {
     while let Ok(incoming) = connection.accept_stream().await {
         let Ok((kind, send, recv)) = incoming.accept().await else {
             return;
@@ -134,8 +167,16 @@ async fn serves(connection: Connection, files: Files, pages: mpsc::UnboundedSend
         }
         assert_eq!(kind, StreamType::Download);
         let fetch = Fetch::of(send, recv).await;
-        let file = files.lock().expect("nobody failed")[&fetch.sha512].clone();
-        tokio::spawn(async move { fetch.gives(&file).await });
+        let asked = (fetch.sha512.clone(), Instant::now());
+        asks.lock().expect("nobody failed").push(asked);
+        let file = files.lock().expect("nobody failed");
+        let file = file.get(&fetch.sha512).cloned();
+        tokio::spawn(async move {
+            match file {
+                Some(file) => fetch.gives(&file).await,
+                None => fetch.refuses().await,
+            }
+        });
     }
 }
 

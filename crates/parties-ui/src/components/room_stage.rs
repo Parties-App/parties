@@ -43,7 +43,7 @@ use super::{
     icon_button,
     person_tile::{LEAST_HEIGHT, person_id, person_tile},
     stage_grid::{in_the_middle, row_height, width_of, with_a_stream},
-    stream_canvas::canvas_and_strip,
+    stream_canvas::in_place_of_tiles,
     stream_picture::stream_picture,
     surface::{FILL, surfaced},
     tokens,
@@ -205,16 +205,16 @@ impl Component for RoomStage {
         let header = header(&tokens, &model, room, stage_size.1);
         stage = stage.child(header);
 
-        // Streams that are watched take the place of the tiles.
-        let watched = [model.canvas(), model.popped_out()].concat();
-        let watched = watched.into_iter().any(|name| room.stream(name).is_some());
+        // A page, and streams that are watched, take the place of the tiles.
+        let canvas = in_place_of_tiles(&model, room, (me.user, size));
+        let watched = canvas.is_some();
         self.follows.draws(room, watched);
-        let body: Element = match watched {
-            true => canvas_and_strip(&model, room, (me.user, size)).into(),
-            false if room.streams.len() >= GRID_FROM => {
+        let body: Element = match canvas {
+            Some(canvas) => canvas,
+            None if room.streams.len() >= GRID_FROM => {
                 streams_grid(&tokens, &model, room, me.user, size.1)
             }
-            false => {
+            None => {
                 let tiles = tiles(room);
                 let name = |tile: &Tile<'_>| match tile {
                     Tile::Person(member) => person_id(member),

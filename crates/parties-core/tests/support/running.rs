@@ -196,6 +196,7 @@ pub fn wanted(activity_id: u64) -> RunPage {
         activity_id,
         context: context(),
         all_the_same: None,
+        only: None,
     }
 }
 

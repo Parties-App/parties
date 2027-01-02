@@ -95,7 +95,7 @@ async fn whoever_waits_for_the_compiler_is_told_after_a_while() {
     let compiler = Arc::new(Compiler::start(held, processor, Turns::default()).expect("a thread"));
     let compile = |code: u8| {
         let compiler = Arc::clone(&compiler);
-        async move { in_time(&compiler, vec![code]).await }
+        async move { in_time(&compiler, vec![code], &watch::Sender::new(false)).await }
     };
     let first = tokio::spawn(compile(1));
     let begun = tokio::task::spawn_blocking(move || entered.recv());
@@ -112,6 +112,45 @@ async fn whoever_waits_for_the_compiler_is_told_after_a_while() {
     leave.send(()).expect("it waits");
     tokio::time::resume();
     assert_eq!(compile(3).await, Ok(()));
+}
+
+/// Whoever asks is told that the compiler works on something else, for as long
+/// as it does and no longer, and not when it is their turn at once.
+#[tokio::test]
+async fn whoever_waits_behind_another_is_told_so() {
+    let (enter, entered) = channel();
+    let (leave, left) = channel::<()>();
+    let held = move |_: &[u8]| {
+        enter.send(()).expect("somebody waits");
+        left.recv().expect("somebody lets it go");
+        Ok(())
+    };
+    let processor = Arc::new(Mutex::new(Processor::new(100, Instant::now())));
+    let compiler = Arc::new(Compiler::start(held, processor, Turns::default()).expect("a thread"));
+    let compile = || {
+        let (compiler, waits) = (Arc::clone(&compiler), watch::Sender::new(false));
+        let told = waits.subscribe();
+        let work = async move { in_time(&compiler, vec![0], &waits).await };
+        (tokio::spawn(work), told)
+    };
+    let (first, told_first) = compile();
+    let entered = tokio::task::spawn_blocking(move || {
+        entered.recv().expect("it is compiled");
+        entered
+    });
+    let entered = entered.await.expect("no panic");
+    let (second, mut told_second) = compile();
+    let waits = told_second.wait_for(|waits| *waits).await;
+    assert!(*waits.expect("it goes on"));
+    leave.send(()).expect("it waits");
+    let works = told_second.wait_for(|waits| !*waits).await;
+    assert!(!*works.expect("it goes on"));
+    entered.recv().expect("it is compiled");
+    leave.send(()).expect("it waits");
+    assert_eq!(first.await.expect("no panic"), Ok(()));
+    assert_eq!(second.await.expect("no panic"), Ok(()));
+    // Nobody was before the first.
+    assert!(!told_first.has_changed().unwrap_or(false));
 }
 
 /// Whoever holds something with the code knows by it how long the compiler is at

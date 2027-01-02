@@ -46,7 +46,7 @@ mod lanes;
 pub(crate) mod link;
 pub(crate) mod media;
 mod pages;
-mod parts;
+pub(crate) mod parts;
 pub(crate) mod pictures;
 mod plugins;
 mod reader;

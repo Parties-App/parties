@@ -502,8 +502,9 @@ pub use parts::{
 pub use pictures::{Picture, PictureError, PictureHash, PictureLookup, PictureUpdate};
 pub use platform::{HeadlessPlatform, PlatformServices};
 pub use plugin_page::{
-    Acted, CodeFault, CodeStage, PageCodeName, PageContext, PageMember, PageSound, PluginPage,
-    PluginPageEnd, PluginPageNews, PluginPageState, RunPage, RunPageError, UnexpectedEnd,
+    Acted, CodeFault, CodeStage, PageCodeName, PageContext, PageHand, PageMember, PageSound,
+    PluginPage, PluginPageEnd, PluginPageNews, PluginPageState, RunPage, RunPageError,
+    UnexpectedEnd,
 };
 pub use plugins::{
     AddPluginError, AddStep, InstalledPlugin, PluginFile, PluginFileError, PluginList,

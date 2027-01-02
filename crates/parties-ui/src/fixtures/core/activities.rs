@@ -4,8 +4,11 @@
 use super::menus::close_menus;
 use crate::{
     commands::ActivityCommand,
-    fixtures::activities::{activity_rows, end_question, menu},
-    model::{ActivityRef, ActivityStanding, Confirm, ConfirmAction, Prompt, ShellState},
+    fixtures::activities::{activity_rows, end_question, menu, open_page},
+    model::{
+        ActivityPage, ActivityRef, ActivityStanding, CenterView, Confirm, ConfirmAction,
+        PageNumber, PageStands, Prompt, ShellState,
+    },
     msg,
 };
 
@@ -35,19 +38,77 @@ pub(super) fn handle(state: &mut ShellState, command: ActivityCommand) {
             state.activities.line_menu = can_end.then_some(activity);
         }
         ActivityCommand::End(activity) => state.prompt = Some(end_question(activity)),
+        ActivityCommand::Open(activity) => {
+            close_menus(state);
+            let opened = open_page(state, activity);
+            show(state, opened);
+        }
+        ActivityCommand::OpenPageMenu(_) => {
+            close_menus(state);
+            state.activities.page_menu = state.activities.page.is_some();
+        }
+        ActivityCommand::Close(page) => {
+            if state
+                .activities
+                .page
+                .as_ref()
+                .is_some_and(|it| it.number == page)
+            {
+                show(state, None);
+            }
+        }
+        ActivityCommand::OpenAgain { page, .. } => {
+            let open = state.activities.page.clone();
+            if let Some(open) = open.filter(|open| open.number == page) {
+                let again = ActivityPage {
+                    number: PageNumber(page.0 + 1),
+                    stands: PageStands::Open,
+                    ..open
+                };
+                show(state, Some(again));
+            }
+        }
+        // No plugin runs here.
+        ActivityCommand::Act { .. } => {}
     }
 }
 
-/// "End for everybody" in the question.
+/// This page has the middle of the room from now on, or none.
+fn show(state: &mut ShellState, page: Option<ActivityPage>) {
+    if page.is_some() {
+        state.watching.streams.clear();
+        state.center = CenterView::Room;
+    }
+    let open = page.as_ref().map(|page| page.activity);
+    let rooms = state.activities.rooms.iter_mut();
+    for line in rooms.flat_map(|room| &mut room.lines) {
+        line.is_open = open == Some(line.activity);
+    }
+    state.activities.page = page;
+}
+
+/// A page goes from the middle of the room into its line.
+pub(super) fn put_away(state: &mut ShellState) {
+    if let Some(page) = &mut state.activities.page {
+        page.on_canvas = false;
+    }
+}
+
+/// "End for everybody" and "Open" in their questions.
 pub(super) fn accept(state: &mut ShellState) {
-    if let Some(Prompt::Confirm(Confirm {
-        action: ConfirmAction::EndActivity(activity),
-        ..
-    })) = &state.prompt
-    {
-        let activity = *activity;
-        state.prompt = None;
-        end(state, activity);
+    if let Some(Prompt::Confirm(Confirm { action, .. })) = &state.prompt {
+        match *action {
+            ConfirmAction::EndActivity(activity) => {
+                state.prompt = None;
+                end(state, activity);
+            }
+            ConfirmAction::OpenActivity(activity) => {
+                state.prompt = None;
+                let opened = open_page(state, activity);
+                show(state, opened);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -56,4 +117,8 @@ fn end(state: &mut ShellState, activity: ActivityRef) {
         room.lines.retain(|line| line.activity != activity);
     }
     state.activities.rooms.retain(|room| !room.lines.is_empty());
+    state
+        .activities
+        .page
+        .take_if(|page| page.activity == activity);
 }

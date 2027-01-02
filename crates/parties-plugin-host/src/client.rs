@@ -17,18 +17,22 @@ mod imports;
 mod life;
 mod open;
 
+use std::pin::pin;
 use std::sync::{Arc, LazyLock};
 
 use parties_plugin_api::limits::MAX_CODE_LEN;
 use parties_plugin_api::{ApiVersion, ComponentError, check_client};
+use tokio::sync::watch;
 use tokio::time::timeout;
 use wasmtime::component::Linker;
 
 use self::calls::Calls;
 use crate::bindings::client::ClientPartPre;
-use crate::compiler::{self, CompileError, Compiler, Turns};
+use crate::compiler::{self, CompileError, Compiler, Compiling, Turns};
 use crate::engine::{self, HostError, Tasks};
-use crate::limits::{COMPILING_CLIENT, MAX_CLIENTS_COMPILED_LEN, MAX_HOST_PAGES};
+use crate::limits::{
+    COMPILER_TURN_SOON, COMPILING_CLIENT, MAX_CLIENTS_COMPILED_LEN, MAX_HOST_PAGES,
+};
 use crate::meter::Machine;
 use crate::pool::{Pool, Reservation};
 use crate::processor::half_of_the_machine;
@@ -153,10 +157,24 @@ impl PageHost {
         &self,
         code: impl AsRef<[u8]> + Send + 'static,
     ) -> Result<PageCode, LoadError> {
+        self.load_telling(code, &watch::Sender::new(false)).await
+    }
+
+    /// The same, and `waits` says while it lasts whether the compiler works on
+    /// something else first.
+    ///
+    /// # Errors
+    ///
+    /// As of [`load`](Self::load).
+    pub async fn load_telling(
+        &self,
+        code: impl AsRef<[u8]> + Send + 'static,
+        waits: &watch::Sender<bool>,
+    ) -> Result<PageCode, LoadError> {
         if code.as_ref().len() > MAX_CODE_LEN {
             return Err(LoadError::TooLarge);
         }
-        in_time(&self.compiler, code).await
+        in_time(&self.compiler, code, waits).await
     }
 }
 
@@ -164,11 +182,28 @@ impl PageHost {
 async fn in_time<T: Send + 'static>(
     compiler: &Compiler<T, LoadError>,
     code: impl AsRef<[u8]> + Send + 'static,
+    waits: &watch::Sender<bool>,
 ) -> Result<T, LoadError> {
-    let compiling = timeout(COMPILING_CLIENT, compiler.begin(code)).await;
+    let compiling = timeout(COMPILING_CLIENT, turn(compiler, code, waits)).await;
     let compiling = compiling.map_err(|_| LoadError::Busy)??;
     let compiled = timeout(COMPILING_CLIENT, compiling.result()).await;
     compiled.map_err(|_| LoadError::TooSlow)?
+}
+
+/// Waits for the turn of this code, and says so when that is not at once.
+async fn turn<T: Send + 'static>(
+    compiler: &Compiler<T, LoadError>,
+    code: impl AsRef<[u8]> + Send + 'static,
+    waits: &watch::Sender<bool>,
+) -> Result<Compiling<T, LoadError>, LoadError> {
+    let mut begins = pin!(compiler.begin(code));
+    if let Ok(begun) = timeout(COMPILER_TURN_SOON, &mut begins).await {
+        return begun;
+    }
+    waits.send_replace(true);
+    let begun = begins.await;
+    waits.send_replace(false);
+    begun
 }
 
 fn compile(linker: &Linker<Calls>, room: &Arc<Pool>, code: &[u8]) -> Result<PageCode, LoadError> {

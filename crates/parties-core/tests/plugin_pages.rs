@@ -11,10 +11,10 @@ mod support;
 
 use core::time::Duration;
 
-use parties_core::plugin_page::drawing::Picture;
+use parties_core::plugin_page::drawing::{Action, Picture};
 use parties_core::{
-    Acted, DisconnectReason, EngineConfig, PluginPageEnd, PluginPageState, RemovalKind,
-    RunPageError, ServerRef, SessionState,
+    Acted, DisconnectReason, EngineConfig, PageCodeName, PluginPageEnd, PluginPageState,
+    RemovalKind, RunPage, RunPageError, ServerRef, SessionState,
 };
 use parties_perm::Permissions;
 use parties_proto::limits::MAX_OPEN_PAGES;
@@ -276,6 +276,68 @@ async fn an_update_has_the_page_run_with_the_newer_parts() {
     let bare = "[activity]\nchannels = [\"text\"]\nopens = \"nothing\"\n";
     party.updates(&that_obeys("1.4.0", bare), "1.4.0").await;
     assert_eq!(page.ends().await, PluginPageEnd::NoPage);
+    party.server.shutdown().await;
+}
+
+/// Whoever said yes to one version has said nothing of the next: of that
+/// nothing is fetched and nothing runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_that_is_wanted_of_one_version_ends_with_it() {
+    let party = Party::new(146).await;
+    let now = |party: &Party| {
+        let running = party.member.state().plugins.running.clone();
+        PageCodeName::of(running.values().next().expect("it runs")).expect("it has a page")
+    };
+    let first = now(&party);
+    let only = |only| RunPage {
+        only: Some(only),
+        ..wanted(party.activity)
+    };
+    let opens = |code| Drawer::of(party.member.run_page(only(code))).expect("a page");
+    let mut page = opens(first);
+    page.is_open().await;
+    page.states.clear();
+
+    // The same code with another picture is another version too.
+    let newer = plugin("1.1.0", sketch().to_vec(), 2);
+    party.updates(&newer, "1.1.0").await;
+    assert_eq!(page.ends().await, PluginPageEnd::Updated);
+    assert!(!page.states.iter().any(is_fetched), "{:?}", page.states);
+
+    // An answer that comes late is about the version it was given for.
+    party
+        .updates(&plugin("1.2.0", sketch_of(1), 2), "1.2.0")
+        .await;
+    let mut late = opens(first);
+    assert_eq!(late.ends().await, PluginPageEnd::Updated);
+    assert!(!late.states.iter().any(is_fetched), "{:?}", late.states);
+    opens(now(&party)).is_open().await;
+    party.server.shutdown().await;
+}
+
+fn is_fetched(state: &PluginPageState) -> bool {
+    matches!(
+        state,
+        PluginPageState::Fetching { .. } | PluginPageState::Preparing
+    )
+}
+
+/// What a person does goes through a hand that somebody else has, for as long
+/// as the page is the one it was taken of.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hand_acts_while_somebody_waits_for_the_page() {
+    let party = Party::new(147).await;
+    let mut page = Drawer::opens(&party.member, party.activity).await;
+    let hand = page.page.hand();
+    let seen = format!("{} pressed press", party.member.state().user_id);
+    let (acted, ()) = tokio::join!(
+        async { hand.act(Action::Pressed("press".to_owned())) },
+        page.shows(&seen),
+    );
+    assert_eq!(acted, Acted::Told);
+    page.page.stop().await;
+    let late = hand.act(Action::Pressed("press".to_owned()));
+    assert_eq!(late, Acted::Refused);
     party.server.shutdown().await;
 }
 

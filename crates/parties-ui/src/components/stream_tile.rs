@@ -4,7 +4,8 @@
 //!
 //! Under the pointer and the keyboard it has the buttons for the stream
 //! ([`buttons`]): "Watch" and "Add", "Stop watching" where the stream is
-//! watched, "Bring it back" where it is in a window of its own. A press beside
+//! watched, with "Watch" before it where a page has the room of it on the canvas,
+//! "Bring it back" where it is in a window of its own. A press beside
 //! them does nothing, for one that missed "Add" must not put the other
 //! streams away. While nothing is on the canvas there is nothing to put away,
 //! and the whole tile is "Watch".
@@ -74,6 +75,8 @@ pub(super) fn stream_id((owner, source): StreamName) -> String {
 pub(super) enum Shown {
     No,
     Here,
+    /// The page of an activity has the room there is on the canvas.
+    WithoutRoom,
     InItsOwnWindow,
 }
 
@@ -85,7 +88,8 @@ pub(super) struct Kept {
     pub(super) tile: ElementRef,
     /// "Watch", "Stop watching" and "Bring it back" are one button.
     pub(super) button: ElementRef,
-    pub(super) add: ElementRef,
+    /// "Add", and "Stop watching" where the first is "Watch".
+    pub(super) second: ElementRef,
     /// The pointer is on the tile, whether or not it went there.
     pub(super) hovered: Signal<bool>,
 }
@@ -95,14 +99,14 @@ impl Kept {
         Self {
             tile: ElementRef::new(),
             button: ElementRef::new(),
-            add: ElementRef::new(),
+            second: ElementRef::new(),
             hovered: Signal::new(false),
         }
     }
 
     /// Whether the keyboard is on one of the buttons.
     pub(super) fn has_focus(&self) -> bool {
-        self.button.focus_signal().get_untracked() || self.add.focus_signal().get_untracked()
+        self.button.focus_signal().get_untracked() || self.second.focus_signal().get_untracked()
     }
 }
 
@@ -166,12 +170,16 @@ impl Component for StreamTile {
         let id = stream_id(own);
         let on_show = *shown != Shown::No;
         let act = match shown {
-            Shown::No => Act::Watch,
+            Shown::No | Shown::WithoutRoom => Act::Watch,
             Shown::Here => Act::Stop,
             Shown::InItsOwnWindow => Act::Return,
         };
-        let can_add = !on_show && props.beside_others;
-        let ringed = self.follow_the_keyboard(ctx, kept, act, can_add);
+        let second = match shown {
+            Shown::No if props.beside_others => Some(Act::Add),
+            Shown::WithoutRoom => Some(Act::Stop),
+            _ => None,
+        };
+        let ringed = self.follow_the_keyboard(ctx, kept, act, second);
         // Each is read whatever the others say, for each to bring a render.
         let (hovered, opened) = (
             kept.hovered.get(),
@@ -180,7 +188,7 @@ impl Component for StreamTile {
         let pointed_at = !model.waits_for_a_move() && hovered;
         let offered = pointed_at || opened || ringed.is_some();
         let full = msg::strip_full(MAX_WATCHED);
-        let refused = (act == Act::Watch && !props.has_room_on_canvas).then_some(&*full);
+        let refused = (*shown == Shown::No && !props.has_room_on_canvas).then_some(&*full);
         // Nothing would be put away: the whole tile is "Watch".
         let anywhere = !on_show && !props.beside_others && refused.is_none();
 
@@ -228,7 +236,9 @@ impl Component for StreamTile {
         let words = match shown {
             _ if offered => None,
             Shown::No => None,
-            Shown::Here => Some(("watching", Icon::Watching, msg::strip_watching())),
+            Shown::Here | Shown::WithoutRoom => {
+                Some(("watching", Icon::Watching, msg::strip_watching()))
+            }
             Shown::InItsOwnWindow => Some(("own-window", Icon::PopOut, msg::strip_own_window())),
         };
         if let Some((what, glyph, words)) = words {
@@ -251,15 +261,15 @@ impl Component for StreamTile {
                 ringed: ringed == Some(act),
             },
         ));
-        if can_add {
+        if let Some(second) = second {
             buttons = buttons.child(self.button(
                 &tokens,
                 &props,
-                (Act::Add, &kept.add),
+                (second, &kept.second),
                 Stands {
-                    refused: (!props.has_room).then_some(&*full),
+                    refused: (second == Act::Add && !props.has_room).then_some(&*full),
                     seen: offered,
-                    ringed: ringed == Some(Act::Add),
+                    ringed: ringed == Some(second),
                 },
             ));
         }
@@ -299,15 +309,21 @@ impl StreamTile {
     }
 
     /// The button of the tile the ring of the keyboard is on. The whole tile
-    /// comes into view with a button the ring comes to, and when "Add" goes
+    /// comes into view with a button the ring comes to, and when the second goes
     /// from under it, it goes to the other button.
-    fn follow_the_keyboard(&self, ctx: &Ctx, kept: &Kept, act: Act, can_add: bool) -> Option<Act> {
-        let (button, add) = (kept.button.focus_visible(), kept.add.focus_visible());
-        if add && !can_add {
+    fn follow_the_keyboard(
+        &self,
+        ctx: &Ctx,
+        kept: &Kept,
+        act: Act,
+        second: Option<Act>,
+    ) -> Option<Act> {
+        let (button, on_second) = (kept.button.focus_visible(), kept.second.focus_visible());
+        if on_second && second.is_none() {
             ctx.focus_visible(&kept.button);
         }
-        let now = match (button, add) {
-            (_, true) if can_add => Some(Act::Add),
+        let now = match (button, on_second) {
+            (_, true) if second.is_some() => second,
             (false, false) => None,
             _ => Some(act),
         };
@@ -327,11 +343,15 @@ impl StreamTile {
         stands: Stands<'_>,
     ) -> Element {
         let id = stream_id((props.stream.owner, props.stream.source));
-        let is_add = act == Act::Add;
+        let (name, is_first) = match act {
+            Act::Add => ("add", false),
+            Act::Stop if props.shown == Shown::WithoutRoom => ("stop", false),
+            _ => ("button", true),
+        };
         let mut button = buttons::button(tokens, props, act, stands)
-            .id(format!("{id}-{}", if is_add { "add" } else { "button" }))
+            .id(format!("{id}-{name}"))
             .ref_element(place.clone())
-            .focus_entry(props.is_entry && !is_add);
+            .focus_entry(props.is_entry && is_first);
         if stands.refused.is_none() {
             button = button.on_click(press(props, act));
         }

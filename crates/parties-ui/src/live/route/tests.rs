@@ -7,7 +7,7 @@ use parties_core::{ConnectionState, DisconnectReason, Removal, RemovalKind, Requ
 use parties_perm::Permissions;
 use parties_proto::v2::{self, ChannelKind, delete_overwrite, overwrite::Target};
 
-use super::super::effect::{Answer, Connected, Outcome, PageKind, Rows};
+use super::super::effect::{Answer, Connected, Outcome, PageKind, Rows, VoiceRefusal};
 use super::super::project::project;
 use super::super::source::SessionKey;
 use super::super::testing::{
@@ -235,12 +235,12 @@ fn a_refused_voice_request_becomes_a_notice() {
     settle(
         &mut view,
         &sources,
-        Outcome::VoiceRefused {
+        Outcome::VoiceRefused(VoiceRefusal::Flag {
             failed: "Could not join the room.".to_owned(),
             error: RequestError::LimitExceeded {
                 message: String::new(),
             },
-        },
+        }),
         NOW,
     );
     assert_eq!(

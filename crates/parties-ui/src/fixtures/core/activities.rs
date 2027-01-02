@@ -73,10 +73,9 @@ pub(super) fn handle(state: &mut ShellState, command: ActivityCommand) {
     }
 }
 
-/// This page has the middle of the room from now on, or none.
+/// This page is on the canvas from now on, or none.
 fn show(state: &mut ShellState, page: Option<ActivityPage>) {
     if page.is_some() {
-        state.watching.streams.clear();
         state.center = CenterView::Room;
     }
     let open = page.as_ref().map(|page| page.activity);
@@ -85,6 +84,13 @@ fn show(state: &mut ShellState, page: Option<ActivityPage>) {
         line.is_open = open == Some(line.activity);
     }
     state.activities.page = page;
+}
+
+/// The user pressed a stream: it was opened after the page.
+pub(super) fn stream_opened(state: &mut ShellState) {
+    if let Some(page) = &mut state.activities.page {
+        page.opened_last = false;
+    }
 }
 
 /// A page goes from the middle of the room into its line.

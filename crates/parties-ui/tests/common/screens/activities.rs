@@ -7,7 +7,8 @@ use parties_ui::{
     fixtures::{
         Pictures,
         activities::pages::{
-            glass_activity_page, glass_activity_page_and_strip, glass_activity_trust, page_stands,
+            glass_activity_page, glass_activity_page_and_strip, glass_activity_page_beside,
+            glass_activity_trust, page_stands,
         },
         activities::{
             POKER, activity_rows, activity_rows_of_every_kind, glass_activities,
@@ -48,6 +49,12 @@ pub(super) fn screens() -> Vec<Screen> {
         screen(
             "activity page, over streams",
             glass_activity_page_and_strip(&none, 2),
+        ),
+        // One picture: of several only one has its bar, and `keyboard.rs` knows
+        // a control by its node. Several are in `page_beside_streams.rs`.
+        screen(
+            "activity page, beside a stream",
+            glass_activity_page_beside(&none, (3, 1)),
         ),
         page_menu(),
         long(page_menu()),

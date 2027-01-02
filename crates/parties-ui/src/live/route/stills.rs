@@ -9,9 +9,9 @@
 //! - *the tiles of the room*, while nothing is watched: of every stream of
 //!   others nobody opened. A stream the window watches has a live picture
 //!   there;
-//! - *the strip* under the watched streams, once the room has two streams and
-//!   so something to switch to: of every stream of others, the one that is
-//!   watched too. No stream is watched for the strip.
+//! - *the strip* under the watched streams and the page of an activity, where the
+//!   room has enough streams for tiles ([`strip_tiles_from`]): of every stream of
+//!   others, the one that is watched too. No stream is watched for the strip.
 //!
 //! The stills of the user's own streams are made here and not fetched: the
 //! engine has them.
@@ -24,7 +24,7 @@ use super::super::source::Sources;
 use super::super::view::ViewState;
 use super::front;
 use super::wishes::room_in_view;
-use crate::model::STRIP_TILES_FROM;
+use crate::model::strip_tiles_from;
 
 /// The streams whose still the window draws right now, at most
 /// [`MAX_SHOWN_STILLS`]. None while nobody can see them: on another view, in
@@ -50,9 +50,11 @@ pub fn wanted_stills(view: &ViewState, sources: &Sources) -> Vec<StreamKey> {
             tiles.push(stream);
         }
     }
-    let in_the_strip = !view.watched.is_empty();
+    let page = view.activities.pages.open();
+    let has_page = page.is_some_and(|page| page.in_front);
+    let in_the_strip = has_page || !view.watched.is_empty();
     let covered = view.watched.full_screen().is_some();
-    if covered || (in_the_strip && tiles.len() < STRIP_TILES_FROM) {
+    if covered || (in_the_strip && tiles.len() < strip_tiles_from(has_page)) {
         return Vec::new();
     }
     tiles

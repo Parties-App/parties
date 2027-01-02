@@ -25,7 +25,8 @@
 //! window it was in, or open one where it was, and its second half then lands
 //! in another: there any button may be under it, so that whole place takes no
 //! press for as long ([`ShellModel::pressed_elsewhere`]). The windows of
-//! streams press through [`super::own_window`].
+//! streams press through [`super::own_window`]. The page of an activity, in which
+//! any button of its plugin may be, is such a place too ([`super::page_press`]).
 
 use std::{
     collections::HashMap,
@@ -66,7 +67,7 @@ pub(crate) enum InWindow {
 
 /// A window, and where on the screen it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Standing {
+pub(super) struct Standing {
     window: InWindow,
     /// Its top left corner, in physical pixels.
     corner: (f32, f32),
@@ -128,7 +129,7 @@ pub(super) struct Place {
 }
 
 impl Place {
-    const fn of(event: &MouseEvent, standing: Standing) -> Self {
+    pub(super) const fn of(event: &MouseEvent, standing: Standing) -> Self {
         Self {
             kind: event.pointer_kind,
             at: (event.x, event.y),
@@ -138,15 +139,32 @@ impl Place {
 
     /// Where it is in the window at `other`.
     fn seen_from(self, other: Standing) -> (f32, f32) {
-        let own = self.standing;
-        if own.window == other.window {
+        if self.standing.window == other.window {
             return self.at;
         }
+        self.on_screen_from(other)
+    }
+
+    /// The same by where the two are on the screen, also where they are one window
+    /// that moved.
+    pub(super) fn on_screen_from(self, other: Standing) -> (f32, f32) {
+        let own = self.standing;
         let seen = |at: f32, corner: f32, from: f32| (corner + at * own.scale - from) / other.scale;
         (
             seen(self.at.0, own.corner.0, other.corner.0),
             seen(self.at.1, own.corner.1, other.corner.1),
         )
+    }
+
+    /// Whether the pointer, which is at `other` by now, went away from this place on
+    /// the screen. Where its window moved meanwhile, it was to a few pixels.
+    pub(super) fn is_left_on_screen_by(self, other: Self) -> bool {
+        if self.standing == other.standing {
+            return self.is_left_by(other);
+        }
+        let at = self.on_screen_from(other.standing);
+        let apart = (at.0 - other.at.0).hypot(at.1 - other.at.1);
+        self.kind != other.kind || apart > SAME_PLACE_OF_A_FINGER
     }
 
     /// Whether `other` is of another pointer or in another place. The system
@@ -208,7 +226,7 @@ impl Presses {
         }
     }
 
-    fn standing(&self, window: InWindow) -> Standing {
+    pub(super) fn standing(&self, window: InWindow) -> Standing {
         let known = lock(&self.standing).get(&window).copied();
         known.unwrap_or(Standing::unknown(window))
     }
@@ -477,6 +495,7 @@ impl ShellModel {
             }
         });
         *lock(&presses.ends) = Some(ends);
+        self.time_page_press(ctx);
     }
 
     /// [`Presses::has_pressed`] in the main window.

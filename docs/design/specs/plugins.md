@@ -28,8 +28,8 @@ Source: `design/plugins.mazok`, frames:
 Components are in the same file, in its kit. "Window / ...", "Settings menu", "Phone", "Stream picture" and "Face" are the surroundings and no design of them. The
 people, plugins, tracks and covers in the drawing are invented.
 
-**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, the line under a voice channel, the button and the menu "Activities", and a page alone on the canvas: its frame, what the frame says, the question before the first opening and the one after an unexpected end.
-No line has a speaker, for nothing plays yet. Not built, and not shown as if it were: a page beside pictures, a second page, one in a window of its own or on the whole screen, its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
+**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, the line under a voice channel, the button and the menu "Activities", and a page on the canvas, alone and beside the pictures of streams: its frame, what the frame says, the question before the first opening and the one after an unexpected end.
+No line has a speaker, for nothing plays yet. Not built, and not shown as if it were: a second page, one in a window of its own or on the whole screen, its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
 
 Brief: what document 21 asks for in its section 10, and the two first plugins: "poker around the table" and "music, now and next".
 
@@ -527,12 +527,41 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 - **The line of a page that is over** is not lit, and is a button where the page can be opened anew.
 - **The keyboard** goes to the frame when the button or the field that had it is gone, and from there with Tab into the bar. It shows no ring there, for nothing in it can be pressed.
   Where the page only broke off, it goes back to the same button or field, with the caret where it was, once the page is live again, unless the user went elsewhere or it is gone.
-- **A page that closes** goes at once, as the last stream on the canvas does: the exit of a stream is for one among several, and a page is alone here.
-- **The last press decides what has the canvas**, and nothing opens under a question. Four cases are not so yet, all of them when the next press comes before the party has answered: the line of a page right after "Leave" in the same channel opens a
-  page that closes at once; a page opens behind a dialog that is no question, as the share dialog and the camera menu; a stream that was just given the whole screen loses it to a page that was started before; and a stream pressed on the way back
-  to a page in the same channel is covered by the page. They are corrected with the next piece of the frame.
+- **A page that closes** goes at once, as the last stream on the canvas does, and so does one beside pictures: they take its column at once, as they take the place of a stream that left.
+- **The last press decides**, in whatever order the presses come and however late the party answers them, and nothing opens under a dialog, whichever it is. Who left the channel, or is on the way to another, is where they are going: the line of a page in
+  the channel they left joins it again.
 - **The sizes.** 688 by 448 in the smallest window is the page under its bar; with the bar and its line the frame is 688 by 492, and 1108 by 752 at 1440 by 900, both without the list of members.
 - **The card that asks for a key** lies in the side panel, so it is never over a page.
+
+### As built: a page beside the pictures
+
+- **The widths.** With a gap of 8 the column is 400 on a canvas from 888 on, 340 from 828 on, and below that there is room for one of the two. At 1440 by 900 the canvas is 1108 (400 for the page, 700 for the pictures), and 832 with the members
+  open (340 and 484); in the smallest window it is 688 or 412, so one of the two is there; at 2560 by 1440 it is 2228 or 1952 (400). The same width is always the same canvas, whichever way the window came to it.
+- **Each press does what it says and leaves the other alone:**
+
+  | Press | The page | The pictures |
+  |---|---|---|
+  | The line of the page, "Open", "Try again", a start of one's own that opens | comes | stay; a stream that had the whole screen is back in the window |
+  | "Watch" | stays | only this stream |
+  | "Add" | stays | this one too |
+  | "Stop watching", and the arrow in the bar of a stream, which is called that beside a page too | stays | without this one |
+  | "Close", "End for everybody" | goes | stay, with the whole canvas |
+  | Escape, and a press on the channel that is on show | goes into its line and runs on | none: the tiles are back |
+  | Back and Forward | stays: a page is no place of theirs | the streams of the place, behind the page where that was opened last and there is no room for both |
+
+- **"Opened last"** is said by presses only: for the page its line, "Open", "Try again" and a start of one's own; for the pictures "Watch", "Add", "Bring it back" and the whole screen of a stream. A change of the size of the window changes nothing of it, and neither
+  do "Stop watching", "Close", Back and Forward.
+- **What has no room stays open.** The sound of a stream goes on and nothing of its picture is fetched; a page runs on and nothing of it is drawn. Both are back by themselves when there is room. The way to a page without room is its line, which is lit.
+  A page has no tile in the strip.
+- **A page that is over needs its room.** One that ends where a stream has all of it is closed, as one in its line is, and the notice says who ended it. One that was over on show is closed too when it gives its room to a stream, by a press or as the window
+  gets narrower: what its frame says would come back long after it happened. Its line opens it anew where there is one. The menu behind the three dots closes whenever the page is not drawn.
+- **A double click does not reach the plugin with its second half.** A press that takes away what lay over the page, or makes the page larger, may leave the pointer on a button of it: "Stop watching", the way out of the whole screen, a dialog that closes. For
+  half a second the page takes no press at that place, to 4 px for a mouse that stays there and 40 px for a finger. Everywhere else on the page, for a pointer that went elsewhere, and for two quick presses on the page itself nothing is kept from it.
+- **A stream without room** says "Watching" in its tile, as one that is there, and has two buttons: "Watch", which brings it alone, and "Stop", the short word of "Stop watching", which the tile of 206 has no room for beside the first. The tiles of the other streams have "Watch" and "Add".
+- **The strip** has a tile for every stream while a page is on the canvas, also for a single one that is watched: it is the only way to a stream without room, and a tile that was pressed stays where it is.
+- **Behind a stream on the whole screen** the page keeps its place and its size, and does not hear of the size of the monitor.
+- **The keyboard.** Tab goes over the pictures, the page and the strip. Who is in the page stays there when a picture comes beside it or goes. When what has the keyboard is not drawn any more for want of room, the keyboard goes to what has the canvas.
+- **Motion.** A picture that comes beside a page comes as beside another picture, and one that goes fades. The page has its new width at once. With less motion all is at once.
 
 ## Behaviour
 

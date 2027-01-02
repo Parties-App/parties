@@ -91,9 +91,10 @@ use super::limits::{MAX_KEPT_DRAFTS, MAX_PAGE_ROWS};
 use super::pictures::PicturesView;
 use super::updates::UpdatesView;
 use crate::model::{
-    AdminChannel, CenterView, History, Hotkeys, JoinDialog, KeyDialog, Licences, ListField,
-    MentionQuery, MentionTarget, Onboarding, OwnPictureMenu, PartySettingsPage, PictureCrop,
-    Prompt, ReplyDraft, Secret, SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
+    AdminChannel, CanvasDrawn, CenterView, History, Hotkeys, JoinDialog, KeyDialog, Licences,
+    ListField, MentionQuery, MentionTarget, Onboarding, OwnPictureMenu, PartySettingsPage,
+    PictureCrop, Prompt, ReplyDraft, Secret, SettingsPage, ShareKind, TrustDialog, View,
+    VoiceBlockMenu,
 };
 
 pub use self::music::{MusicPick, MusicTarget};
@@ -352,6 +353,8 @@ pub struct ViewState {
     pub licences: Option<Licences>,
     /// The streams of the room the user watches.
     pub watched: WatchedStreams,
+    /// The canvas has room for a page beside pictures, as the window drew it last.
+    pub canvas_holds_both: bool,
     /// The share of the user whose diagnostics card is open over the
     /// tiles of the room. It closes when streams take the place of the
     /// tiles, and with the share.
@@ -520,6 +523,7 @@ impl ViewState {
             reports_crashes: parties_crash::is_available(),
             licences: None,
             watched: WatchedStreams::default(),
+            canvas_holds_both: CanvasDrawn::default().holds_both,
             share_diagnostics: None,
             share: None,
             own_picture_menu: None,

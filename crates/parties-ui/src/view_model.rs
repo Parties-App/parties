@@ -1924,7 +1924,7 @@ impl ShellModel {
     }
 }
 
-mod activities;
+pub(crate) mod activities;
 mod admin_texts;
 mod changed;
 mod chat_pictures;

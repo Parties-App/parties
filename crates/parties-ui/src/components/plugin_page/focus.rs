@@ -4,13 +4,23 @@
 //! thing behind it in what still holds its place gets the focus, or else the
 //! nearest before it there, or else the page itself, so that Tab goes on from
 //! about where it was. A page never takes a focus it does not have.
+//!
+//! A page that takes no keys for a while gives up what had them, and whoever
+//! shows it has the keyboard meanwhile. It goes back to the same control when the
+//! page takes keys again, if nothing else took it from there.
 
 use std::sync::{Arc, Mutex};
 
-use lurq::core::Signal;
+use lurq::{
+    components::InputSelection,
+    core::{ElementRef, Signal},
+};
 use parties_plugin_api::page::{Element, Node};
 
-use super::{board::locked, shown::Shown};
+use super::{
+    board::{PageBoard, locked},
+    shown::Shown,
+};
 
 /// What of the page has the focus, and where it is to go.
 pub(super) struct Focus {
@@ -23,6 +33,19 @@ pub(super) struct Focus {
 struct Held {
     by: Option<Arc<str>>,
     goes: Option<Heir>,
+    /// What had it when the page began to take no keys.
+    kept: Option<Kept>,
+    /// What gets it with the next turn, as long as it is where it was left.
+    back: Option<(Kept, ElementRef)>,
+    /// What is chosen in the field it goes back to.
+    chosen: Option<InputSelection>,
+}
+
+struct Kept {
+    key: Arc<str>,
+    /// The caret of a field and what was chosen in it: one that is drawn anew has
+    /// its caret at the end.
+    chosen: Option<InputSelection>,
 }
 
 /// What gets the focus.
@@ -46,8 +69,13 @@ impl Focus {
     pub fn came(&self, key: &Arc<str>) {
         *locked(&self.held) = Held {
             by: Some(Arc::clone(key)),
-            goes: None,
+            ..Held::default()
         };
+    }
+
+    /// What was chosen in the field that gets it back now.
+    pub fn chosen_before(&self) -> Option<InputSelection> {
+        locked(&self.held).chosen.take()
     }
 
     /// It left the node with this key. Where it is to go stays: the window
@@ -64,9 +92,27 @@ impl Focus {
         locked(&self.held).by.as_deref() == Some(key)
     }
 
-    /// No node has it, nor is one to get it.
+    /// No node has it, nor is one to get it from another. What is to get it back
+    /// is no part of that: the page is drawn anew in between.
     pub fn forget(&self) {
-        *locked(&self.held) = Held::default();
+        let mut held = locked(&self.held);
+        (held.by, held.goes) = (None, None);
+    }
+
+    /// Gives it back to what had it, if that is in `shown` and nothing else took it
+    /// since.
+    pub fn goes_back(&self, shown: &Shown) {
+        let mut held = locked(&self.held);
+        let Some((Kept { key, chosen }, from)) = held.back.take() else {
+            return;
+        };
+        let is_there = shown.node(&key).is_some_and(|(_, node)| can_have_it(node));
+        if is_there && from.focus_signal().get_untracked() {
+            held.goes = Some(Heir::Node(Arc::clone(&key)));
+            held.chosen = chosen;
+            drop(held);
+            shown.wake(&key);
+        }
     }
 
     /// Whether this is to take it now.
@@ -90,6 +136,32 @@ impl Focus {
         match heir {
             Heir::Node(key) => after.wake(&key),
             Heir::Page => self.page.update(|count| *count = count.wrapping_add(1)),
+        }
+    }
+}
+
+impl PageBoard {
+    /// The page takes no keys from now on: whoever shows it has the keyboard.
+    pub fn leaves_the_keyboard(&self) {
+        let had = locked(&self.board().focus.held).by.clone();
+        let kept = had.map(|key| {
+            let field = self.field(&key);
+            let chosen = field.and_then(|parts| parts.edits.selection().ok());
+            Kept { key, chosen }
+        });
+        let mut held = locked(&self.board().focus.held);
+        (held.kept, held.back) = (kept, None);
+    }
+
+    /// It takes keys again. What had the keyboard has it back, if that is still at
+    /// `from`.
+    pub fn has_the_keyboard_back(&self, from: &ElementRef) {
+        let mut held = locked(&self.board().focus.held);
+        held.back = held.kept.take().map(|kept| (kept, from.clone()));
+        let is_awaited = held.back.is_some();
+        drop(held);
+        if is_awaited {
+            self.board().draws_once_more();
         }
     }
 }

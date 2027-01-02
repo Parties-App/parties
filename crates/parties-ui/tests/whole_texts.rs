@@ -19,6 +19,9 @@ const SIZES: [(u32, u32); 2] = [(1440, 900), (1020, 640)];
 /// Lines that end in an ellipsis when what they say is long, by the start
 /// of the id they are under.
 const MAY_END: &[&str] = &[
+    // Who started an activity, and the words of its plugin: "Open" stands beside
+    // them.
+    "activity-row-4",
     // The start of the fingerprint: the button beside it copies all of it.
     "profile-card",
     // The topic of a room gives way to the name and the buttons.

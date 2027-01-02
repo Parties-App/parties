@@ -29,7 +29,7 @@ use self::code::Codes;
 use self::driver::Driver;
 use self::given::{GivenRoom, GivenShare};
 use super::board::Board;
-use super::{PluginPage, RunPage, RunPageError};
+use super::{PageHand, PluginPage, RunPage, RunPageError};
 use crate::engine::SessionId;
 use crate::limits::{MAX_GIVEN_PICTURES_LEN_OF_SESSION, MAX_OPEN_PAGES, MAX_PLUGIN_PAGES};
 use crate::session::SessionHandle;
@@ -158,15 +158,17 @@ pub(super) fn begin(session: &SessionHandle, wanted: RunPage) -> Result<PluginPa
         &shared.runtime,
         shared.shutdown(),
         Arc::clone(&board),
-        activity_id,
+        &wanted,
         place,
     );
     shared.runtime.spawn(driver.drive());
     Ok(PluginPage {
         activity_id,
-        board,
-        shown: Arc::default(),
-        run: 0,
+        hand: PageHand {
+            board,
+            shown: Arc::default(),
+            run: 0,
+        },
     })
 }
 

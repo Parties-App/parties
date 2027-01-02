@@ -8,6 +8,14 @@
 /// How many parties the list holds.
 pub const MAX_PARTIES: usize = 256;
 
+/// The longest id of a plugin the settings keep, in characters: that of the
+/// protocol.
+pub const MAX_PLUGIN_ID_CHARS: usize = 64;
+
+/// The longest name of the maker of a plugin the settings keep, in characters:
+/// that of a party, whose rule it has.
+pub const MAX_PUBLISHER_CHARS: usize = MAX_PARTY_NAME_CHARS;
+
 /// The longest name of a party, in characters. The limit of a channel or
 /// role name (`docs/architecture/04-connection-security.md` section 7).
 pub const MAX_PARTY_NAME_CHARS: usize = 64;

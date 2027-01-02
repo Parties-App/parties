@@ -42,6 +42,7 @@ pub mod relay;
 pub mod room;
 pub mod sound;
 mod streams;
+pub mod table;
 pub mod video;
 
 use core::net::SocketAddr;

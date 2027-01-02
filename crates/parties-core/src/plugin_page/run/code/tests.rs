@@ -57,11 +57,11 @@ pub fn room_for_one_code() -> Arc<PluginPages> {
     };
     let real = Makes::default();
     let compile = Arc::clone(&real.code);
-    let code = move |host, code| -> CodeMade {
+    let code = move |host, code, waits| -> CodeMade {
         if is_full() {
             return Box::pin(async { Err(LoadError::NoRoom) });
         }
-        compile(host, code)
+        compile(host, code, waits)
     };
     let makes = Makes {
         code: Arc::new(code),
@@ -82,7 +82,7 @@ async fn a_computer_that_runs_no_code_is_told_after_the_note_was_written() {
         move || notes.store(folder.files().len(), Ordering::Relaxed)
     };
     let codes = refused(&folder, does);
-    let end = codes.load(CODE, BYTES).await.err();
+    let end = codes.load(CODE, BYTES, |_| ()).await.err();
     assert_eq!(end, Some(PluginPageEnd::NotOnThisComputer));
     assert_eq!(notes.load(Ordering::Relaxed), 1);
     // Nothing of it stays.
@@ -99,7 +99,7 @@ async fn whoever_waits_for_a_code_hears_the_same_of_it() {
     let codes = refused(&folder, move || {
         counts.fetch_add(1, Ordering::Relaxed);
     });
-    let load = || codes.load(CODE, BYTES);
+    let load = || codes.load(CODE, BYTES, |_| ());
     let ends = tokio::join!(load(), load(), load());
     for end in [ends.0, ends.1, ends.2] {
         assert_eq!(end.err(), Some(PluginPageEnd::NotOnThisComputer));
@@ -110,7 +110,7 @@ async fn whoever_waits_for_a_code_hears_the_same_of_it() {
     // One that cannot be compiled is not kept either.
     let codes = Arc::new(Codes::new(None, Handle::current()));
     for _ in 0..2 {
-        let end = codes.load(CODE, BYTES).await.err();
+        let end = codes.load(CODE, BYTES, |_| ()).await.err();
         assert!(matches!(end, Some(PluginPageEnd::Code(_))), "{end:?}");
         let used = lock(&codes.used);
         assert!(used.values().all(|ready| ready.strong_count() == 0));
@@ -137,7 +137,7 @@ async fn whoever_goes_takes_a_code_from_nobody() {
             }
         }
     };
-    let load = || Box::pin(codes.load(CODE, BYTES));
+    let load = || Box::pin(codes.load(CODE, BYTES, |_| ()));
     let (mut first, mut other) = (load(), load());
     // The first is the one that hears of the compiler.
     tokio::select! {
@@ -169,6 +169,42 @@ async fn whoever_goes_takes_a_code_from_nobody() {
     assert_eq!(Arc::strong_count(&codes), 1);
 }
 
+/// Everybody who waits for a code hears that another one is made ready first,
+/// and that it is over.
+#[tokio::test]
+async fn whoever_waits_hears_that_another_code_comes_first() {
+    let (is_given, mut given) = unbounded_channel();
+    let code = move |_, _: Noted, waits: Waits| -> CodeMade {
+        is_given.send(waits).expect("the test has it");
+        Box::pin(core::future::pending())
+    };
+    let makes = Makes {
+        code: Arc::new(code),
+        ..Makes::default()
+    };
+    let codes = Arc::new(Codes::with(None, Handle::current(), makes));
+    let (says, mut heard) = unbounded_channel();
+    let load = |who: u8| {
+        let (codes, says) = (Arc::clone(&codes), says.clone());
+        tokio::spawn(async move {
+            let says = |waits| says.send((who, waits)).expect("the test hears");
+            codes.load(CODE, BYTES, says).await.err()
+        })
+    };
+    let pages = [load(0), load(1)];
+    let waits = given.recv().await.expect("it is given");
+    while waits.receiver_count() < 3 {
+        sleep(Duration::from_millis(1)).await;
+    }
+    for is_so in [true, false] {
+        waits.send_replace(is_so);
+        let mut told = [heard.recv().await, heard.recv().await];
+        told.sort_unstable();
+        assert_eq!(told, [Some((0, is_so)), Some((1, is_so))]);
+    }
+    pages.iter().for_each(tokio::task::JoinHandle::abort);
+}
+
 /// The compiler cannot be told to stop: what it does with a code may still end
 /// Parties after the last page that waited for it was closed. The host lets go of
 /// the code when it is done, and the note goes with that.
@@ -177,7 +213,7 @@ async fn the_note_stays_until_the_compiler_is_done() {
     let folder = Folder::new();
     let (is_given, mut given) = unbounded_channel();
     // Here the test is the compiler, and nothing comes of what it was given.
-    let code = move |_, code: Noted| -> CodeMade {
+    let code = move |_, code: Noted, _| -> CodeMade {
         is_given.send(code).expect("the test has it");
         Box::pin(core::future::pending())
     };
@@ -187,7 +223,7 @@ async fn the_note_stays_until_the_compiler_is_done() {
     };
     let codes = Codes::with(Some(folder.notes()), Handle::current(), makes);
     let codes = Arc::new(codes);
-    let mut page = Box::pin(codes.load(CODE, BYTES));
+    let mut page = Box::pin(codes.load(CODE, BYTES, |_| ()));
     let compiler = tokio::select! {
         _ = &mut page => panic!("nothing came of it"),
         code = given.recv() => code.expect("it is given"),

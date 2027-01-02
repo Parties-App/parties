@@ -79,6 +79,7 @@ impl ShellModel {
             Popup::HomeMenu => &signals.home_menu_open,
             Popup::ActivityMenu => &signals.activities.menu_open,
             Popup::ActivityLineMenu => &signals.activities.line_menu_open,
+            Popup::PageMenu => &signals.activities.page_menu_open,
         }
     }
 

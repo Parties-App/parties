@@ -39,7 +39,7 @@
 mod board;
 mod controls;
 #[cfg(test)]
-mod dice;
+pub(crate) mod dice;
 mod faces;
 mod field_view;
 mod focus;

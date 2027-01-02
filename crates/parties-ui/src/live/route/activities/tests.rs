@@ -7,7 +7,9 @@ use super::super::super::project::project;
 use super::super::super::testing::plugins::{MUSIC, POKER};
 use super::super::super::testing::{JONAS, LOBBY, ME, MY_SESSION, NOW, data, party_data, session};
 use super::super::super::view::TimedToast;
-use super::super::{pages_upkeep, rooms_upkeep, route as route_any, settle};
+use super::super::{
+    pages_upkeep, rooms_upkeep, route as route_any, settle, stream_upkeep, write_through,
+};
 use super::*;
 use crate::commands::Command;
 use crate::model::{Activities, ActivityMenu, ActivityRow, ActivityStanding, ShellState, View};
@@ -15,8 +17,14 @@ use crate::model::{Activities, ActivityMenu, ActivityRow, ActivityStanding, Shel
 mod ending;
 mod lines;
 mod menu;
+mod page;
+mod page_ends;
+mod page_trust;
+mod page_way;
 mod party;
+mod presses;
 mod starting;
+mod walk;
 
 use self::party::{
     STUDIO, activity, add, allow, forbid, forbid_in, people, run, saying, with_activities,
@@ -28,6 +36,9 @@ struct Window {
     sources: Sources,
     /// What was asked for and is not answered.
     asked: Vec<PluginAsk>,
+    /// What else was asked of the client, in turn.
+    effects: Vec<Effect>,
+    now: i64,
 }
 
 impl Window {
@@ -44,6 +55,8 @@ impl Window {
             view,
             sources,
             asked,
+            effects: Vec::new(),
+            now: NOW,
         };
         window.go(Command::ShowRoom);
         window
@@ -57,7 +70,7 @@ impl Window {
 
     /// A turn: a command, and what every turn ends with.
     fn go(&mut self, command: Command) {
-        let effects = route_any(&mut self.view, &self.sources, command, NOW);
+        let effects = route_any(&mut self.view, &self.sources, command, self.now);
         self.finish(effects);
     }
 
@@ -66,11 +79,15 @@ impl Window {
     }
 
     fn finish(&mut self, mut effects: Vec<Effect>) {
-        rooms_upkeep(&mut self.view, &self.sources, NOW);
+        // In the order of the driver.
+        write_through(&mut self.sources, &effects);
         effects.extend(pages_upkeep(&mut self.view, &self.sources));
+        stream_upkeep(&mut self.view, &self.sources);
+        rooms_upkeep(&mut self.view, &self.sources, self.now);
         for effect in effects {
-            if let Effect::Plugins(ask) = effect {
-                self.asked.push(*ask);
+            match effect {
+                Effect::Plugins(ask) => self.asked.push(*ask),
+                effect => self.effects.push(effect),
             }
         }
     }
@@ -105,7 +122,7 @@ impl Window {
 
     fn done(&mut self, session: SessionKey, done: PluginDone) {
         let answer = Outcome::Plugins(Box::new(PluginAnswer { session, done }));
-        let effects = settle(&mut self.view, &self.sources, answer, NOW);
+        let effects = settle(&mut self.view, &self.sources, answer, self.now);
         self.finish(effects);
     }
 
@@ -115,7 +132,7 @@ impl Window {
     }
 
     fn state(&self) -> ShellState {
-        project(&self.sources, &self.view, NOW)
+        project(&self.sources, &self.view, self.now)
     }
 
     fn shown(&self) -> Activities {

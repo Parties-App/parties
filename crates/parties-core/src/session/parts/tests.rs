@@ -6,7 +6,7 @@ use super::*;
 use crate::engine::SessionId;
 use crate::parts::PartStore;
 use crate::pictures::PictureStore;
-use crate::session::{ChannelBinding, SessionReader};
+use crate::session::{ChannelBinding, Command, SessionHandle, SessionReader};
 use crate::state::SessionState;
 
 impl SessionHandle {

@@ -12,6 +12,7 @@
 //! succeeds) is the engine's here.
 
 mod activities;
+mod activity_page;
 mod admin;
 mod appearance;
 mod attach;
@@ -62,6 +63,7 @@ use parties_proto::v2::{self, ChannelKind};
 use parties_store::Settings;
 use parties_store::settings as stored;
 
+pub use self::activity_page::{PageWish, wanted_page};
 pub(super) use self::admin::{edited_channel, moves_upkeep};
 pub use self::chat::{chat_changed, wanted_chat};
 pub use self::devices::{
@@ -364,27 +366,22 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
         Prompt::JoinCode(code) if code.is_made() => return Vec::new(),
         Prompt::Report(report) => return reports::send(view, sources, report),
         Prompt::Plugin(dialog) => return plugins::remove(view, sources, dialog),
-        // A party of the list, connected or not.
-        Prompt::Confirm(Confirm {
-            action: ConfirmAction::ForgetParty(PartyId(party)),
-            ..
-        }) => return forget(view, sources, party),
-        Prompt::Confirm(Confirm {
-            action: ConfirmAction::RemoveIdentity,
-            ..
-        }) => return vec![Effect::RemoveIdentity],
-        Prompt::Confirm(Confirm {
-            action: ConfirmAction::RestartToUpdate,
-            ..
-        }) => return vec![Effect::Updater(super::updates::UpdaterAsk::Restart)],
-        Prompt::Confirm(Confirm {
-            action: ConfirmAction::RemoveKey(key),
-            ..
-        }) => return keys::remove_key(view, key),
-        Prompt::Confirm(Confirm {
-            action: ConfirmAction::EndActivity(activity),
-            ..
-        }) => return activities::end_now(view, sources, activity, now_ms),
+        Prompt::Confirm(confirm) => match confirm.action {
+            // A party of the list, connected or not.
+            ConfirmAction::ForgetParty(PartyId(party)) => return forget(view, sources, party),
+            ConfirmAction::RemoveIdentity => return vec![Effect::RemoveIdentity],
+            ConfirmAction::RestartToUpdate => {
+                return vec![Effect::Updater(super::updates::UpdaterAsk::Restart)];
+            }
+            ConfirmAction::RemoveKey(key) => return keys::remove_key(view, key),
+            ConfirmAction::EndActivity(activity) => {
+                return activities::end_now(view, sources, activity, now_ms);
+            }
+            ConfirmAction::OpenActivity(_) => {
+                return activity_page::open_asked(view, sources, now_ms);
+            }
+            _ => Prompt::Confirm(confirm),
+        },
         other => other,
     };
     let Some((party, session)) = front(view, sources) else {
@@ -485,6 +482,7 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
             // Handled before the party in front was looked for.
             ConfirmAction::ForgetParty(_)
             | ConfirmAction::EndActivity(_)
+            | ConfirmAction::OpenActivity(_)
             | ConfirmAction::RemoveIdentity
             | ConfirmAction::RestartToUpdate
             | ConfirmAction::RemoveKey(_) => Vec::new(),

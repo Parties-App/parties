@@ -85,6 +85,7 @@
 //! [`Command`](crate::commands::Command).
 
 mod activities;
+mod activity_page;
 mod attachments;
 mod author;
 pub mod avatar;

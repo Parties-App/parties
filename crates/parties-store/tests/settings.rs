@@ -4,12 +4,13 @@
 mod common;
 
 use common::{dir, rows};
+use parties_identity::SigningKey;
 use parties_store::settings::{
     AccountSettings, AppSettings, AppearanceSettings, CameraResolution, Chord, CodecChoice,
     FrameRate, HotkeyAction, HotkeySettings, InputMode, Key, Light, Modifiers,
-    PICTURE_CACHE_RANGE_MIB, PUSH_TO_TALK_RELEASE_RANGE, SENSITIVITY_RANGE, SHARE_BITRATE_RANGE,
-    ShareScale, StorageSettings, UpdateChannel, UpdateSettings, VOLUME_RANGE, VideoSettings,
-    VoiceSettings, defaults,
+    PICTURE_CACHE_RANGE_MIB, PUSH_TO_TALK_RELEASE_RANGE, PluginSettings, SENSITIVITY_RANGE,
+    SHARE_BITRATE_RANGE, ShareScale, StorageSettings, TrustedPlugin, UpdateChannel, UpdateSettings,
+    VOLUME_RANGE, VideoSettings, VoiceSettings, defaults,
 };
 use parties_store::{Settings, Store, StoreError, TextProblem};
 use rusqlite::Connection;
@@ -55,7 +56,15 @@ fn changed() -> Settings {
         chord(Modifiers::NONE, &[Key::Mouse(5)]),
     );
 
+    let mut plugins = PluginSettings::default();
+    plugins.trust(TrustedPlugin {
+        party: SigningKey::from_seed(&[7; 32]).public_key(),
+        plugin: "org.example.cards".to_owned(),
+        publisher: "Harbour Works".to_owned(),
+    });
+
     Settings {
+        plugins,
         account: AccountSettings {
             display_name: "Sam".to_owned(),
         },
@@ -122,7 +131,7 @@ fn changed() -> Settings {
 }
 
 /// How many values each group has: one row each when none is the default.
-const ROWS: [(&str, i64); 8] = [
+const ROWS: [(&str, i64); 9] = [
     ("account", 1),
     ("voice", 13),
     ("video", 8),
@@ -131,6 +140,7 @@ const ROWS: [(&str, i64); 8] = [
     ("updates", 3),
     ("appearance", 4),
     ("storage", 1),
+    ("plugins", 1),
 ];
 
 #[test]
@@ -261,6 +271,7 @@ fn each_group_is_written_by_itself() {
     store.set_update_settings(&changed.updates).unwrap();
     store.set_appearance_settings(&changed.appearance).unwrap();
     store.set_storage_settings(&changed.storage).unwrap();
+    store.set_plugin_settings(&changed.plugins).unwrap();
     assert_eq!(store.settings().unwrap(), changed);
 
     // Going back to the defaults, group by group.

@@ -789,7 +789,7 @@ pub struct LiveCore {
     /// core lives.
     _address: Watch,
     /// Watches which cells of the canvas have room for a camera.
-    _camera_cells: Watch,
+    _drawn: [Watch; 2],
 }
 
 impl core::fmt::Debug for LiveCore {
@@ -863,7 +863,7 @@ impl LiveCore {
             let shared = Arc::clone(&shared);
             Watch::new(move || address.with(|text: &String| shared.address_typed(text)))
         };
-        let camera_cells = driver::watch_camera_cells(&shared, &model);
+        let drawn = driver::watch_drawn(&shared, &model);
         Ok(Self {
             shared,
             model,
@@ -871,7 +871,7 @@ impl LiveCore {
             tasks,
             _typing: typing,
             _address: address,
-            _camera_cells: camera_cells,
+            _drawn: drawn,
         })
     }
 

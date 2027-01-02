@@ -44,7 +44,10 @@ pub use self::voice::{JoinEnd, RoomJoin};
 use super::files::NoPhoto;
 use super::licences::LicencesError;
 use super::source::SessionKey;
-use crate::model::{KeyReply, LicenceBook, PartyLinkLine, Picture, PictureCrop, Secret};
+use super::view::PageStage;
+use crate::model::{
+    KeyReply, LicenceBook, PageNumber, PartyLinkLine, Picture, PictureCrop, Secret,
+};
 
 /// Something outside the view state that a command asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -574,6 +577,8 @@ pub enum Outcome {
         activity: Arc<v2::Activity>,
         by: u64,
     },
+    /// How far the page of an activity is, as the task that runs it says.
+    ActivityPage { page: PageNumber, stage: PageStage },
     /// A stream on show delivers pictures the window cannot draw: the
     /// capture's own texture, or a size no window draws.
     Undrawable { own: bool },

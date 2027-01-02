@@ -10,6 +10,7 @@
 //! | [`UpdateSettings`] | App and notifications, the Updates card | `updates.*` |
 //! | [`AppearanceSettings`] | Appearance | `appearance.*` |
 //! | [`StorageSettings`] | Storage | `storage.*` |
+//! | [`PluginSettings`] | None: what the user answered about the plugins of parties | `plugins.*` |
 //!
 //! The pages also show things that are not settings and are stored
 //! elsewhere or not at all: the picture ([`crate::picture`]), the name in
@@ -86,11 +87,15 @@ mod access;
 mod app;
 pub mod defaults;
 mod hotkeys;
+mod plugins;
+mod storage;
 mod updates;
 
 use access::{Access, Group};
 pub use app::{AppSettings, MAX_EMOJI_LEN, MAX_RECENT_EMOJI};
 pub use hotkeys::{Chord, HotkeyAction, HotkeySettings, Key, Modifiers};
+pub use plugins::{MAX_TRUSTED_PLUGINS, PluginSettings, TrustedPlugin};
+pub use storage::StorageSettings;
 pub use updates::{UpdateChannel, UpdateSettings};
 
 /// The range of every volume, in percent. 100 is unchanged; above it the
@@ -449,36 +454,6 @@ impl Group for AppearanceSettings {
     }
 }
 
-/// What the Storage page edits.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StorageSettings {
-    /// The most the pictures kept on disk may take (the profile pictures
-    /// of others and the images of chats), in mebibytes
-    /// ([`PICTURE_CACHE_RANGE_MIB`]). What was used longest ago goes
-    /// first.
-    pub picture_cache_mib: u32,
-}
-
-impl Default for StorageSettings {
-    fn default() -> Self {
-        Self {
-            picture_cache_mib: defaults::PICTURE_CACHE_MIB,
-        }
-    }
-}
-
-impl Group for StorageSettings {
-    const PREFIX: &'static str = "storage";
-
-    fn fields(&mut self, access: &mut Access<'_>) {
-        access.int(
-            "picture_cache_mib",
-            &mut self.picture_cache_mib,
-            PICTURE_CACHE_RANGE_MIB,
-        );
-    }
-}
-
 /// Every group of settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -498,6 +473,8 @@ pub struct Settings {
     pub appearance: AppearanceSettings,
     /// Storage.
     pub storage: StorageSettings,
+    /// Plugins.
+    pub plugins: PluginSettings,
 }
 
 /// Declares the two methods of [`Store`] that read and write one group.
@@ -540,6 +517,7 @@ group_methods! {
     "the Updates card": update_settings, set_update_settings => UpdateSettings;
     "the Appearance page": appearance_settings, set_appearance_settings => AppearanceSettings;
     "the Storage page": storage_settings, set_storage_settings => StorageSettings;
+    "plugins": plugin_settings, set_plugin_settings => PluginSettings;
 }
 
 impl Store {
@@ -574,7 +552,8 @@ pub(crate) fn save_all(conn: &rusqlite::Connection, settings: &Settings) -> Resu
     access::save(conn, &settings.app)?;
     access::save(conn, &settings.updates)?;
     access::save(conn, &settings.appearance)?;
-    access::save(conn, &settings.storage)
+    access::save(conn, &settings.storage)?;
+    access::save(conn, &settings.plugins)
 }
 
 /// Reads every group. For use inside a transaction.
@@ -588,5 +567,6 @@ pub(crate) fn load_all(conn: &rusqlite::Connection) -> Result<Settings, StoreErr
         updates: access::load(conn)?,
         appearance: access::load(conn)?,
         storage: access::load(conn)?,
+        plugins: access::load(conn)?,
     })
 }

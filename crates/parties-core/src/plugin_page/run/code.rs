@@ -1,6 +1,7 @@
 //! The compiled code of the pages, which all sessions share by its hash, and
 //! the notes about it.
 
+use core::convert::Infallible;
 use core::pin::Pin;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -10,7 +11,7 @@ use parties_plugin_host::HostError;
 use parties_plugin_host::client::{LoadError, PageCode, PageHost, PageHostOptions};
 use parties_proto::bytes::Bytes;
 use tokio::runtime::Handle;
-use tokio::sync::{Mutex as AsyncMutex, OnceCell};
+use tokio::sync::{Mutex as AsyncMutex, OnceCell, watch};
 use tokio::task::{JoinHandle, spawn_blocking};
 
 use super::Hash;
@@ -23,8 +24,11 @@ use crate::plugin_page::{CodeFault, CodeStage, PluginPageEnd};
 /// another one, or less room for what is compiled.
 pub(super) struct Makes {
     pub host: Arc<dyn Fn() -> Result<PageHost, HostError> + Send + Sync>,
-    pub code: Arc<dyn Fn(Arc<PageHost>, Noted) -> CodeMade + Send + Sync>,
+    pub code: Arc<dyn Fn(Arc<PageHost>, Noted, Waits) -> CodeMade + Send + Sync>,
 }
+
+/// Says whether the compiler works on something else first.
+pub(super) type Waits = watch::Sender<bool>;
 
 pub(super) type CodeMade = Pin<Box<dyn Future<Output = Result<PageCode, LoadError>> + Send>>;
 
@@ -32,7 +36,9 @@ impl Default for Makes {
     fn default() -> Self {
         Self {
             host: Arc::new(|| PageHost::new(PageHostOptions::default())),
-            code: Arc::new(|host, code| Box::pin(async move { host.load(code).await })),
+            code: Arc::new(|host, code, waits| {
+                Box::pin(async move { host.load_telling(code, &waits).await })
+            }),
         }
     }
 }
@@ -57,6 +63,8 @@ struct Ready {
     compiling: Compiling,
     /// What came of it, once that is known. All who wait hear the same.
     came: OnceCell<Came>,
+    /// The compiler works on something else first.
+    waits: watch::Receiver<bool>,
 }
 
 type Came = Result<Compiled, PluginPageEnd>;
@@ -80,6 +88,21 @@ impl Ready {
             came.unwrap_or(Err(PluginPageEnd::OurFault))
         };
         self.came.get_or_init(came).await
+    }
+
+    /// The same, and has `say` say whether something else is compiled first.
+    async fn came_telling(&self, say: impl Fn(bool)) -> &Came {
+        let mut waits = self.waits.clone();
+        let tells = async {
+            while waits.changed().await.is_ok() {
+                say(*waits.borrow_and_update());
+            }
+            core::future::pending::<Infallible>().await
+        };
+        tokio::select! {
+            came = self.came() => came,
+            never = tells => match never {},
+        }
     }
 }
 
@@ -252,25 +275,27 @@ impl Codes {
 
     /// The code with this hash, compiled now if nobody has it. Whoever waits for
     /// one that cannot be hears why together with the others, and whoever comes
-    /// later has it tried again.
+    /// later has it tried again. `waits` is told whether the compiler works on
+    /// something else first, when that changes.
     pub async fn load(
         self: &Arc<Self>,
         sha512: Hash,
         code: Bytes,
+        waits: impl Fn(bool),
     ) -> Result<UsedCode, PluginPageEnd> {
         let ready = self.ready(sha512, code);
         if ready.came.initialized() {
             // Its own note is there already.
             self.forget(sha512).await;
         }
-        if let Err(end) = ready.came().await {
+        if let Err(end) = ready.came_telling(waits).await {
             return Err(end.clone());
         }
         let disk = self.disk.clone();
         Ok(UsedCode { ready, disk })
     }
 
-    async fn compile(&self, sha512: Hash, code: Bytes) -> Came {
+    async fn compile(&self, sha512: Hash, code: Bytes, waits: Waits) -> Came {
         // The host runs machine code as it is made, so the note comes first.
         let note = self.write(sha512).await;
         let noted = Noted {
@@ -279,7 +304,7 @@ impl Codes {
         };
         let compiled = async {
             let host = self.host().await?;
-            let compiled = (self.makes.code)(host, noted).await;
+            let compiled = (self.makes.code)(host, noted, waits).await;
             compiled.map_err(|error| fault_of(&error).into())
         };
         match compiled.await {
@@ -304,11 +329,13 @@ impl Codes {
             return ready;
         }
         let codes = Arc::clone(self);
-        let compiling = async move { codes.compile(sha512, code).await };
+        let (says, waits) = watch::channel(false);
+        let compiling = async move { codes.compile(sha512, code, says).await };
         let compiling = self.runtime.spawn(compiling);
         let ready = Arc::new(Ready {
             compiling: Compiling(AsyncMutex::new(compiling)),
             came: OnceCell::new(),
+            waits,
         });
         used.insert(sha512, Arc::downgrade(&ready));
         ready

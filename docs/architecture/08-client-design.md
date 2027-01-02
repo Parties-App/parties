@@ -182,7 +182,7 @@ somebody looks. What the documents left open and the crate settles:
   the reader of the page meet; what a page says and hears goes past the session,
   so a page that pours, or that nobody reads, holds up nothing else. The bounds
   are in `parties_core::limits::pages`, and what becomes of a page in
-  [21](21-plugins.md) section 6. Nothing in the window opens one yet.
+  [21](21-plugins.md) section 6.
 - **Pages that run.** `SessionHandle::run_page` does all of it for whoever draws:
   it fetches code and pictures, compiles the code, runs it, connects it with the
   plugin and gives out checked pages with what differs, pictures, members and
@@ -871,6 +871,7 @@ somebody looks. What the documents left open and the crate settles:
 | Preferences, the profile picture, per-user volumes and local mutes, window state, drafts | Client database |
 | The profile pictures of other members and the images of chats that were on show | Files in the folder `cache/pictures` of the data directory, one folder for each party, each file sealed with a key that party gives at sign-in, within the limit the user set (sections 2 and 6.4). A cache: the client works without it, and it may be deleted while the client does not run |
 | Which code of a plugin is compiled or runs right now | A small file for each in the folder `cache/pages` of the data directory, until its last page is closed ([21](21-plugins.md) section 4.4) |
+| Which plugins of which party the user opens without being asked | Client database: party, plugin and maker, 128 at most ([21](21-plugins.md) section 10.3) |
 | Crash reports that wait to be sent | The folder `crash-reports` of the data directory ([11](11-quality-and-release.md) section 8). Deleted when the user switches them off |
 | The cache key of a party | Nowhere: in memory while a session of the party is signed in, and given again by the party at the next sign-in |
 
@@ -3454,7 +3455,7 @@ has four parts, three of them pure:
   state has the lines by channel, whether the head of the channel offers the
   menu, and the two menus; it is made anew with every turn
   (`live/project/activities.rs`), by the rules of `parties-perm`. What is done is
-  an `ActivityCommand` (`OpenMenu`, `Start`, `OpenLineMenu`, `End`), and each but
+  an `ActivityCommand` (`OpenMenu`, `Start`, `OpenLineMenu`, `Open`, `End`), and each but
   the first names the party and the channel or the activity, so nothing that
   comes to the front between a press and its command is meant by it. The view
   holds what is under way (`ActivitiesView`): a start by session, channel and
@@ -3470,7 +3471,18 @@ has four parts, three of them pure:
   activity in each, a new status took 1.5 ms from the state to the finished
   layout, 3.3 ms with the menu of 36 rows open, where a pass with nothing new took
   0.6 ms; making the state for the window took 0.9 ms, and 2.2 ms with the menu.
-  The limits allow 64 such changes a second. Nothing opens a page yet.
+  The limits allow 64 such changes a second.
+- **The page of an activity** ([21](21-plugins.md) section 10.3). The view holds
+  which one is open and how it stands (`live/view/activity_page.rs`), the rules
+  are in `live/route/activity_page.rs`, and one task runs it
+  (`live/driver/activity_page.rs`): every turn says which page it wants, the
+  latest wish wins, and a page nobody wants is let go wherever it is. `Open`,
+  `Close`, `OpenAgain` and `Act` name the activity or the number of the page, so
+  none of them is about another one that came to the front; the question before
+  the first page is a `Prompt` like the others. What the plugin draws goes from
+  the task to the board and not through the state, and what is done on it goes
+  to the plugin without a turn, so neither redraws the window nor is in its
+  state.
 - **Reporting, and the page of the reports** ([07](07-server-management.md)
   section 12; drawn in
   [the specification](../design/specs/reports.md)). "Report" is in the menu of
@@ -5207,7 +5219,8 @@ does not follow the caret below them (read in its source and seen in tests,
 
 What such a page is and what a plugin can do with it is in
 [21](21-plugins.md), sections 5.2 and 5.7. This is how the client draws one
-(`components/plugin_page/`). No screen opens one yet.
+(`components/plugin_page/`). The frame around it is `components/activity_page.rs`,
+which takes the place of the tiles and of the canvas of the streams.
 
 **A node is a component.** Each hears of nothing but itself, by the key the
 page gives it. When a page is drawn, that wakes the nodes in which it differs

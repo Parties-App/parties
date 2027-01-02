@@ -14,7 +14,7 @@ use parties_core::{ShareKind as VideoKind, VideoStream};
 
 use super::super::effect::Effect;
 use super::super::source::{PartyData, Sources};
-use super::super::view::{StreamOf, ViewState};
+use super::super::view::{Press, StreamOf, ViewState};
 use super::video::video_kind;
 use super::wishes::room_on_show;
 use super::{front, show_party, voice};
@@ -36,7 +36,7 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
         }
         Command::LeaveStream(name) => with(name, |stream| view.watched.leave(stream)),
         // The room shows its tiles again.
-        Command::CloseStream => view.watched.clear_canvas(),
+        Command::CloseStream => view.show_tiles(),
         Command::SetStreamFullscreen(None) => view.watched.leave_screen(),
         Command::SetStreamFullscreen(Some(name)) => {
             let on_show = front(view, sources)
@@ -118,6 +118,7 @@ fn with(name: StreamName, act: impl FnOnce(StreamOf)) {
 /// that was left open under Home or Settings closes as it does on the way back
 /// to a room (`Place::way`).
 fn come_to_the_room(view: &mut ViewState, sources: &Sources) {
+    view.pressed(Press::Stream);
     let Some((party, _)) = voice(view, sources) else {
         return;
     };
@@ -135,6 +136,7 @@ fn open(view: &mut ViewState, sources: &Sources, name: StreamName) -> Option<Str
     let (_, session) = front(view, sources)?;
     let stream = stream_of(name)?;
     is_shared(&session.data, stream).then(|| {
+        view.pressed(Press::Stream);
         view.center = CenterView::Room;
         // The streams take the place of the tiles that card lay over.
         view.share_diagnostics = None;

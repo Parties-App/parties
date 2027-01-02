@@ -17,8 +17,8 @@ use super::super::view::{PartyPages, ViewState, WatchedStream};
 use super::share_behind::tell_shares_behind;
 use super::signed_in::signed_in;
 use super::{
-    activities, card, chat, devices, join, licences, lookup, own_picture, phone_camera, plugins,
-    reports, show_party, trust, video, wishes::opened_as,
+    activities, activity_page, card, chat, devices, join, licences, lookup, own_picture,
+    phone_camera, plugins, reports, show_party, trust, video, wishes::opened_as,
 };
 use crate::l10n::sentences;
 use crate::model::{
@@ -448,6 +448,10 @@ pub fn settle(
             by,
         } => {
             activities::ended_by(view, sources, session, (&activity, by), now_ms);
+            Vec::new()
+        }
+        Outcome::ActivityPage { page, stage } => {
+            activity_page::stands(view, page, stage);
             Vec::new()
         }
         Outcome::Undrawable { own } => {

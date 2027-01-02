@@ -10,6 +10,7 @@
 //! A part is looked for where it may be kept, on disk or in memory, with or
 //! without a connection. Only one that is not there is fetched.
 
+mod ask;
 mod shelf;
 mod waits;
 mod work;
@@ -19,30 +20,23 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Weak};
 
 use parties_proto::v2::{Plugin, PluginPart};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until};
 
+pub(crate) use self::ask::{Asker, PartAsk};
 use self::shelf::Shelf;
-use self::waits::{Waits, is_final};
+use self::waits::Waits;
 pub(super) use self::work::PartEnd;
 use self::work::{Found, Keeper, Reading, Wanted, Work};
 use super::task::SessionTask;
 use super::transfers::WorkerOutput;
 use super::wire::Live;
-use super::{Command, SessionHandle};
 use crate::parts::{
-    Outcome, PartError, PartKind, PartName, PartRequest, PartSlot, PartSlots, PartTicket,
-    PluginAssets, PluginCode, SessionSlots, Unpacked,
+    Outcome, PartError, PartKind, PartName, PartSlot, PartSlots, PartTicket, PluginAssets,
+    PluginCode, SessionSlots, Unpacked,
 };
 use crate::state::Change;
 use crate::transfer::worker::Hash;
-
-/// A caller asks for a part.
-pub(crate) struct PartAsk {
-    plugin: String,
-    kind: PartKind,
-    reply: oneshot::Sender<Result<PartTicket, PartError>>,
-}
 
 /// The parts a session knows of, wants and has.
 #[derive(Default)]
@@ -118,56 +112,6 @@ struct Running {
     slot: Option<Weak<PartSlot>>,
 }
 
-impl SessionHandle {
-    /// The pictures and sounds of a plugin that runs, for whoever opens a page
-    /// of it. They are looked for in the cache and fetched if they are not
-    /// there; [`PartRequest::ready`] waits for them.
-    ///
-    /// They stay in memory for as long as a caller has them, or the request
-    /// they came with.
-    ///
-    /// # Errors
-    ///
-    /// [`PartError`], if it is known at once that they will not come.
-    pub async fn plugin_assets(
-        &self,
-        plugin: &str,
-    ) -> Result<PartRequest<PluginAssets>, PartError> {
-        let ticket = self.ask_for_part(plugin, PartKind::Assets).await?;
-        Ok(PartRequest::new(ticket, |part| match part {
-            Unpacked::Assets(assets) => Some(assets),
-            _ => None,
-        }))
-    }
-
-    /// The program of the pages of a plugin that runs, otherwise as
-    /// [`Self::plugin_assets`].
-    ///
-    /// # Errors
-    ///
-    /// [`PartError`], if it is known at once that it will not come.
-    pub async fn plugin_code(&self, plugin: &str) -> Result<PartRequest<PluginCode>, PartError> {
-        let ticket = self.ask_for_part(plugin, PartKind::Code).await?;
-        Ok(PartRequest::new(ticket, |part| match part {
-            Unpacked::Code(code) => Some(code),
-            _ => None,
-        }))
-    }
-
-    async fn ask_for_part(&self, plugin: &str, kind: PartKind) -> Result<PartTicket, PartError> {
-        let plugin = plugin.to_owned();
-        let (reply, answer) = oneshot::channel();
-        let ask = Command::Part(PartAsk {
-            plugin,
-            kind,
-            reply,
-        });
-        let sent = self.commands.send(ask).await;
-        sent.map_err(|_| PartError::Ended)?;
-        answer.await.map_err(|_| PartError::Ended)?
-    }
-}
-
 impl Parts {
     /// How many file streams they use right now.
     pub(super) fn streams(&self) -> usize {
@@ -211,26 +155,34 @@ impl Parts {
         }
     }
 
-    /// When a face may be looked for, or fetched if it is not kept.
-    fn face_at(&self, name: &PartName, now: Instant) -> Option<Instant> {
-        self.waits.face_at(name, self.absent.contains(name), now)
+    /// When a part that is wanted may be looked for, or fetched if it is not
+    /// kept.
+    fn due_at(&self, name: &PartName, now: Instant) -> Option<Instant> {
+        let fetches = self.absent.contains(name);
+        if name.kind == PartKind::Face {
+            self.waits.face_at(name, fetches, now)
+        } else if fetches {
+            Some(self.waits.fetch_at(name, now))
+        } else {
+            Some(now)
+        }
     }
 
     /// The next part to look for or to fetch: one a caller waits for before the
     /// faces. Without `may_fetch` only one that was not looked for yet.
     fn next(&self, may_fetch: bool, now: Instant) -> Option<PartName> {
-        let is_due = |name: &&PartName| self.face_at(name, now).is_some_and(|at| at <= now);
-        let mut wanted = self.asked.keys().chain(self.faces.iter().filter(is_due));
+        let is_due = |name: &&PartName| self.due_at(name, now).is_some_and(|at| at <= now);
+        let mut wanted = self.asked.keys().chain(&self.faces).filter(is_due);
         wanted
             .find(|name| may_fetch || !self.absent.contains(*name))
             .cloned()
     }
 
-    /// When the next face may be tried that may not be now. One that may waits
+    /// When the next part may be tried that may not be now. One that may waits
     /// for a connection or a stream, and those wake the session themselves.
     fn next_try(&self, now: Instant) -> Option<Instant> {
-        let faces = self.faces.iter();
-        let times = faces.filter_map(|name| self.face_at(name, now));
+        let wanted = self.asked.keys().chain(&self.faces);
+        let times = wanted.filter_map(|name| self.due_at(name, now));
         times.filter(|at| *at > now).min()
     }
 }
@@ -259,12 +211,17 @@ fn parts_of(plugin: &Plugin) -> impl Iterator<Item = (PartName, u64)> {
 impl SessionTask {
     pub(super) fn part_asked(&mut self, ask: PartAsk) {
         self.parts_look();
-        let ticket = self.part_ticket(&ask.plugin, ask.kind);
+        let ticket = self.part_ticket(&ask.plugin, ask.kind, ask.by);
         // Whoever asked may be gone, and then nobody waits for the part.
         let _ = ask.reply.send(ticket);
     }
 
-    fn part_ticket(&mut self, plugin: &str, kind: PartKind) -> Result<PartTicket, PartError> {
+    fn part_ticket(
+        &mut self,
+        plugin: &str,
+        kind: PartKind,
+        by: Asker,
+    ) -> Result<PartTicket, PartError> {
         if self.parts.over {
             return Err(PartError::Ended);
         }
@@ -294,7 +251,7 @@ impl SessionTask {
                 size,
             });
         }
-        if let Some(error) = self.parts.waits.error(&name, Instant::now()) {
+        if let Some(error) = self.parts.waits.error(&name, by, Instant::now()) {
             return Err(error.clone());
         }
         self.parts.forget_unwanted();
@@ -415,6 +372,8 @@ impl SessionTask {
         let fetches = connection.is_some();
         if name.kind == PartKind::Face {
             self.parts.waits.face_starts(fetches, Instant::now());
+        } else if fetches {
+            self.parts.waits.fetch_starts(&name, Instant::now());
         }
         let asked = self.parts.asked.get(&name);
         let slot = asked.map(|asked| Arc::downgrade(&asked.slot));
@@ -453,7 +412,7 @@ impl SessionTask {
         });
     }
 
-    /// Has the session look again when the next face may be tried.
+    /// Has the session look again when the next part may be tried.
     fn parts_wake(&mut self) {
         let Some(at) = self.parts.next_try(Instant::now()) else {
             return;
@@ -519,7 +478,7 @@ impl SessionTask {
                 }
                 // This version will never have one, and what the one before says
                 // is not true any more.
-                Err(error) if is_final(&error) && faces.contains_key(&name.plugin) => {
+                Err(error) if error.is_final() && faces.contains_key(&name.plugin) => {
                     Arc::make_mut(faces).remove(&name.plugin)
                 }
                 _ => return,

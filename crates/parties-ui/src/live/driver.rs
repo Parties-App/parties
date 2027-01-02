@@ -38,6 +38,7 @@
 //! | Surfaces of the streams on show | `MAX_SHOWN_STREAMS` (in `limits`): one per stream of the list a turn gives, which is that long at most, and one longer on a phone that films. Each holds one picture of the toolkit and the buffers it recycles; what that costs is said there |
 //! | Freezes of the watched streams | A window per stream the statistics of a session list, each of `MAX_FREEZE_MARKS` marks at most |
 //! | Plugins that are added from a file | One for each session, each with a task ([`adding`]) that ends when the window holds it no longer. Dialogs of the shell: `MAX_PLUGIN_FILE_DIALOGS` (in `limits`). Files that are read: one at a time, which is the core's bound |
+//! | The page of an activity that is open | One, with a task ([`activity_page`]): the latest wish wins, and the page before it is let go. What is done on it goes past the turns and is bounded in the engine. A new size goes to the plugin every 100 ms at most |
 //! | The party the join dialog asks about | One: the newest wish wins, a query for an older one is dropped. How many queries a minute, and how many at once, is the engine's bound |
 //!
 //! # The address of the join dialog
@@ -146,7 +147,7 @@ use super::route::{
     kept_in_view, meter_effect, note_place, pages_upkeep, phone_camera_upkeep, rooms_upkeep, route,
     sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_of,
     stream_upkeep, stream_wishes, take_in, updates_told, wanted_chat, wanted_full, wanted_lookup,
-    wanted_previews, wanted_stills, watch_effect, watching_upkeep, write_through,
+    wanted_page, wanted_previews, wanted_stills, watch_effect, watching_upkeep, write_through,
 };
 use super::source::{
     AudioData, ClientData, IconBook, SessionKey, SessionRead, SessionSource, Sources, Still,
@@ -164,6 +165,7 @@ use crate::view_model::{FullPixels, ShareThumbnail, ShellModel, StreamSurface};
 use crate::{l10n, msg};
 use lurq::images::ImageData;
 
+mod activity_page;
 mod adding;
 mod asking;
 mod attach;
@@ -196,6 +198,7 @@ mod voice;
 mod watching;
 mod wishes;
 
+use self::activity_page::{PageDesk, keep_page, watch_page_look};
 use self::full_picture::keep_viewer;
 use self::lookup::keep_lookup;
 use self::pictures::{keep_camera_preview, keep_pictures};
@@ -203,12 +206,11 @@ use self::presses::Presses;
 use self::previews::{PreviewBook, keep_previews};
 use self::profile_pictures::PictureBook;
 pub(super) use self::run::{EffectQueues, Places, effect_queues};
-pub(super) use self::tasks::start_tasks;
+pub(super) use self::tasks::{start_tasks, watch_drawn};
 pub use self::thumbnails::ThumbnailCounters;
 use self::thumbnails::{WantedThumbnail, keep_thumbnails};
 use self::trust::TrustSlot;
-pub(super) use self::watching::watch_camera_cells;
-use self::watching::{AskedStreams, follow_camera_cells, keep_streams};
+use self::watching::{AskedStreams, follow_camera_cells, keep_streams, watch_camera_cells};
 use self::wishes::want;
 
 /// Writes the display name the user typed at the first run.
@@ -445,6 +447,8 @@ pub(super) struct Shared {
     attaching: attach::Attaching,
     /// The plugins that are added from a file.
     adding: adding::Adding,
+    /// The page of an activity that is open, and what runs it.
+    page: Arc<PageDesk>,
     /// The streams that are to be watched in the engine, and of which the
     /// pictures are wanted. The latest wish wins.
     streams_wanted: watch::Sender<Vec<StreamWish>>,
@@ -592,6 +596,7 @@ impl Shared {
             upload_pictures: Mutex::default(),
             attaching: attach::Attaching::default(),
             adding: adding::Adding::default(),
+            page: Arc::default(),
             streams_wanted: watch::Sender::new(Vec::new()),
             streams_asked: watch::Sender::new(AskedStreams::default()),
             camera_cells: watch::Sender::new(Vec::new()),
@@ -646,6 +651,9 @@ impl Shared {
     /// A command of the user. Called on the window's thread by the view
     /// model's handler.
     pub(super) fn command(self: &Arc<Self>, model: &ShellModel, command: Command) {
+        let Some(command) = self.page.takes(command) else {
+            return;
+        };
         // A command sent while this thread is inside a turn (from an
         // observer of a signal the turn is writing) waits for the turn to
         // end: the lock of the core is not taken twice.
@@ -879,14 +887,9 @@ impl Shared {
         effects.extend(phone_camera_upkeep(&mut core.view, &core.sources, now_ms));
         effects.extend(watching_upkeep(&mut core.view, &core.sources));
         rooms_upkeep(&mut core.view, &core.sources, now_ms);
+        self.page.keep(wanted_page(&core.view, &core.sources));
         let wanted = stream_wishes(&core.view, &core.sources);
-        self.streams_wanted.send_if_modified(|watched| {
-            let changed = *watched != wanted;
-            if changed {
-                *watched = wanted;
-            }
-            changed
-        });
+        want(&self.streams_wanted, wanted);
         // The whole screen is the shell's to give: it is told when the
         // wish changed, and never twice the same.
         let full = full_screen(&core.view, &core.sources);
@@ -897,23 +900,11 @@ impl Shared {
             }
         }
         let shown = shown_streams(&core.view, &core.sources);
-        self.streams_shown.send_if_modified(|drawn| {
-            let changed = *drawn != shown;
-            if changed {
-                *drawn = shown;
-            }
-            changed
-        });
+        want(&self.streams_shown, shown);
         // The tiles that show a still: the engine fetches the preview
         // pictures of these streams, and of no others.
         let stills = wanted_stills(&core.view, &core.sources);
-        self.stills_wanted.send_if_modified(|asked| {
-            let changed = *asked != stills;
-            if changed {
-                *asked = stills;
-            }
-            changed
-        });
+        want(&self.stills_wanted, stills);
         // The small pictures of the share dialog are taken while it is
         // open, of the sources it shows.
         self.want_thumbnails(&core.view);
@@ -1932,9 +1923,9 @@ impl Shared {
                         store.set_app_settings(&settings.app)?;
                         store.set_update_settings(&settings.updates)?;
                         store.set_appearance_settings(&settings.appearance)?;
-                        // The engine follows this row: when the limit of
-                        // the pictures on disk went down, what is over it
-                        // is gone by the time the write returns.
+                        store.set_plugin_settings(&settings.plugins)?;
+                        // The engine follows this row: what is over a lower limit
+                        // is gone from the disk by the time the write returns.
                         // The row of the Voice and audio page is the
                         // engine's to write: the window sets what is in it
                         // through the engine's audio.

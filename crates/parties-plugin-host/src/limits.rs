@@ -242,6 +242,8 @@ pub const MAX_CLIENTS_COMPILED_LEN: usize = 256 * MIB;
 /// How long one of them may wait for the compiler, and how long it may take
 /// it. Whoever asked is told then; the compiler itself cannot be stopped.
 pub const COMPILING_CLIENT: Duration = Duration::from_secs(20);
+/// A turn with the compiler that comes within this is no wait worth a word.
+pub const COMPILER_TURN_SOON: Duration = Duration::from_millis(50);
 /// The share of a page of the processor, in percent of one core.
 pub const PAGE_PROCESSOR_PERCENT: u32 = 25;
 /// How long a page takes for one call. It is counted in [`SLICE`]s, and is as

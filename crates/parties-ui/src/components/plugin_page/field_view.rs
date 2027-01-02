@@ -114,6 +114,8 @@ fn written_in(
     let (board, key) = (of.board.clone(), Arc::clone(of.key));
     let (entering, entered) = (board.clone(), Arc::clone(&key));
     let (edits, most) = (parts.edits.clone(), field.most);
+    let (chooses, comes) = (parts.edits.clone(), focused(view, of, true));
+    let focus_of = of.board.clone();
     let input = text_input(TextRole::Body, ink, of.paint.text_muted, parts.text.clone())
         .controller(parts.edits.clone())
         // Every node begins with another word, so this is never one of them.
@@ -125,7 +127,15 @@ fn written_in(
         .selection_color(of.paint.accent_line)
         .flex(1.0)
         .height(FILL)
-        .on_focus(focused(view, of, true))
+        .on_focus(move || {
+            let chosen = focus_of.board().focus.chosen_before();
+            comes();
+            // What is written in it by now may have no such place.
+            if let Some(chosen) = chosen {
+                let anchor = chosen.anchor.unwrap_or(chosen.caret);
+                let _ = chooses.select(anchor, chosen.caret);
+            }
+        })
         .on_blur(focused(view, of, false))
         .on_input(move |event: TextInputEvent| {
             let chosen = edits.selection().ok().map(|chosen| chosen.range());

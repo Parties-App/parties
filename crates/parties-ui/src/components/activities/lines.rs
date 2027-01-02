@@ -11,11 +11,11 @@ use lurq::{
 use super::super::{
     Arrivals,
     channel_list::{MENU_PADDING, MENU_ROW, menu_row},
-    control::{Grouped, HasMenu, Role, Said, hangs, still, stop},
+    control::{Grouped, HasMenu, Role, Said, control, hangs, still, stop},
     icon::{Icon, icon},
     menu_below,
     party_plugins::sign,
-    surface::{FILL, glass},
+    surface::{FILL, glass, surfaced},
     tokens,
 };
 use crate::{
@@ -23,7 +23,7 @@ use crate::{
     model::{ActivityLine, ActivityRef, RoomId},
     msg,
     theme::{
-        Animated, Enter, Exit, TextRole, Tokens, motion::ListRow, tokens::RADIUS_CHIP,
+        Animated, Enter, Exit, TextRole, Tokens, color::over, motion::ListRow, tokens::RADIUS_CHIP,
         typography::text,
     },
     view_model::ShellModel,
@@ -119,8 +119,8 @@ impl Component for RoomActivities {
     }
 }
 
-/// The line of an activity in the channel `channel`. Only for whoever may end
-/// it there is something to do with it, and only then the keyboard stops here.
+/// The line of an activity in the channel `channel`. A press opens its page. The
+/// keyboard stops here where there is something to do: to open it, or to end it.
 fn activity_line(
     tokens: &Tokens,
     model: &ShellModel,
@@ -136,18 +136,32 @@ fn activity_line(
         Some(picture) => sign(tokens, Some(picture), SIGN),
         None => icon(Icon::Puzzle, SIGN, icon_color).into(),
     };
-    let row = if line.can_end {
-        let open = ActivityCommand::OpenLineMenu(line.activity);
-        stop(tokens)
-            .hover_fill(tokens.row_hover.fill)
-            .has_menu(model, Command::Activities(open))
-    } else {
-        still()
+    let mut row = match line.can_open {
+        true => control(tokens)
+            .on_click(model.command(Command::Activities(ActivityCommand::Open(line.activity)))),
+        false if line.can_end => stop(tokens),
+        false => still(),
     };
+    if line.can_open || line.can_end {
+        row = row.hover_fill(tokens.row_hover.fill);
+    }
+    if line.can_end {
+        let menu = ActivityCommand::OpenLineMenu(line.activity);
+        row = row.has_menu(model, Command::Activities(menu));
+    }
+    let name = if line.is_open {
+        let under_pointer = over(tokens.row_hover.fill, tokens.control_lit.fill);
+        row = surfaced!(row, tokens.control_lit).hover_tint(under_pointer);
+        msg::activities_line_open(&line.text, channel)
+    } else {
+        msg::activities_line(&line.text, channel)
+    };
+    if !line.can_open {
+        row = row.role(Role::Group);
+    }
     row.id(format!("activity-{}", line.activity.id))
         .class("activity-line")
-        .role(Role::Group)
-        .called(&msg::activities_line(&line.text, channel))
+        .called(&name)
         .width(FILL)
         .height(ListRow::RoomMember.slot_height())
         .padding_custom(Padding::new().right(10.0).left(32.0))

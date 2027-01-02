@@ -45,6 +45,30 @@ pub fn add(plugins: &mut PluginsHere, words: (&str, &str, &str), plays_sound: bo
     faces.insert(id.to_owned(), Arc::new(face(words, 1)));
 }
 
+/// The page of a plugin that is here, of the code `code`, and the face of `maker`.
+pub fn give_page(party: &mut PartyData, id: &str, code: u8, maker: &str) {
+    let of_maker = TestPlugin::new(id, "1.0.0").made_by(maker);
+    let (bytes, sha512) = of_maker
+        .with_settings("[activity]\nchannels = [\"voice\"]\nopens = \"nothing\"\nper-channel = 1\n")
+        .with_texts("name = Poker\nsummary = Cards\n")
+        .face();
+    let part = |sha512: Vec<u8>| v2::PluginPart {
+        sha512: sha512.into(),
+        ..v2::PluginPart::default()
+    };
+    let faces = Arc::make_mut(&mut party.plugins.faces);
+    let face = PluginFace::new(Face::read(&bytes).expect("a face"), sha512);
+    faces.insert(id.to_owned(), Arc::new(face));
+    let running = Arc::make_mut(&mut party.plugins.running);
+    let plugin = v2::Plugin::clone(running.get(id).expect("it runs"));
+    let plugin = v2::Plugin {
+        face: Some(part(sha512.to_vec())),
+        code: Some(part(vec![code; 64])),
+        ..plugin
+    };
+    running.insert(id.to_owned(), Arc::new(plugin));
+}
+
 /// The party with two voice channels, the user and Jonas in "Lobby", the right
 /// to use activities, and two plugins: Poker, and Music, which plays sound.
 pub fn with_activities() -> Sources {

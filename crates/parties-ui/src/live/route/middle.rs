@@ -10,7 +10,7 @@ pub(super) fn show_room(view: &mut ViewState, sources: &Sources) {
     }
     // Already on the room: back from the canvas to its tiles.
     if view.center == CenterView::Room {
-        view.watched.clear_canvas();
+        view.show_tiles();
     }
     view.center = CenterView::Room;
 }

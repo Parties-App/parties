@@ -398,6 +398,12 @@ impl Board {
         waits.into_iter().flatten().min()
     }
 
+    /// Has a turn though the page is the one that is drawn.
+    pub fn draws_once_more(self: &Arc<Self>) {
+        locked(&self.pages).wakes.get_or_insert_default();
+        self.asks_for_turn();
+    }
+
     /// Stands in the line if there is something to draw, or asks again when there
     /// is.
     pub fn asks_for_turn(self: &Arc<Self>) {
@@ -448,6 +454,7 @@ impl Board {
                 after.wake(key);
             }
             self.focus.hand_on(&before, &after);
+            self.focus.goes_back(&after);
             self.beats.keep(|key| after.spots.contains_key(key));
             self.shows_faces_of(&after);
             self.beats.draw_next(wakes.each);

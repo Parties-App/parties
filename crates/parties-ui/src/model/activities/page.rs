@@ -45,6 +45,9 @@ pub enum PageStands {
         /// Another page is made ready first.
         waits: bool,
     },
+    /// It was open, and the party starts its plugin again. Nobody knows how long
+    /// that takes, and nothing that was made ready is made ready once more.
+    StartingAgain,
     /// What the plugin draws is on it.
     Open,
     /// The same, and nobody hears of what is done on it: the connection to the

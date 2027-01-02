@@ -25,20 +25,21 @@ pub const MAKER: &str = "Example Games";
 /// where the user is, and Music in the other channel.
 pub fn trusting() -> Window {
     let mut window = asking();
-    window.sources.client.settings.plugins = trusted(&window.sources);
+    trust(&mut window, &[POKER, MUSIC]);
     window
 }
 
-fn trusted(sources: &Sources) -> parties_store::settings::PluginSettings {
-    let mut settings = parties_store::settings::PluginSettings::default();
-    for plugin in [POKER, MUSIC] {
+/// The user said yes to the maker of these.
+pub fn trust(window: &mut Window, plugins: &[&str]) {
+    let party = window.sources.sessions[0].data.server_key;
+    for plugin in plugins {
+        let settings = &mut window.sources.client.settings.plugins;
         settings.trust(parties_store::settings::TrustedPlugin {
-            party: sources.sessions[0].data.server_key,
-            plugin: plugin.to_owned(),
+            party,
+            plugin: (*plugin).to_owned(),
             publisher: MAKER.to_owned(),
         });
     }
-    settings
 }
 
 /// The same before they said anything.
@@ -83,7 +84,7 @@ impl Window {
     }
 
     pub fn outcome(&mut self, outcome: Outcome) {
-        let effects = settle(&mut self.view, &self.sources, outcome, NOW);
+        let effects = settle(&mut self.view, &self.sources, outcome, self.now);
         self.finish(effects);
     }
 

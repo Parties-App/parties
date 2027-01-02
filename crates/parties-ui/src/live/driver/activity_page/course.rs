@@ -119,12 +119,12 @@ impl Course {
             Some(number) => match self.is_away(number, party, now) {
                 Ok(again) => {
                     self.was_prepared |= party.is_there && party.prepares;
-                    if self.was_prepared {
-                        let (stage, moves) = self.gets_ready(state, now);
-                        (stage, moves.into_iter().chain(again).min())
+                    let stage = if self.was_prepared {
+                        PageStage::StartingAgain
                     } else {
-                        (PageStage::Away, again)
-                    }
+                        PageStage::Away
+                    };
+                    (stage, again)
                 }
                 Err(over) => return over,
             },

@@ -83,6 +83,7 @@ pub fn page_stands() -> Vec<(&'static str, PageStands)> {
         ("opening", PageStands::Opening),
         ("ready", ready(42, false)),
         ("waits", ready(70, true)),
+        ("starts-again", PageStands::StartingAgain),
         ("lost", PageStands::Lost),
         (
             "not-sent",

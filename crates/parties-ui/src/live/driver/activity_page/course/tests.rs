@@ -161,17 +161,22 @@ fn a_plugin_the_party_starts_again_is_waited_for() {
         } else {
             Going::new()
         };
+        // Whoever had it open is told of no bar and no first time.
+        let gets_ready = |stage: &PageStage| match stage {
+            PageStage::GettingReady { .. } => !was_drawn,
+            stage => was_drawn && *stage == PageStage::StartingAgain,
+        };
         // The page breaks off before the party says why.
         let first = going.at(&PluginPageState::Connecting, HERE);
         assert_eq!(first == PageStage::Away, was_drawn);
         for _ in 0..3 {
             let (stage, _) = going.after(ANSWERS_WITHIN, &PluginPageState::Connecting, STARTS);
-            assert!(matches!(stage, PageStage::GettingReady { .. }), "{stage:?}");
+            assert!(gets_ready(&stage), "{stage:?}");
         }
         // What was drawn does not come back for the moment until it draws anew.
         let half = ANSWERS_WITHIN / 2;
         let (stage, _) = going.after(half, &PluginPageState::Connecting, HERE);
-        assert!(matches!(stage, PageStage::GettingReady { .. }), "{stage:?}");
+        assert!(gets_ready(&stage), "{stage:?}");
         let (stage, _) = going.after(half, &PluginPageState::Open, HERE);
         assert_eq!(stage, PageStage::Open);
         // That is over with it.

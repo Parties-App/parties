@@ -34,6 +34,7 @@ mod notices;
 mod own_camera;
 mod owned;
 mod plugins;
+mod presses;
 mod profile_draft;
 mod reports;
 mod role_draft;
@@ -51,7 +52,7 @@ use parties_proto::v2;
 use parties_store::settings as stored;
 
 pub use self::activities::{
-    ActivitiesView, ActivityStart, NotAsked, RoomShows, StartFailure, StartNumber, StartPlace,
+    ActivitiesView, ActivityStart, NotAsked, StartFailure, StartNumber, StartPlace,
 };
 pub use self::activity_page::{
     AheadPage, AskedPage, OpenPage, PageEnd, PageNames, PageOf, PageStage, PageView,
@@ -76,6 +77,7 @@ pub use self::plugins::{
     Adding, AddingBook, AddingStep, HeldPlugin, Known, NotAdded, NotSaved, PluginWish, PluginsPage,
     PluginsView, SOON_MS, SettingsDraft, WishAnswered, says_its_settings,
 };
+pub use self::presses::Press;
 pub use self::profile_draft::ProfileDraft;
 pub use self::reports::{ListedReports, ReportsPage, ReportsView, bound_reports};
 pub use self::role_draft::RoleDraft;

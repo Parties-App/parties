@@ -9,7 +9,7 @@
 use parties_core::{PageCodeName, PluginPageEnd, RunPageError};
 use parties_store::settings::TrustedPlugin;
 
-use super::{ViewState, watched::WatchedStream};
+use super::{Press, StartNumber, ViewState, watched::WatchedStream};
 use crate::live::source::SessionKey;
 use crate::model::{ActivityRef, CenterView, PageNumber};
 
@@ -46,6 +46,8 @@ pub enum PageStage {
         done: u8,
         waits: bool,
     },
+    /// It was live, and the party starts its plugin again.
+    StartingAgain,
     /// What is drawn is live.
     Open,
     /// It was drawn and broke off: nobody hears of what is done on it until it is
@@ -88,9 +90,13 @@ impl OpenPage {
         matches!(self.stage, PageStage::Over(_))
     }
 
-    /// Nothing of it runs any more, and its frame says why.
-    pub fn is_over_with(&mut self, end: PageEnd) {
-        self.stage = PageStage::Over(end);
+    /// The activity is not there any more. A page that is over for another reason is
+    /// over for that one now: what its frame said of trying again or of the others is
+    /// not so any longer. One that runs hears it from the engine.
+    pub fn activity_is_gone(&mut self) {
+        if self.is_over() && !matches!(self.stage, PageStage::Over(PageEnd::EndedBy(_))) {
+            self.stage = PageStage::Over(PageEnd::Page(PluginPageEnd::ActivityEnded));
+        }
     }
 }
 
@@ -121,6 +127,9 @@ pub struct PageView {
     pub ahead: Option<AheadPage>,
     /// What the dialog that is open asks about.
     pub asked: Option<AskedPage>,
+    /// The start whose page opens as soon as it runs: what the user pressed last,
+    /// of all that leads to a page. Any other opens its line only.
+    pub starts: Option<StartNumber>,
     /// The number of the last page.
     last: u64,
 }
@@ -147,11 +156,6 @@ impl PageView {
         open.is_some_and(|page| (page.of.session, page.of.activity) == (session, activity))
     }
 
-    /// The number of the last page there was: whether another came since.
-    pub const fn last(&self) -> u64 {
-        self.last
-    }
-
     /// The page of `of` takes the place of the one that was open, and of the
     /// `streams` in the middle of the room. It closes back to what that one
     /// would have closed back to. `all_the_same`: the code the user wants
@@ -168,7 +172,6 @@ impl PageView {
             _ => streams,
         };
         self.last = self.last.wrapping_add(1);
-        self.ahead = None;
         self.open = Some(OpenPage {
             number: PageNumber(self.last),
             of,
@@ -252,9 +255,13 @@ impl ViewState {
         self.watched.put_back(before);
     }
 
-    /// The middle of the room shows its tiles: nobody is watched there any more,
-    /// and a page goes into its line.
+    /// The user wants the tiles in the middle of the room: nobody is watched there
+    /// any more, and a page goes into its line.
     pub fn show_tiles(&mut self) {
+        let page = self.activities.pages.open();
+        if let Some(page) = page.filter(|page| page.in_front) {
+            self.pressed(Press::AgainstPage(page.of.session, page.of.activity));
+        }
         self.watched.clear_canvas();
         self.activities.pages.put_away();
     }

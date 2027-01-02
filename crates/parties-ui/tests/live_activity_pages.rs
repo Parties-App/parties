@@ -157,6 +157,10 @@ async fn a_page_that_fails_is_closed_and_opens_again() {
         if is_second {
             his.is_over("Poker stopped answering").await;
         } else {
+            // The party says that its plugin does not run and the activity stays.
+            let starts = |page: &ActivityPage| page.stands == PageStands::StartingAgain;
+            his.page("a page whose plugin starts again", starts).await;
+            his.reads("Starting again.").await;
             // It is a new one, which knows nothing of the press.
             let anew = |window: &mut Harness| {
                 let texts = texts(window);

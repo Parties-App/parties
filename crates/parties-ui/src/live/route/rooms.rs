@@ -13,7 +13,7 @@ use parties_proto::v2::ChannelKind;
 use super::super::effect::{Effect, JoinEnd, Outcome, RoomJoin};
 use super::super::source::{SessionKey, SessionSource, Sources};
 use super::super::text;
-use super::super::view::ViewState;
+use super::super::view::{Press, ViewState};
 use super::{activities, front, moves_upkeep, sound, voice};
 use crate::{
     model::{CenterView, VoiceBlockMenu},
@@ -37,7 +37,13 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
     }
     // A room that was joined, or clicked again, comes into view.
     view.center = CenterView::Room;
-    if session.data.own_room() != Some(room) {
+    let is_own = session.data.own_room() == Some(room);
+    view.pressed(if is_own {
+        Press::OwnRoom
+    } else {
+        Press::OtherRoom
+    });
+    if !is_own {
         // A stream stays in the room it was shared into.
         view.watched.clear();
         view.share = None;
@@ -56,7 +62,7 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
 /// nor in one they are on the way to.
 pub(super) fn leave(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     view.room_presses.out();
-    view.activities.pages.ahead = None;
+    view.pressed(Press::OtherRoom);
     // The share dialog and the camera menu are the room's; the middle of
     // the window and the watched streams are the party in front's, and go
     // only when that is the room that is left.

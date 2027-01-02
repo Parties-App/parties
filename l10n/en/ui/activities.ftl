@@ -127,6 +127,8 @@ activities-page-more = More
 activities-page-ready-title = Getting { $name } ready
 activities-page-ready-text = This takes a few seconds, and only this once.
 activities-page-ready-waits = It waits until another page is ready.
+# The same after the page was open: the party starts the activity again.
+activities-page-ready-again = Starting again.
 
 # A page that did not open. The first is the title of all of them.
 # $name (String) - the activity

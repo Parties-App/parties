@@ -18,7 +18,7 @@ use super::super::project::activities::{
 };
 use super::super::source::{PartyData, SessionKey, SessionSource, Sources};
 use super::super::text;
-use super::super::view::{NotAsked, StartFailure, StartPlace, ViewState};
+use super::super::view::{NotAsked, Press, StartFailure, StartPlace, ViewState};
 use super::activity_page;
 use crate::commands::ActivityCommand;
 use crate::model::{ActivityRef, Confirm, ConfirmAction, PartyId, Prompt, RoomId, ToastKind};
@@ -99,9 +99,9 @@ fn start(
         plugin: &plugin,
     };
     let before = runs_in(data, room).map(|activity| activity.id).collect();
-    let from = activity_page::room_shows(view);
-    match view.activities.begin(place, (before, from)) {
+    match view.activities.begin(place, before) {
         Ok(number) => {
+            view.pressed(Press::Start(number));
             let ask = ActivityStartAsk {
                 number,
                 party,
@@ -185,6 +185,7 @@ pub(super) fn end_now(
     let Some((session, found)) = find_to_end(sources, activity, now_ms) else {
         return Vec::new();
     };
+    view.pressed(Press::AgainstPage(session.key, activity));
     match view.activities.begin_end(session.key, found.id) {
         Ok(()) => {
             let end = ActivityEnd {

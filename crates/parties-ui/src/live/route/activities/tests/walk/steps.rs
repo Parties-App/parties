@@ -26,6 +26,8 @@ pub(super) enum Step {
     Ends(Party, u64, Option<bool>),
     /// The plugin has another code, or the same by another maker.
     Becomes(Party, &'static str, Becomes),
+    /// So many seconds go by.
+    Waits(i64),
     MayUse(Party, bool),
     Loses(Party),
     IsBack(Party),
@@ -49,8 +51,10 @@ pub(super) enum Becomes {
 pub(super) enum Late {
     Joined(u32, bool),
     IsIn(Party, Option<u64>),
-    Started(bool),
+    Plugins(PluginAnswer),
     Begins(Party, v2::Activity),
+    /// The user ended it. The word of that comes before it is gone, or after.
+    Ended(Party, u64, bool),
 }
 
 impl Walk {
@@ -105,7 +109,12 @@ impl Walk {
                 }))
             }
             18..21 => about(ActivityCommand::Close(self.number())),
-            21..26 => about(ActivityCommand::OpenAgain {
+            21..23 => {
+                let party = id_of(front);
+                let id = self.activity(front);
+                about(ActivityCommand::End(ActivityRef { party, id }))
+            }
+            23..26 => about(ActivityCommand::OpenAgain {
                 page: self.number(),
                 anyway: self.dice.hits(30),
             }),
@@ -151,6 +160,7 @@ impl Walk {
             88..89 => Step::Loses(party),
             89..91 => Step::IsBack(party),
             91..92 => Step::Anew(party),
+            92..93 => Step::Waits(self.dice.throw(6) as i64),
             _ => Step::Stands(self.number().0, self.stage()),
         }
     }
@@ -183,7 +193,14 @@ impl Walk {
     pub(super) fn happens(&mut self, step: Step) {
         let before = self.window.sources.sessions.clone();
         let mut outcomes = Vec::new();
+        // Who looks at no party or has another dialog before them is on the way to no
+        // page: nothing opens under that.
+        let has_dialog = self.window.view.prompt.is_some() && self.person.asked.is_none();
+        if has_dialog || !matches!(self.window.view.view, View::Party(_)) {
+            self.person.wants = None;
+        }
         self.comes = matches!(step, Step::Comes(_));
+        self.presses = matches!(step, Step::Do(_));
         match step {
             Step::Do(command) => return self.does(command),
             Step::Comes(at) => {
@@ -191,6 +208,16 @@ impl Walk {
                 if at < self.late.len() {
                     let late = self.late.remove(at);
                     outcomes.extend(self.comes(late));
+                    // The party may say both before the window looks.
+                    let is_start = matches!(&outcomes[..], [outcome] if outcome.is_of_a_start());
+                    let begins = self
+                        .late
+                        .iter()
+                        .position(|it| matches!(it, Late::Begins(..)));
+                    if let Some(begins) = begins.filter(|_| is_start && self.dice.hits(50)) {
+                        let begins = self.late.remove(begins);
+                        outcomes.extend(self.comes(begins));
+                    }
                 }
             }
             Step::Begins(party, plugin, room) => {
@@ -208,13 +235,14 @@ impl Walk {
                     by: self.one_of(&[ME, JONAS]),
                 };
                 if word == Some(true) {
-                    self.window.outcome(ended.clone());
+                    self.says(ended.clone());
                 }
                 let rest = self.running(party, |one| one.id != id);
                 run(self.data(party), rest);
                 outcomes.extend((word == Some(false)).then_some(ended));
             }
             Step::Becomes(party, plugin, becomes) => self.becomes(party, plugin, becomes),
+            Step::Waits(seconds) => self.window.now += seconds * 1000,
             Step::MayUse(party, may) => {
                 let change = if may { allow } else { forbid };
                 change(self.data(party), Permissions::USE_ACTIVITIES);
@@ -238,6 +266,8 @@ impl Walk {
                 let before = sources.sessions[party].key;
                 sources.sessions[party].key = SessionKey(self.sessions);
                 sources.microphone.take_if(|key| *key == before);
+                // What they were about in the one before is over.
+                self.person.wants.take_if(|(of, _)| *of == party);
             }
             Step::Stands(page, stage) => outcomes.push(Outcome::ActivityPage {
                 page: PageNumber(page),
@@ -245,11 +275,24 @@ impl Walk {
             }),
         }
         let (view, sources) = (&mut self.window.view, &self.window.sources);
-        let effects = sessions_changed(view, &before, sources, NOW);
+        let effects = sessions_changed(view, &before, sources, self.window.now);
         self.window.finish(effects);
         for outcome in outcomes {
-            self.window.outcome(outcome);
+            self.says(outcome);
         }
+    }
+
+    /// The window hears of it.
+    fn says(&mut self, outcome: Outcome) {
+        if let Outcome::ActivityEnded {
+            session,
+            activity,
+            by: ME,
+        } = &outcome
+        {
+            self.ended.insert((*session, activity.id));
+        }
+        self.window.outcome(outcome);
     }
 
     fn running(
@@ -300,6 +343,13 @@ impl Walk {
     fn comes(&mut self, late: Late) -> Option<Outcome> {
         match late {
             Late::Joined(number, is_in) => {
+                if self.person.way == Some(number) {
+                    self.person.way = None;
+                    if !is_in {
+                        self.person.wants = None;
+                    }
+                }
+                self.window.sources.on_the_way = None;
                 let result = if is_in { Ok(()) } else { Err(denied()) };
                 Some(Outcome::JoinVoice(JoinEnd { number, result }))
             }
@@ -320,18 +370,21 @@ impl Walk {
                 }
                 None
             }
-            Late::Started(has_begun) => {
-                if self.window.asked.is_empty() {
-                    return None;
-                }
-                let ask = self.window.asked.remove(0);
-                let PluginCall::StartActivity(start) = ask.call else {
-                    return None;
+            Late::Plugins(answer) => Some(Outcome::Plugins(Box::new(answer))),
+            Late::Ended(party, id, says_first) => {
+                let activities = &self.data(party).plugins.activities;
+                let activity = v2::Activity::clone(activities.get(id)?);
+                let ended = Outcome::ActivityEnded {
+                    session: self.window.sources.sessions[party].key,
+                    activity: activity.into(),
+                    by: ME,
                 };
-                let result = if has_begun { Ok(()) } else { Err(denied()) };
-                let (session, done) = (ask.session, PluginDone::ActivityStarted(start, result));
-                let answer = PluginAnswer { session, done };
-                Some(Outcome::Plugins(Box::new(answer)))
+                if says_first {
+                    self.says(ended.clone());
+                }
+                let rest = self.running(party, |one| one.id != id);
+                run(self.data(party), rest);
+                (!says_first).then_some(ended)
             }
             Late::Begins(party, activity) => {
                 self.adds(party, activity);
@@ -341,17 +394,18 @@ impl Walk {
     }
 
     /// What the window asked of the client. The parties answer later and in any
-    /// order, and not all of it.
-    pub(super) fn takes_effects(&mut self) {
+    /// order, and not all of it. Whether one was asked for a start.
+    pub(super) fn takes_effects(&mut self) -> bool {
         for effect in std::mem::take(&mut self.window.effects) {
             match effect {
-                Effect::SaveSettings(settings) => self.window.sources.client.settings = *settings,
                 Effect::JoinVoice(RoomJoin {
                     number,
                     party,
                     channel,
-                    ..
+                    session,
                 }) => {
+                    self.person.way = Some(number);
+                    self.window.sources.on_the_way = Some(session);
                     let party = party_of(PartyId(party));
                     let other = 1 - party;
                     let is_in = self.dice.hits(85);
@@ -363,28 +417,57 @@ impl Walk {
                     self.late.extend(says);
                 }
                 Effect::LeaveVoice { party, .. } => {
+                    self.person.way = None;
+                    self.window.sources.on_the_way = None;
                     let party = party_of(PartyId(party));
                     self.late.push(Late::IsIn(party, None));
                 }
                 _ => {}
             }
         }
+        let asked = std::mem::take(&mut self.window.asked);
+        let has_started =
+            (asked.iter()).any(|ask| matches!(ask.call, PluginCall::StartActivity(_)));
+        for ask in asked {
+            self.is_asked(ask);
+        }
+        has_started
     }
 
-    /// The party is asked for what the user started last.
-    pub(super) fn is_to_start(&mut self, party: Party) {
-        let Some((_, room, plugin)) = self.person.started.last().cloned() else {
-            return;
+    /// A party is asked to start something or to end it.
+    fn is_asked(&mut self, ask: PluginAsk) {
+        let sessions = &self.window.sources.sessions;
+        let party = sessions.iter().position(|one| one.key == ask.session);
+        let party = party.expect("a session that is there");
+        let goes = self.dice.hits(85);
+        let result = if goes { Ok(()) } else { Err(denied()) };
+        let (done, happens) = match ask.call {
+            PluginCall::StartActivity(start) => {
+                let begins = (&*start.plugin, start.room);
+                let begins = goes.then(|| Late::Begins(party, self.begins(party, begins, ME)));
+                (PluginDone::ActivityStarted(start, result), begins)
+            }
+            PluginCall::EndActivity(end) => {
+                self.seen.ended += 1;
+                let says_first = self.dice.hits(50);
+                let ends = goes.then_some(Late::Ended(party, end.activity, says_first));
+                (PluginDone::ActivityEnded(end, result), ends)
+            }
+            _ => return,
         };
-        let has_begun = self.dice.hits(85);
-        let mut says = vec![Late::Started(has_begun)];
-        if has_begun {
-            let activity = self.begins(party, (&plugin, room), ME);
-            says.push(Late::Begins(party, activity));
-        }
+        let session = ask.session;
+        let mut says = vec![Late::Plugins(PluginAnswer { session, done })];
+        says.extend(happens);
         if self.dice.hits(50) {
             says.reverse();
         }
         self.late.extend(says);
+    }
+
+    /// The user is being taken to a channel, or the party has not said yet that they
+    /// are there.
+    pub(super) fn is_on_the_way(&self) -> bool {
+        let comes = |late: &Late| matches!(late, Late::Joined(..) | Late::IsIn(_, Some(_)));
+        self.late.iter().any(comes)
     }
 }

@@ -24,7 +24,7 @@ use std::time::Instant;
 use page_server::{ACTIVITY, MUSIC, Side};
 use parties_core::limits::{
     MAX_GIVEN_PICTURES_LEN_OF_SESSION, MAX_PAGE_ATTEMPTS, PAGE_PICTURE_AGAIN_AFTER,
-    PART_FETCH_EVERY, PART_VERSIONS_IN_A_PLACE,
+    PART_FETCH_EVERY, PART_RETRY_MIN, PART_VERSIONS_IN_A_PLACE,
 };
 use parties_core::plugin_page::drawing::Picture;
 use parties_core::{Acted, PartError, PluginAssets, PluginPageEnd, PluginPageState};
@@ -34,7 +34,7 @@ use parties_proto::v2::page_client_frame::Kind as FromPage;
 use parties_proto::v2::page_server_frame::Kind as ToPage;
 use parties_proto::v2::{MemberJoined, MemberUpdated, PageEndReason, PagePicture};
 use parties_testkit::TestPlugin;
-use running::{Drawer, context};
+use running::{Drawer, context, sketch_of};
 use stage_with_pages::*;
 use support::{ME, config, member, soon};
 
@@ -233,6 +233,38 @@ async fn a_press_is_a_new_try_and_fast_ones_are_no_more_of_them() {
     // The client counts from a moment before the server hears of it.
     let nearly = PART_FETCH_EVERY - Duration::from_millis(100);
     assert!(least >= nearly, "{least:?} between two of {}", asked.len());
+}
+
+/// Who opened a page pressed once, and that was a try of the code there was. What an
+/// update brings after that is asked for by the client: it knows already that it
+/// does not come, and asks no server for it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_update_is_no_new_try_of_the_person() {
+    let mut stage = Stage::new(190, config()).await;
+    // Made ready once, it is there at once below.
+    let (page, side) = stage.opens().await;
+    page.page.stop().await;
+    drop(side);
+
+    let newer = without_page(1).with_page(sketch_of(1));
+    stage.updates(&newer).await;
+    let _found_again = stage.loses_the_code();
+    let failed = Instant::now();
+    let by_itself = soon(stage.member.plugin_code(MUSIC)).await;
+    let came = soon(by_itself.expect("it is asked for").ready()).await;
+    assert!(matches!(came, Err(PartError::NotSent(_))));
+    assert_eq!(stage.code_asked().len(), 1);
+
+    stage.updates(&edition(0)).await;
+    let (mut page, _side) = stage.opens().await;
+    stage.updates(&newer).await;
+    let end = page.ends().await;
+    assert!(
+        matches!(end, PluginPageEnd::Part(PartError::NotSent(_))),
+        "{end:?}"
+    );
+    assert!(failed.elapsed() < PART_RETRY_MIN, "it is known still");
+    assert_eq!(stage.code_asked().len(), 1, "nobody asked for it again");
 }
 
 fn name(stage: &Stage) -> String {

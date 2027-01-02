@@ -2,99 +2,24 @@
 //! frame around it, what stands in its place while nothing of it runs, and how a
 //! press reaches what the plugin drew.
 
+mod activity_frame;
 mod common;
 
-use std::{
-    sync::{Arc, Mutex},
-    time::Instant,
-};
-
+use activity_frame::{LARGE, SMALL, drawn, drawn_as, listening, number, page, stand, taken};
 use common::{Harness, close};
 use parties_plugin_api::page::{Action, Weight};
 use parties_ui::{
-    Command, ShellModel,
+    ShellModel,
     commands::ActivityCommand,
-    components::plugin_page::{PageBoard, PageGiven, PageTurns},
     fixtures::{
         Pictures,
         activities::POKER,
-        activities::pages::{
-            glass_activity_page, glass_activity_page_and_strip, glass_activity_trust, page_stands,
-        },
+        activities::pages::{glass_activity_page_and_strip, glass_activity_trust, page_stands},
         glass_notices,
         plugin_pages::Thing,
     },
-    model::{PageNumber, PageOffer, PageStands, ShellState},
-    theme::metrics::{WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH},
+    model::{PageOffer, PageStands, ShellState},
 };
-
-const SMALL: (u32, u32) = (WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT);
-const LARGE: (u32, u32) = (1440, 900);
-
-fn page(stands: PageStands) -> ShellState {
-    glass_activity_page(&Pictures::none(), stands)
-}
-
-/// The stand with this short name.
-fn stand(name: &str) -> PageStands {
-    let mut all = page_stands().into_iter();
-    all.find(|(its, _)| *its == name).expect("a stand").1
-}
-
-fn number(shell: &Harness) -> PageNumber {
-    let page = shell.model.snapshot().activities.page;
-    page.expect("a page").number
-}
-
-/// A window that writes down what it is asked about activities and does none of
-/// it.
-fn listening(state: ShellState, size: (u32, u32)) -> (Harness, Arc<Mutex<Vec<ActivityCommand>>>) {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let log = asked.clone();
-    let handler = move |_: &ShellModel, command| {
-        if let Command::Activities(command) = command {
-            log.lock().unwrap().push(command);
-        }
-    };
-    let model = ShellModel::with_handler(state, Arc::new(handler));
-    (Harness::on_model_in(model, false, size), asked)
-}
-
-fn taken<T>(from: &Mutex<Vec<T>>) -> Vec<T> {
-    std::mem::take(&mut *from.lock().unwrap())
-}
-
-/// A page with a button and a field, and what it is told.
-fn drawn(shell: &mut Harness) -> Arc<Mutex<Vec<Action>>> {
-    let root = Thing::column("root").filling().holding([
-        Thing::button("go", Weight::Primary, "Go"),
-        Thing::field("say", "Say", ""),
-    ]);
-    drawn_as(shell, root)
-}
-
-/// The same of any page.
-fn drawn_as(shell: &mut Harness, root: Thing) -> Arc<Mutex<Vec<Action>>> {
-    let acted = Arc::new(Mutex::new(Vec::new()));
-    let log = acted.clone();
-    // The time of its turns stands still: all is drawn at once.
-    let now = Instant::now();
-    let given = PageGiven {
-        time: Arc::new(|| Some(1)),
-        texts: Arc::new(parties_ui::fixtures::plugin_pages::Told::default()),
-        touch: false,
-        acts: Arc::new(move |action| {
-            log.lock().unwrap().push(action);
-            true
-        }),
-    };
-    let board = PageBoard::among(given, &PageTurns::by(move || now));
-    board.show(&root.page());
-    shell.model.set_page_board(Some((number(shell), board)));
-    shell.pass();
-    shell.pass();
-    acted
-}
 
 /// The page alone has the whole canvas, and the bar lies over what the plugin has:
 /// 688 by 448 of it in the smallest window, without the lines around it.
@@ -295,40 +220,19 @@ fn the_bar_of_what_is_made_ready_is_as_long_as_it_is_far() {
         .iter()
         .any(|quad| close(quad.width, 200.0 * 0.42) && close(quad.height, 3.0) && quad.y >= line.1);
     assert!(filled, "42 % of it");
-    shell.model.apply(page(stand("waits")));
-    shell.pass();
-    assert!(!shell.exists("activity-page-progress"));
+    for (name, says) in [
+        ("waits", "It waits until another page is ready."),
+        ("starts-again", "Starting again."),
+    ] {
+        shell.model.apply(page(stand(name)));
+        shell.pass();
+        assert!(!shell.exists("activity-page-progress"), "{name}");
+        assert_eq!(shell.text("activity-page-title"), "Getting Poker ready");
+        assert_eq!(shell.text("activity-page-text"), says);
+    }
     // For the first moment nothing is said.
     let mut shell = Harness::with(page(PageStands::Opening));
     assert!(shell.exists("activity-page") && !shell.exists("activity-page-title"));
-}
-
-/// A question that came after a key was pressed takes the keyboard, on the way
-/// out.
-#[test]
-fn the_question_after_an_unexpected_end_starts_on_the_way_out() {
-    for by_key in [true, false] {
-        let mut shell = Harness::with(page(PageStands::Opening));
-        let line = format!("activity-{}", POKER.id);
-        if by_key {
-            let element = shell.tree.get_element_by_id_mut(&line);
-            element.expect("its line").focus();
-            shell.pass();
-            shell.key("Enter");
-        } else {
-            shell.click(&line);
-        }
-        let mut state = shell.model.snapshot();
-        state.activities.page.as_mut().expect("a page").stands = stand("again");
-        shell.model.apply(state);
-        shell.pass();
-        shell.pass();
-        let on_the_way_out = shell.focused().as_deref() == Some("activity-page-leave");
-        assert_eq!(on_the_way_out, by_key, "{:?}", shell.focused());
-        shell.click("activity-page-again");
-        let page = shell.model.snapshot().activities.page.expect("it is open");
-        assert_eq!(page.stands, PageStands::Open);
-    }
 }
 
 #[test]
@@ -345,114 +249,6 @@ fn a_press_and_a_letter_reach_the_plugin_and_escape_does_not() {
     assert!(!shell.exists("activity-page"), "it leads to the tiles");
     assert!(shell.model.snapshot().activities.page.is_some());
     assert_eq!(taken(&acted), [], "the plugin hears nothing of it");
-}
-
-/// How the page of this window stands from now on.
-fn stands(shell: &mut Harness, stands: PageStands) {
-    let mut state = shell.model.snapshot();
-    state.activities.page.as_mut().expect("a page").stands = stands;
-    shell.model.apply(state);
-    shell.pass();
-    shell.pass();
-}
-
-fn focus(shell: &mut Harness, id: &str) {
-    let element = shell.tree.get_element_by_id_mut(id);
-    element.expect("it is there").focus();
-    shell.pass();
-}
-
-/// Nobody hears of what is done on a page whose party is away: neither a press
-/// reaches it, nor a letter into the field the user was writing in, nor Tab.
-#[test]
-fn a_page_without_its_party_takes_nothing() {
-    let mut shell = Harness::with(page(PageStands::Open));
-    let acted = drawn(&mut shell);
-    shell.click("page:say");
-    shell.key("a");
-    assert_eq!(taken(&acted).len(), 1);
-
-    stands(&mut shell, PageStands::Lost);
-    for key in ["b", "Enter", "Space"] {
-        shell.key(key);
-    }
-    let at = shell.bounds("page:go");
-    shell.click_at((at.0 + at.2 / 2.0, at.1 + at.3 / 2.0));
-    focus(&mut shell, "activity-page-close");
-    shell.key("Tab");
-    let next = shell.focused().expect("something has it");
-    assert!(!next.contains("page:"), "{next}");
-    shell.key("Enter");
-    assert_eq!(taken(&acted), []);
-
-    let (mut shell, acted) = (Harness::with(page(PageStands::Lost)), acted);
-    let again = drawn(&mut shell);
-    stands(&mut shell, PageStands::Open);
-    shell.click("page:go");
-    assert_eq!((taken(&acted), taken(&again).len()), (vec![], 1));
-    focus(&mut shell, "activity-page-close");
-    shell.key("Tab");
-    assert_eq!(shell.focused().as_deref(), Some("page:go"));
-}
-
-/// The button that was pressed by a key goes with what it did, and so does the
-/// field of a page that is over. Tab goes on in the bar over it, and no key that
-/// is pressed meanwhile does anything.
-#[test]
-fn the_keyboard_stays_with_the_page_when_what_had_it_is_gone() {
-    let asks = || {
-        let mut shell = Harness::with(page(PageStands::Open));
-        drawn(&mut shell);
-        shell.click("page:say");
-        stands(&mut shell, stand("silent"));
-        shell
-    };
-    let mut shells = vec![("a field", asks())];
-    for name in ["silent", "not-sent", "updated", "again"] {
-        let mut shell = Harness::with(page(stand(name)));
-        focus(&mut shell, "activity-page-again");
-        shell.key("Enter");
-        shell.pass();
-        assert!(!shell.exists("activity-page-again"), "{name}");
-        shells.push((name, shell));
-    }
-    for (name, mut shell) in shells {
-        let before = shell.model.snapshot().activities.page;
-        assert_eq!(shell.focused().as_deref(), Some("activity-page"), "{name}");
-        for key in ["Enter", "Space"] {
-            shell.key(key);
-        }
-        assert_eq!(shell.model.snapshot().activities.page, before, "{name}");
-        shell.key("Tab");
-        let next = shell.focused().expect("something has it");
-        assert_eq!(next, "activity-page-end", "{name}");
-    }
-}
-
-/// Who has the keyboard in the bar keeps it, whatever becomes of the page, and who
-/// presses by hand is given none.
-#[test]
-fn a_page_takes_the_keyboard_from_nothing_else() {
-    let bar = [
-        (LARGE, "activity-page-close"),
-        (LARGE, "activity-page-end"),
-        (SMALL, "activity-page-close"),
-        (SMALL, "activity-page-more"),
-    ];
-    for (size, id) in bar {
-        let model = ShellModel::new(page(PageStands::Open));
-        let mut shell = Harness::on_model_in(model, false, size);
-        drawn(&mut shell);
-        focus(&mut shell, id);
-        for now in [stand("silent"), PageStands::Opening, PageStands::Lost] {
-            stands(&mut shell, now.clone());
-            assert_eq!(shell.focused().as_deref(), Some(id), "{now:?}");
-        }
-    }
-    let mut shell = Harness::with(page(stand("silent")));
-    shell.click("activity-page-again");
-    shell.pass();
-    assert_eq!(shell.focused(), None);
 }
 
 /// What the client lays over a page is over it: a press on it is not one on the
@@ -504,27 +300,6 @@ fn with_a_notice() -> ShellState {
     let mut state = page(PageStands::Open);
     state.toasts = glass_notices(&Pictures::none()).toasts;
     state
-}
-
-/// What a page is in order: the bar first, then what the plugin drew, then the
-/// rest of the window.
-#[test]
-fn tab_goes_from_the_bar_into_the_page_and_out() {
-    let mut shell = Harness::with(page(PageStands::Open));
-    drawn(&mut shell);
-    let element = shell.tree.get_element_by_id_mut("activity-page-close");
-    element.expect("the cross").focus();
-    shell.pass();
-    let mut stops = Vec::new();
-    for _ in 0..3 {
-        shell.key("Tab");
-        stops.extend(shell.focused());
-    }
-    assert_eq!(stops[..2], ["page:go", "in page:say-field"], "{stops:?}");
-    assert!(
-        !stops[2].contains("say") && !stops[2].contains("go"),
-        "{stops:?}"
-    );
 }
 
 #[test]

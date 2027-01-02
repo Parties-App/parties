@@ -416,3 +416,109 @@ fn a_page_that_never_began_says_why() {
     window.page_is(PageStage::Over(PageEnd::NotRun(RunPageError::TooMany)));
     assert_eq!(window.says().offers, PageOffer::TryAgain);
 }
+
+/// Everything a page can say of itself, and the two that come of the party.
+fn stages() -> Vec<PageStage> {
+    let ends = [
+        PluginPageEnd::Part(PartError::NotOffered),
+        PluginPageEnd::Busy,
+        PluginPageEnd::TooMany,
+        PluginPageEnd::Code(CodeFault::TooSlow),
+        PluginPageEnd::NotOnThisComputer,
+        PluginPageEnd::NoAnswer,
+        PluginPageEnd::ServerFault,
+        PluginPageEnd::Updated,
+        PluginPageEnd::ActivityEnded,
+        PluginPageEnd::PluginEnded,
+        PluginPageEnd::NotFound,
+        PluginPageEnd::NotAllowed,
+        unexpected(CodeStage::Open),
+    ];
+    let over = ends.map(PageEnd::Page).map(PageStage::Over);
+    let runs = [
+        PageStage::Opening,
+        PageStage::GettingReady {
+            done: 50,
+            waits: false,
+        },
+        PageStage::GettingReady {
+            done: 0,
+            waits: true,
+        },
+        PageStage::StartingAgain,
+        PageStage::Open,
+        PageStage::Away,
+        PageStage::Over(PageEnd::NotRun(RunPageError::TooMany)),
+    ];
+    runs.into_iter().chain(over).collect()
+}
+
+/// The word of who ended it comes before the activity goes, or after it.
+fn told_of_the_end(stage: &PageStage, by: u64, goes_first: bool) -> Window {
+    let mut window = trusting();
+    window.open_page(1);
+    window.page_is(stage.clone());
+    let goes = |window: &mut Window| window.party(|party| run(party, Vec::new()));
+    if goes_first {
+        goes(&mut window);
+    }
+    ended(&mut window, by);
+    if !goes_first {
+        goes(&mut window);
+    }
+    window
+}
+
+/// Whatever the frame said before: of the others it says nothing that is not so.
+#[test]
+fn an_end_for_everybody_reaches_the_page_whatever_its_stage() {
+    for stage in stages() {
+        for goes_first in [false, true] {
+            let what = format!("{stage:?}, {goes_first}");
+            let window = told_of_the_end(&stage, ME, goes_first);
+            assert_eq!(window.page(), None, "{what}");
+            assert_eq!(window.notices(), [""; 0], "{what}");
+
+            let window = told_of_the_end(&stage, JONAS, goes_first);
+            let says = PageNotice {
+                title: "Jonas ended Poker".to_owned(),
+                text: "It stopped for everybody in Lobby.".to_owned(),
+                offers: PageOffer::Close,
+            };
+            assert_eq!(window.says(), says, "{what}");
+            assert_eq!(window.notices(), [""; 0], "{what}");
+            assert!(!window.page().is_some_and(|page| page.can_end), "{what}");
+        }
+    }
+}
+
+/// Nobody is named where the party says no more than that it is gone. A page that
+/// runs hears it from the engine.
+#[test]
+fn a_page_that_is_over_says_so_when_its_activity_goes_too() {
+    for stage in stages() {
+        let mut window = trusting();
+        window.open_page(1);
+        window.page_is(stage.clone());
+        window.party(|party| run(party, Vec::new()));
+        if !matches!(stage, PageStage::Over(_)) {
+            window.page_is(PageStage::Over(PageEnd::Page(PluginPageEnd::ActivityEnded)));
+        }
+        let says = PageNotice {
+            title: "Poker is over".to_owned(),
+            text: String::new(),
+            offers: PageOffer::Close,
+        };
+        assert_eq!(window.says(), says, "{stage:?}");
+    }
+    // While the party cannot be heard, nobody knows, and nothing can be opened.
+    let mut window = over(PluginPageEnd::NoAnswer);
+    let said = window.says();
+    window.party(|party| {
+        party.voice.channel_id = Some(LOBBY);
+        party.connection = reconnecting();
+        run(party, Vec::new());
+    });
+    let offers = PageOffer::Nothing;
+    assert_eq!(window.says(), PageNotice { offers, ..said });
+}

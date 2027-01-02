@@ -118,6 +118,7 @@ pub(super) fn open_page(view: &ViewState, sources: &Sources, now_ms: i64) -> Opt
                 done: *done,
                 waits: *waits,
             },
+            PageStage::StartingAgain => PageStands::StartingAgain,
             PageStage::Open if data.connection.is_connected() => PageStands::Open,
             PageStage::Open | PageStage::Away => PageStands::Lost,
             PageStage::Over(end) => {

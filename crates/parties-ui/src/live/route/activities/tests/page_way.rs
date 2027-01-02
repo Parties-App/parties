@@ -8,6 +8,17 @@ use crate::live::testing::{channel, table};
 use crate::model::{StreamSource, UserId};
 use parties_proto::v2::ChannelKind;
 
+pub const ATTIC: u64 = 53;
+
+/// The party has a third voice channel.
+pub fn with_attic(window: &mut Window) {
+    window.party(|party| {
+        let attic = channel(ATTIC, ChannelKind::Voice, "Attic");
+        let rooms = party.channels.values().map(|one| v2::Channel::clone(one));
+        party.channels = table(rooms.chain([attic]).collect(), |channel| channel.id);
+    });
+}
+
 #[test]
 fn it_opens_from_another_channel_once_the_user_is_there() {
     let mut window = trusting();
@@ -51,13 +62,8 @@ fn nothing_opens_later_when_the_user_did_not_come() {
 /// into the channel after all opens nothing for them.
 #[test]
 fn a_later_press_on_a_channel_takes_the_way_to_a_page_back() {
-    const ATTIC: u64 = 53;
     let mut window = trusting();
-    window.party(|party| {
-        let attic = channel(ATTIC, ChannelKind::Voice, "Attic");
-        let rooms = party.channels.values().map(|one| v2::Channel::clone(one));
-        party.channels = table(rooms.chain([attic]).collect(), |channel| channel.id);
-    });
+    with_attic(&mut window);
     window.open_page(2);
     let (first, _) = window.joins()[0];
     window.go(Command::JoinRoom(RoomId(ATTIC)));
@@ -100,6 +106,29 @@ fn who_is_on_the_way_elsewhere_comes_back_to_the_page_that_is_open() {
         None,
         "they did not ask for the other any more"
     );
+}
+
+/// The party takes them through the other channel all the same. A page that was open
+/// by then would go with it, and the second press with the page.
+#[test]
+fn who_presses_twice_on_the_way_back_has_the_page_when_they_are_back() {
+    let presses: [fn(&mut Window); 2] = [
+        |window| window.open_page(1),
+        |window| window.go(Command::JoinRoom(RoomId(LOBBY))),
+    ];
+    for (at, first) in presses.into_iter().enumerate() {
+        let mut window = trusting();
+        window.go(Command::JoinRoom(RoomId(STUDIO)));
+        first(&mut window);
+        window.open_page(1);
+        window.is_in(STUDIO);
+        assert_eq!(window.page(), None, "{at}");
+        for (number, _) in window.joins() {
+            window.joined(number, Ok(()));
+        }
+        window.is_in(LOBBY);
+        assert_eq!(window.in_front(), Some(1), "{at}");
+    }
 }
 
 /// Also while its plugin does not run, for it is waited for.
@@ -151,6 +180,24 @@ fn a_stream_on_the_way_does_not_take_the_page_back() {
     window.joined(number, Ok(()));
     window.is_in(STUDIO);
     assert_eq!(window.in_front(), Some(2));
+}
+
+/// A dialog they opened on the way is under their hand when they come, and the page
+/// does not open behind it either.
+#[test]
+fn a_dialog_takes_the_way_to_a_page_back() {
+    let mut window = trusting();
+    window.party(|party| allow(party, Permissions::MANAGE_CHANNELS));
+    window.open_page(2);
+    let (number, _) = window.joins()[0];
+    window.press(ActivityCommand::End(of_party(1)));
+    assert!(window.view.prompt.is_some(), "others are there");
+    window.joined(number, Ok(()));
+    window.is_in(STUDIO);
+    assert_eq!(window.page(), None);
+    assert!(window.view.prompt.is_some());
+    window.go(Command::CancelPrompt);
+    assert_eq!(window.page(), None);
 }
 
 #[test]

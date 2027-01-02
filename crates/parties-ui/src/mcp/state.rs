@@ -122,6 +122,7 @@ mod tests {
                 PageStands::GettingReady { done, waits } => {
                     json!({"_type": "GettingReady", "done": done, "waits": waits})
                 }
+                PageStands::StartingAgain => json!("StartingAgain"),
                 PageStands::Opening => json!("Opening"),
                 PageStands::Open => json!("Open"),
                 PageStands::Lost => json!("Lost"),

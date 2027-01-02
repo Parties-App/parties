@@ -29,7 +29,7 @@ use super::{
     control::{Grouped, Role, Said},
     party_settings::plain_button,
     picture_viewing::progress_line,
-    plugin_page::PluginPageView,
+    plugin_page::{PageBoard, PluginPageView},
     stream_strip::{GAP, STRIP, StreamStrip, StreamStripProps, TILES_UNDER_A_PAGE},
     surface::FILL,
     tokens,
@@ -165,6 +165,10 @@ impl Component for PageFrame {
             PageStands::GettingReady { done, waits } => {
                 in_the_middle(getting_ready(&tokens, &page.name, (*done, *waits)))
             }
+            PageStands::StartingAgain => {
+                let title = msg::activities_page_ready_title(&page.name);
+                in_the_middle(words(&tokens, &title, msg::activities_page_ready_again()))
+            }
             PageStands::Over(notice) => {
                 in_the_middle(over(&tokens, &model, (&page, notice), &self.leave))
             }
@@ -219,6 +223,9 @@ impl PageFrame {
     /// or what the plugin drew. The frame gets it and not the cross in its bar,
     /// for who is typing would close the page with the next space.
     ///
+    /// When the page takes keys again, and the frame still has them, they go back to
+    /// what had them: who is typing types on.
+    ///
     /// A question that came after a key was pressed takes the keyboard, and on
     /// the way out: Enter pressed twice is not what opens the page.
     fn follow(&self, model: &ShellModel, page: &ActivityPage) {
@@ -229,8 +236,15 @@ impl PageFrame {
         let now = (page.number, discriminant(&page.stands), offers);
         let is_other = lock(&self.drawn).replace(now).is_some_and(|it| it != now);
         let had_it = self.content.focus_visible_within_signal().get_untracked();
-        if is_other && had_it {
-            *lock(&self.goes) = Some(self.frame.clone());
+        if is_other {
+            let board = model.page_board(page.number);
+            if had_it {
+                *lock(&self.goes) = Some(self.frame.clone());
+                board.iter().for_each(PageBoard::leaves_the_keyboard);
+            } else if page.stands == PageStands::Open {
+                let back = |board: &PageBoard| board.has_the_keyboard_back(&self.frame);
+                board.iter().for_each(back);
+            }
         }
         let asks = offers == Some(PageOffer::OpenAnyway);
         let now = if asks { page.number.0 } else { 0 };

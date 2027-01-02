@@ -34,19 +34,7 @@ pub struct ActivityStart {
     plugin: String,
     /// What ran there before, by id: none of these is the one that starts.
     before: Vec<u64>,
-    /// What the middle of the room showed then.
-    from: RoomShows,
     failed: Option<StartFailure>,
-}
-
-/// What the middle of the room shows, by what the user did last: whether they
-/// opened anything there since.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RoomShows {
-    /// The canvas of the streams.
-    pub canvas: u64,
-    /// The page of an activity.
-    pub page: u64,
 }
 
 /// That an activity did not start, as its row says it.
@@ -75,9 +63,8 @@ impl ActivityStart {
         self.before.contains(&activity)
     }
 
-    /// What the middle of the room showed when it was asked for.
-    pub const fn from(&self) -> RoomShows {
-        self.from
+    pub const fn number(&self) -> StartNumber {
+        self.number
     }
 
     /// Why it failed; `None` while it is under way.
@@ -126,12 +113,11 @@ impl ActivitiesView {
         self.starts.iter().find(|start| start.place() == place)
     }
 
-    /// The user asked for a start, where the activities `before` run already and
-    /// the middle of the room shows `from`.
+    /// The user asked for a start, where the activities `before` run already.
     pub fn begin(
         &mut self,
         place: StartPlace<'_>,
-        (before, from): (Vec<u64>, RoomShows),
+        before: Vec<u64>,
     ) -> Result<StartNumber, NotAsked> {
         if self
             .start_of(place)
@@ -152,7 +138,6 @@ impl ActivitiesView {
             room: place.room,
             plugin: place.plugin.to_owned(),
             before,
-            from,
             failed: None,
         });
         Ok(number)

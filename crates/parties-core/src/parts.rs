@@ -115,6 +115,18 @@ pub enum PartError {
     NotSent(TransferError),
 }
 
+impl PartError {
+    /// Whether the part would be the same the next time: it is not asked for
+    /// again, however often somebody wants it.
+    #[must_use]
+    pub const fn is_final(&self) -> bool {
+        matches!(
+            self,
+            Self::Unreadable(_) | Self::OfAnother | Self::Broken | Self::TooLong { .. }
+        )
+    }
+}
+
 /// The pictures and sounds of a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginAssets {

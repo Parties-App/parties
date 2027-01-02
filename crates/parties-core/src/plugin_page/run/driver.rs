@@ -25,6 +25,7 @@ use crate::page::{OpenPageError, Page, PageEvent, PageState};
 use crate::parts::PluginAssets;
 use crate::plugin_page::board::{Board, Plain};
 use crate::plugin_page::{PageCodeName, PageContext, PluginPageEnd, PluginPageState, RunPage};
+use crate::session::parts::Asker;
 use crate::session::{SessionHandle, SessionReader};
 use crate::state::SessionState;
 
@@ -43,6 +44,9 @@ pub(super) struct Driver {
     pub(super) only: Option<PageCodeName>,
     /// The parts it began with, if it is wanted with no others.
     pub(super) first: Option<Wanted>,
+    /// For whom the next parts are asked for: first for the person who opened
+    /// the page.
+    pub(super) asks: Asker,
     /// The plugin of the activity, once that was seen.
     pub(super) plugin: Option<String>,
     pub(super) used: Option<Used>,
@@ -107,6 +111,7 @@ impl Driver {
             activity_id: wanted.activity_id,
             only: wanted.only,
             first: None,
+            asks: Asker::Person,
             context: board.context(),
             board,
             rounds: Rounds::default(),

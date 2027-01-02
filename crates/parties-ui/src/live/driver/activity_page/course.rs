@@ -5,7 +5,8 @@
 //! long that is. Here it is bounded: a page that broke off and came back by
 //! itself is not brought back a second time within [`AGAIN_WITHIN`], and one whose
 //! party is there and does not answer is given up after [`ANSWERS_WITHIN`]. A
-//! connection that was lost is no fault of the page and counts as neither.
+//! connection that was lost is no fault of the page and counts as neither, and
+//! while the party starts the plugin again it is not waited for.
 
 use std::time::{Duration, Instant};
 
@@ -35,12 +36,16 @@ const READY: f32 = 96.0;
 /// is at two thirds of its way then.
 const USUAL: Duration = Duration::from_secs(3);
 
-/// How the connection to the party is.
+/// How the party is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Connection {
-    /// The number the server gave it. Another one is another connection.
+pub(super) struct Party {
+    /// The number the server gave the connection. Another one is another
+    /// connection.
     pub number: u64,
     pub is_there: bool,
+    /// The plugin does not run there, and its activity stays: the party starts it
+    /// again. Whether that is for an update or after a fault it does not say.
+    pub prepares: bool,
 }
 
 /// A page that was drawn is not live.
@@ -56,6 +61,9 @@ pub(super) struct Course {
     /// The connection it was live over last.
     live_over: Option<u64>,
     broke: Option<Broke>,
+    /// The party was starting the plugin again since it was live last. What was
+    /// drawn does not come back between that and the page.
+    was_prepared: bool,
     /// When it last broke off by itself.
     last_fault: Option<Instant>,
     /// Since when the party is there and the plugin has not drawn.
@@ -82,6 +90,7 @@ impl Course {
             began: now,
             live_over: None,
             broke: None,
+            was_prepared: false,
             last_fault: None,
             unanswered: None,
             prepares: None,
@@ -89,12 +98,12 @@ impl Course {
         }
     }
 
-    pub fn goes(&mut self, state: &PluginPageState, party: Connection, now: Instant) -> Stands {
+    pub fn goes(&mut self, state: &PluginPageState, party: Party, now: Instant) -> Stands {
         match state {
             PluginPageState::Over(end) => {
                 return (PageStage::Over(PageEnd::Page(end.clone())), None);
             }
-            PluginPageState::Connecting if party.is_there => {
+            PluginPageState::Connecting if party.is_there && !party.prepares => {
                 let since = *self.unanswered.get_or_insert(now);
                 if now.duration_since(since) >= ANSWERS_WITHIN {
                     return stopped_answering();
@@ -108,7 +117,15 @@ impl Course {
         }
         let (stage, again) = match self.live_over {
             Some(number) => match self.is_away(number, party, now) {
-                Ok(again) => (PageStage::Open, again),
+                Ok(again) => {
+                    self.was_prepared |= party.is_there && party.prepares;
+                    if self.was_prepared {
+                        let (stage, moves) = self.gets_ready(state, now);
+                        (stage, moves.into_iter().chain(again).min())
+                    } else {
+                        (PageStage::Away, again)
+                    }
+                }
                 Err(over) => return over,
             },
             None => self.gets_ready(state, now),
@@ -116,7 +133,7 @@ impl Course {
         (stage, again.into_iter().chain(bound).min())
     }
 
-    fn is_live(&mut self, party: Connection) -> Stands {
+    fn is_live(&mut self, party: Party) -> Stands {
         let broke = self.broke.take().filter(|broke| !broke.is_settled);
         let is_same = self.live_over == Some(party.number);
         if let Some(broke) = broke.filter(|_| is_same)
@@ -125,6 +142,7 @@ impl Course {
             return stopped_answering();
         }
         self.live_over = Some(party.number);
+        self.was_prepared = false;
         (PageStage::Open, None)
     }
 
@@ -133,7 +151,7 @@ impl Course {
     fn is_away(
         &mut self,
         number: u64,
-        party: Connection,
+        party: Party,
         now: Instant,
     ) -> Result<Option<Instant>, Stands> {
         let broke = self.broke.get_or_insert(Broke {

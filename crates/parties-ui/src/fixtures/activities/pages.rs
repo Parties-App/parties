@@ -35,8 +35,13 @@ pub fn glass_activity_page_and_strip(pictures: &Pictures, streams: usize) -> She
 }
 
 fn with_page(mut state: ShellState, stands: PageStands) -> ShellState {
-    // What can only be closed is over for everybody, or not for this user.
-    let is_gone = matches!(&stands, PageStands::Over(notice) if notice.offers == PageOffer::Close);
+    // What can only be closed is over for everybody, or for this user alone.
+    let denied = msg::activities_page_denied_title();
+    let is_gone = matches!(
+        &stands,
+        PageStands::Over(notice) if notice.offers == PageOffer::Close && notice.title != denied
+    );
+    let is_over = matches!(&stands, PageStands::Over(_));
     let page = open_page(&state, POKER).map(|page| ActivityPage {
         can_end: page.can_end && !is_gone,
         stands,
@@ -44,7 +49,7 @@ fn with_page(mut state: ShellState, stands: PageStands) -> ShellState {
     });
     for room in &mut state.activities.rooms {
         for line in &mut room.lines {
-            line.is_open = room.room == ROOM_GENERAL && line.activity == POKER;
+            line.is_open = room.room == ROOM_GENERAL && line.activity == POKER && !is_over;
         }
     }
     state.activities.page = page;

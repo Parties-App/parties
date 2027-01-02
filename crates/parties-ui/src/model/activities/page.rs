@@ -5,7 +5,7 @@
 //! to the board that draws it ([`PageBoard`](crate::components::PageBoard)).
 
 use super::ActivityRef;
-use crate::model::{Picture, RoomId};
+use crate::model::{Picture, RoomId, View};
 
 /// Which page it is, of all the window opened. What is done to a page is done to
 /// this one: another that stands in its place by then hears nothing of it.
@@ -47,8 +47,8 @@ pub enum PageStands {
     },
     /// What the plugin draws is on it.
     Open,
-    /// The same, and the connection to the party is lost: nobody hears of what is
-    /// done on it until it is back.
+    /// The same, and nobody hears of what is done on it: the connection to the
+    /// party is lost, or the page broke off. It lasts until the page is live again.
     Lost,
     /// Nothing of it runs any more.
     Over(PageNotice),
@@ -89,6 +89,12 @@ impl PageOffer {
 }
 
 impl ActivityPage {
+    /// Whether it has the middle of `room` while the window shows `view`. Two
+    /// parties may have rooms with the same number.
+    pub fn fills(&self, view: View, room: RoomId) -> bool {
+        self.on_canvas && view == View::Party(self.activity.party) && self.room == room
+    }
+
     /// Whether what the plugin drew is on show.
     pub const fn is_drawn(&self) -> bool {
         matches!(self.stands, PageStands::Open | PageStands::Lost)

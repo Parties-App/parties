@@ -7,7 +7,7 @@ use super::super::super::project::project;
 use super::super::super::testing::plugins::{MUSIC, POKER};
 use super::super::super::testing::{JONAS, LOBBY, ME, MY_SESSION, NOW, data, party_data, session};
 use super::super::super::view::TimedToast;
-use super::super::{pages_upkeep, rooms_upkeep, route as route_any, settle};
+use super::super::{pages_upkeep, rooms_upkeep, route as route_any, settle, stream_upkeep};
 use super::*;
 use crate::commands::Command;
 use crate::model::{Activities, ActivityMenu, ActivityRow, ActivityStanding, ShellState, View};
@@ -18,8 +18,10 @@ mod menu;
 mod page;
 mod page_ends;
 mod page_trust;
+mod page_way;
 mod party;
 mod starting;
+mod walk;
 
 use self::party::{
     STUDIO, activity, add, allow, forbid, forbid_in, people, run, saying, with_activities,
@@ -72,8 +74,10 @@ impl Window {
     }
 
     fn finish(&mut self, mut effects: Vec<Effect>) {
-        rooms_upkeep(&mut self.view, &self.sources, NOW);
+        // In the order of the driver.
         effects.extend(pages_upkeep(&mut self.view, &self.sources));
+        stream_upkeep(&mut self.view, &self.sources);
+        rooms_upkeep(&mut self.view, &self.sources, NOW);
         for effect in effects {
             match effect {
                 Effect::Plugins(ask) => self.asked.push(*ask),

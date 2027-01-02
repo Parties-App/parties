@@ -4,17 +4,20 @@ use parties_core::PartError;
 
 use super::*;
 
-const HERE: Connection = Connection {
+const HERE: Party = Party {
     number: 7,
     is_there: true,
+    prepares: false,
 };
-const GONE: Connection = Connection {
+const GONE: Party = Party {
     number: 7,
     is_there: false,
+    prepares: false,
 };
-const BACK: Connection = Connection {
+const BACK: Party = Party {
     number: 8,
     is_there: true,
+    prepares: false,
 };
 
 /// A course and its clock, which goes on by what is given.
@@ -32,13 +35,13 @@ impl Going {
         }
     }
 
-    fn after(&mut self, time: Duration, state: &PluginPageState, party: Connection) -> Stands {
+    fn after(&mut self, time: Duration, state: &PluginPageState, party: Party) -> Stands {
         self.now += time;
         self.course.goes(state, party, self.now)
     }
 
     /// The stage at once.
-    fn at(&mut self, state: &PluginPageState, party: Connection) -> PageStage {
+    fn at(&mut self, state: &PluginPageState, party: Party) -> PageStage {
         self.after(Duration::ZERO, state, party).0
     }
 
@@ -50,7 +53,7 @@ impl Going {
     }
 
     /// What is asked again when nothing else happens, until nothing is.
-    fn runs_out(&mut self, state: &PluginPageState, party: Connection) -> PageStage {
+    fn runs_out(&mut self, state: &PluginPageState, party: Party) -> PageStage {
         loop {
             match self.course.goes(state, party, self.now) {
                 (stage, Some(again)) => {
@@ -144,6 +147,60 @@ fn a_plugin_that_never_draws_is_given_up() {
     assert_eq!(going.now - began, ANSWERS_WITHIN);
 }
 
+/// The party starts the plugin again, for an update or after a fault: however long
+/// that takes, it is no silence of the plugin. Then the plugin has its time.
+#[test]
+fn a_plugin_the_party_starts_again_is_waited_for() {
+    const STARTS: Party = Party {
+        prepares: true,
+        ..HERE
+    };
+    for was_drawn in [false, true] {
+        let mut going = if was_drawn {
+            Going::drawn()
+        } else {
+            Going::new()
+        };
+        // The page breaks off before the party says why.
+        let first = going.at(&PluginPageState::Connecting, HERE);
+        assert_eq!(first == PageStage::Away, was_drawn);
+        for _ in 0..3 {
+            let (stage, _) = going.after(ANSWERS_WITHIN, &PluginPageState::Connecting, STARTS);
+            assert!(matches!(stage, PageStage::GettingReady { .. }), "{stage:?}");
+        }
+        // What was drawn does not come back for the moment until it draws anew.
+        let half = ANSWERS_WITHIN / 2;
+        let (stage, _) = going.after(half, &PluginPageState::Connecting, HERE);
+        assert!(matches!(stage, PageStage::GettingReady { .. }), "{stage:?}");
+        let (stage, _) = going.after(half, &PluginPageState::Open, HERE);
+        assert_eq!(stage, PageStage::Open);
+        // That is over with it.
+        let away = going.after(AGAIN_WITHIN, &PluginPageState::Connecting, HERE);
+        assert_eq!(away.0, PageStage::Away);
+        assert_eq!(going.runs_out(&PluginPageState::Connecting, HERE), silent());
+    }
+}
+
+/// A fault is one while the party starts the plugin again too: the party does not
+/// say which of the two it is, and the second within a minute is not waited for.
+#[test]
+fn a_second_start_within_a_minute_is_not_waited_for() {
+    let starts = Party {
+        prepares: true,
+        ..HERE
+    };
+    let mut going = Going::drawn();
+    going.at(&PluginPageState::Connecting, starts);
+    let (_, again) = going.after(Duration::ZERO, &PluginPageState::Connecting, starts);
+    assert!(again.is_some(), "it is looked at again");
+    going.after(Duration::from_secs(5), &PluginPageState::Open, HERE);
+    going.at(&PluginPageState::Connecting, starts);
+    assert_eq!(
+        going.runs_out(&PluginPageState::Connecting, starts),
+        silent()
+    );
+}
+
 /// The time the party is away is not the plugin's.
 #[test]
 fn a_party_that_is_away_is_waited_for() {
@@ -164,10 +221,11 @@ fn it_comes_back_by_itself_once_and_the_second_time_within_a_minute_it_is_over()
         (AGAIN_WITHIN, false),
     ] {
         let mut going = Going::drawn();
-        going.at(&PluginPageState::Connecting, HERE);
+        let away = going.at(&PluginPageState::Connecting, HERE);
+        assert_eq!(away, PageStage::Away, "what was drawn stays");
         let moment = Duration::from_millis(10);
         let (stage, _) = going.after(moment, &PluginPageState::Open, HERE);
-        assert_eq!(stage, PageStage::Open, "what was drawn stays");
+        assert_eq!(stage, PageStage::Open);
         going.after(between - moment, &PluginPageState::Connecting, HERE);
         let (stage, _) = going.after(moment, &PluginPageState::Open, HERE);
         assert_eq!(stage == silent(), ends, "{between:?}");
@@ -181,7 +239,7 @@ fn a_second_fault_is_known_before_it_is_back() {
     going.at(&PluginPageState::Connecting, HERE);
     going.at(&PluginPageState::Open, HERE);
     let (stage, again) = going.after(Duration::from_secs(5), &PluginPageState::Connecting, HERE);
-    assert_eq!(stage, PageStage::Open);
+    assert_eq!(stage, PageStage::Away);
     assert_eq!(again, Some(going.now + CONNECTION_SAYS_SO));
     assert_eq!(going.runs_out(&PluginPageState::Connecting, HERE), silent());
 }
@@ -191,17 +249,21 @@ fn a_second_fault_is_known_before_it_is_back() {
 fn a_lost_connection_is_no_fault_of_the_page() {
     let mut going = Going::drawn();
     for number in 8..20 {
-        let party = |is_there| Connection { number, is_there };
+        let party = |is_there| Party {
+            number,
+            is_there,
+            ..HERE
+        };
         let second = Duration::from_secs(1);
         assert_eq!(
             going
                 .after(second, &PluginPageState::Connecting, party(false))
                 .0,
-            PageStage::Open
+            PageStage::Away
         );
-        // The session is back before its page is.
+        // The session is back before its page is, and nobody hears a press yet.
         let (stage, _) = going.after(second * 5, &PluginPageState::Connecting, party(true));
-        assert_eq!(stage, PageStage::Open);
+        assert_eq!(stage, PageStage::Away);
         assert_eq!(
             going.after(second, &PluginPageState::Open, party(true)).0,
             PageStage::Open
@@ -216,13 +278,13 @@ fn the_word_of_the_connection_may_come_later() {
     for number in 8..11 {
         going.at(
             &PluginPageState::Connecting,
-            Connection {
+            Party {
                 number: number - 1,
                 ..HERE
             },
         );
         going.after(CONNECTION_SAYS_SO / 2, &PluginPageState::Connecting, GONE);
-        let back = Connection { number, ..HERE };
+        let back = Party { number, ..HERE };
         assert_eq!(going.at(&PluginPageState::Open, back), PageStage::Open);
     }
 }

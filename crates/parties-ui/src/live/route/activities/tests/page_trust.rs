@@ -92,6 +92,28 @@ fn another_maker_is_asked_about_anew() {
     assert_eq!(window.wish(), None);
 }
 
+/// What the user said yes to is the maker too, whatever else became of the
+/// activity in the same turn.
+#[test]
+fn a_page_of_another_maker_runs_no_longer() {
+    let others: [fn(&mut PartyData); 3] = [
+        |_| {},
+        |party| forbid(party, Permissions::USE_ACTIVITIES),
+        |party| run(party, Vec::new()),
+    ];
+    for (at, other) in others.into_iter().enumerate() {
+        let mut window = asking();
+        window.open_page(1);
+        window.go(Command::AcceptPrompt);
+        assert!(window.wish().is_some(), "{at}");
+        window.party(|party| {
+            other(party);
+            give_page(party, POKER, 1, "Somebody Else");
+        });
+        assert_eq!(window.wish(), None, "{at}");
+    }
+}
+
 /// Also when the change and the answer come in one turn.
 #[test]
 fn the_question_goes_with_what_it_asks_about() {

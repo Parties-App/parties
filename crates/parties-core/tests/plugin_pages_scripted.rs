@@ -19,11 +19,12 @@ mod support;
 use core::time::Duration;
 
 use std::sync::Arc;
+use std::time::Instant;
 
-use page_server::{MUSIC, Side};
+use page_server::{ACTIVITY, MUSIC, Side};
 use parties_core::limits::{
     MAX_GIVEN_PICTURES_LEN_OF_SESSION, MAX_PAGE_ATTEMPTS, PAGE_PICTURE_AGAIN_AFTER,
-    PART_VERSIONS_IN_A_PLACE,
+    PART_FETCH_EVERY, PART_VERSIONS_IN_A_PLACE,
 };
 use parties_core::plugin_page::drawing::Picture;
 use parties_core::{Acted, PartError, PluginAssets, PluginPageEnd, PluginPageState};
@@ -192,6 +193,46 @@ async fn an_old_page_keeps_its_members_until_the_new_one_is_drawn() {
     page.shows("now").await;
     assert_eq!(page.page.members().len(), 0);
     assert_eq!(page.page.picture(&own), None);
+}
+
+/// Somebody who opens a page again after its code did not come has it tried at
+/// once, and is not told what went wrong the last time. However fast they press,
+/// the server is asked for it once in two seconds, and the client by itself asks
+/// as rarely as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_press_is_a_new_try_and_fast_ones_are_no_more_of_them() {
+    let mut stage = Stage::new(189, config()).await;
+    let found_again = stage.loses_the_code();
+    let did_not_come = |end: PluginPageEnd| {
+        let is_so = matches!(end, PluginPageEnd::Part(PartError::NotSent(_)));
+        assert!(is_so, "{end:?}");
+    };
+    did_not_come(Drawer::new(&stage.member, ACTIVITY).ends().await);
+    tokio::time::sleep(PART_FETCH_EVERY).await;
+    // A press at a time: each is a try of its own, and a quick one.
+    let pressed = Instant::now();
+    did_not_come(Drawer::new(&stage.member, ACTIVITY).ends().await);
+    assert!(pressed.elapsed() < PART_FETCH_EVERY, "it is not waited");
+    assert_eq!(stage.code_asked().len(), 2);
+    let by_itself = soon(stage.member.plugin_code(MUSIC)).await;
+    let error = by_itself.expect_err("it is known not to come");
+    assert!(matches!(error, PartError::NotSent(_)), "{error}");
+
+    // As fast as a finger goes, and each is closed before it is opened again.
+    for _ in 0..20 {
+        let page = Drawer::new(&stage.member, ACTIVITY);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!matches!(page.page.state(), PluginPageState::Over(_)));
+        page.page.stop().await;
+    }
+    found_again();
+    let (_page, _side) = stage.opens().await;
+    let asked = stage.code_asked();
+    let times = asked.windows(2).map(|two| two[1] - two[0]);
+    let least = times.min().expect("more than one");
+    // The client counts from a moment before the server hears of it.
+    let nearly = PART_FETCH_EVERY - Duration::from_millis(100);
+    assert!(least >= nearly, "{least:?} between two of {}", asked.len());
 }
 
 fn name(stage: &Stage) -> String {

@@ -4,7 +4,7 @@
 //! What a frame says is chosen by how the engine ended the page. No word of it is
 //! the plugin's but its name and that of its maker.
 
-use parties_core::{CodeFault, CodeStage, PageCodeName, PluginPageEnd};
+use parties_core::{CodeFault, CodeStage, PageCodeName, PartError, PluginPageEnd};
 use parties_perm::activities::takes_part;
 use parties_proto::v2::{self, ChannelKind};
 use parties_store::settings::TrustedPlugin;
@@ -41,13 +41,7 @@ pub(super) fn page_in(
     if !data.connection.is_connected() {
         return None;
     }
-    let plugin = data.plugins.running.get(&found.plugin_id)?;
-    // The maker is asked about before anything is opened. What is here of a
-    // version before is not what would run.
-    let face = data.plugins.faces.get(&found.plugin_id)?;
-    let of_now = plugin.face.as_ref().map(|part| &part.sha512[..]);
-    let is_of_now = of_now == Some(&face.sha512()[..]);
-    let code = PageCodeName::of(plugin).filter(|_| is_of_now)?;
+    let (plugin, code) = plugin_of(data, &found.plugin_id)?;
     let room = data.channel(found.channel_id, ChannelKind::Voice)?;
     let held = chat_permissions(data, room.id, now_ms);
     held.contains(takes_part(true)).then(|| PageOf {
@@ -55,13 +49,29 @@ pub(super) fn page_in(
         activity,
         room: room.id,
         code,
-        plugin: TrustedPlugin {
-            party: data.server_key,
-            plugin: plugin.id.clone(),
-            publisher: face.publisher().to_owned(),
-        },
+        plugin,
         names: names_of(data, found),
     })
+}
+
+/// The plugin with this id as it is now, with its maker, and the code of its
+/// pages. The maker is asked about before anything is opened. What is here of a
+/// version before is not what would run.
+pub(in crate::live) fn plugin_of(
+    data: &PartyData,
+    plugin_id: &str,
+) -> Option<(TrustedPlugin, PageCodeName)> {
+    let plugin = data.plugins.running.get(plugin_id)?;
+    let face = data.plugins.faces.get(plugin_id)?;
+    let of_now = plugin.face.as_ref().map(|part| &part.sha512[..]);
+    let is_of_now = of_now == Some(&face.sha512()[..]);
+    let code = PageCodeName::of(plugin).filter(|_| is_of_now)?;
+    let plugin = TrustedPlugin {
+        party: data.server_key,
+        plugin: plugin.id.clone(),
+        publisher: face.publisher().to_owned(),
+    };
+    Some((plugin, code))
 }
 
 /// What the frame of a page calls the activity, its channel and who started it.
@@ -92,7 +102,6 @@ pub(super) fn open_page(view: &ViewState, sources: &Sources, now_ms: i64) -> Opt
     let session = sources.sessions.iter().find(|it| it.key == of.session)?;
     let data = &session.data;
     let found = data.plugins.activities.get(of.activity.id);
-    let may = |found: &v2::Activity| !page.is_over() && may_end(data, found, now_ms);
     Some(ActivityPage {
         number: page.number(),
         activity: of.activity,
@@ -100,7 +109,8 @@ pub(super) fn open_page(view: &ViewState, sources: &Sources, now_ms: i64) -> Opt
         name: of.names.activity.clone(),
         picture: data.plugin_icons.picture_of(&of.plugin.plugin).icon,
         started_by: of.names.started_by.clone(),
-        can_end: found.is_some_and(|found| may(found)),
+        // It may go on for the others after this page is over.
+        can_end: found.is_some_and(|found| may_end(data, found, now_ms)),
         on_canvas: page.in_front,
         stands: match &page.stage {
             PageStage::Opening => PageStands::Opening,
@@ -109,7 +119,7 @@ pub(super) fn open_page(view: &ViewState, sources: &Sources, now_ms: i64) -> Opt
                 waits: *waits,
             },
             PageStage::Open if data.connection.is_connected() => PageStands::Open,
-            PageStage::Open => PageStands::Lost,
+            PageStage::Open | PageStage::Away => PageStands::Lost,
             PageStage::Over(end) => {
                 let mut notice = notice(page, end, &sources.party_name(of.activity.party.0));
                 // Nothing is offered that cannot be had now.
@@ -131,6 +141,8 @@ pub(in crate::live) const fn offers(end: &PageEnd) -> PageOffer {
         PageEnd::Page(end) => match end {
             PluginPageEnd::PartiesEnded(_) => PageOffer::OpenAnyway,
             PluginPageEnd::Updated => PageOffer::OpenIt,
+            // It would be the same the next time.
+            PluginPageEnd::Part(error) if error.is_final() => PageOffer::Nothing,
             PluginPageEnd::TooMany
             | PluginPageEnd::Busy
             | PluginPageEnd::Part(_)
@@ -166,12 +178,16 @@ fn notice(page: &OpenPage, end: &PageEnd, party: &str) -> PageNotice {
         ),
         PageEnd::NotRun(_) => failed(msg::activities_page_failed_room()),
         PageEnd::Page(end) => match end {
-            PluginPageEnd::Part(_) => failed(&msg::activities_page_failed_sent(party)),
             PluginPageEnd::TooMany
             | PluginPageEnd::Busy
+            | PluginPageEnd::Part(PartError::TooMany)
             | PluginPageEnd::Code(CodeFault::Busy | CodeFault::NoRoom) => {
                 failed(msg::activities_page_failed_room())
             }
+            PluginPageEnd::Part(error) if error.is_final() => {
+                failed(msg::activities_page_failed_here())
+            }
+            PluginPageEnd::Part(_) => failed(&msg::activities_page_failed_sent(party)),
             PluginPageEnd::Code(_) | PluginPageEnd::NotOnThisComputer | PluginPageEnd::NoPage => {
                 failed(msg::activities_page_failed_here())
             }

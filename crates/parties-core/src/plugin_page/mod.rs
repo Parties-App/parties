@@ -48,7 +48,9 @@ pub struct PageContext {
     pub language: String,
 }
 
-/// Which page is wanted.
+/// Which page is wanted. Whoever runs one does so because a person pressed
+/// something: a part of the plugin that did not come before is tried anew for it,
+/// once ([`PART_FETCH_EVERY`](crate::limits::PART_FETCH_EVERY)).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunPage {
     /// The activity it is of.

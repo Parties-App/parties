@@ -12,6 +12,7 @@ use crate::limits::{PAGE_ACTIVITY_WITHIN, PAGE_PLACE_WITHIN, PAGE_PROGRESS_EVERY
 use crate::parts::{PartError, PartRequest, PluginAssets, PluginCode};
 use crate::plugin_page::board::Plain;
 use crate::plugin_page::{CodeFault, PageCodeName, PluginPageEnd, PluginPageState, UnexpectedEnd};
+use crate::session::parts::Asker;
 use crate::state::SessionState;
 
 /// The parts of a page, whole.
@@ -150,9 +151,11 @@ impl Driver {
     }
 
     async fn fetch_now(&mut self, parts: &Wanted) -> Result<Fetched, PartError> {
-        let mut code = self.session.plugin_code(&parts.plugin).await?;
+        // Who opened the page pressed something once.
+        let by = core::mem::replace(&mut self.asks, Asker::Client);
+        let mut code = self.session.plugin_code_for(&parts.plugin, by).await?;
         let mut assets = match parts.assets {
-            Some(_) => Some(self.session.plugin_assets(&parts.plugin).await?),
+            Some(_) => Some(self.session.plugin_assets_for(&parts.plugin, by).await?),
             None => None,
         };
         loop {

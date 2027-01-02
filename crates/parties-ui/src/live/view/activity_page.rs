@@ -46,7 +46,11 @@ pub enum PageStage {
         done: u8,
         waits: bool,
     },
+    /// What is drawn is live.
     Open,
+    /// It was drawn and broke off: nobody hears of what is done on it until it is
+    /// open again.
+    Away,
     Over(PageEnd),
 }
 
@@ -135,6 +139,14 @@ impl PageView {
         self.open.as_mut()
     }
 
+    /// Whether the page of this activity is open. One that is over is not: the line
+    /// of its activity opens it anew. The same number in another session of the
+    /// party may be another activity.
+    pub fn is_open(&self, session: SessionKey, activity: ActivityRef) -> bool {
+        let open = self.open.as_ref().filter(|page| !page.is_over());
+        open.is_some_and(|page| (page.of.session, page.of.activity) == (session, activity))
+    }
+
     /// The number of the last page there was: whether another came since.
     pub const fn last(&self) -> u64 {
         self.last
@@ -184,22 +196,30 @@ impl PageView {
         }
     }
 
+    /// The party in front is another one from now on. What the page took the place
+    /// of is of the party that was, and does not come back into this one.
+    pub fn leave_party(&mut self) {
+        if let Some(page) = &mut self.open {
+            page.aside.clear();
+        }
+    }
+
+    /// The page goes with its channel, and the streams that had its place before
+    /// with it.
+    pub fn goes_with_its_room(&mut self) {
+        self.open = None;
+    }
+
     /// Closes the page. Answers with the streams that had its place before.
     fn close(&mut self) -> Vec<WatchedStream> {
         self.open.take().map(|page| page.aside).unwrap_or_default()
     }
 
     /// How far a page is. One that is not open any more says nothing, and
-    /// neither does one that is over. One that is over while it is put away has
-    /// nothing to come back to.
+    /// neither does one that is over.
     pub fn stands(&mut self, number: PageNumber, stage: PageStage) {
-        let is_over = matches!(stage, PageStage::Over(_));
-        let Some(page) = self.named(number).filter(|page| !page.is_over()) else {
-            return;
-        };
-        page.stage = stage;
-        if is_over {
-            self.open.take_if(|page| !page.in_front);
+        if let Some(page) = self.named(number).filter(|page| !page.is_over()) {
+            page.stage = stage;
         }
     }
 

@@ -6,9 +6,12 @@
 //! while nothing of it does. The frame says to whoever runs the page how large it
 //! is ([`PageLook`]).
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+use std::{
+    mem::{Discriminant, discriminant},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use lurq::{
@@ -19,7 +22,7 @@ use lurq::{
     components::{Column, Rect, Row, Stack},
     core::ElementRef,
     layout::{Alignment, layout_kind::Justify, text_style::TextAlign},
-    node::{Element, HitTestBehavior, padding::Padding},
+    node::{Element, padding::Padding},
 };
 
 use super::{
@@ -33,10 +36,13 @@ use super::{
 };
 use crate::{
     commands::{ActivityCommand, Command},
-    model::{ActivityPage, PageNotice, PageOffer, PageStands, StreamSource, UserId, VoiceRoom},
+    model::{
+        ActivityPage, PageNotice, PageNumber, PageOffer, PageStands, StreamSource, UserId,
+        VoiceRoom,
+    },
     msg,
     theme::{Animated, Enter, TextRole, Tokens, tokens::RADIUS_MENU, typography::paragraph},
-    view_model::{ShellModel, activities::PageLook, set_if_changed},
+    view_model::{ShellModel, activities::PageLook, set_if_changed, watched::lock},
 };
 
 mod bar;
@@ -50,7 +56,7 @@ const WORDS: f32 = 440.0;
 const WORDS_INSET: f32 = 24.0;
 /// The bar that says how far a page is.
 const PROGRESS: f32 = 200.0;
-/// A page nobody hears of: the connection to its party is lost.
+/// A page nobody hears of, until it is live again.
 const LOST: f32 = 0.52;
 
 /// The middle panel while a page is in it, in a stage of `size`.
@@ -97,6 +103,10 @@ struct PageFrameProps {
     size: (f32, f32),
 }
 
+/// What stands under the bar, as far as the keyboard can be in it: of which page,
+/// how that stands, and what it offers.
+type Under = (PageNumber, Discriminant<PageStands>, Option<PageOffer>);
+
 struct PageFrame {
     focus: FocusHandle,
     /// What the menu of a narrow bar hangs from.
@@ -105,8 +115,15 @@ struct PageFrame {
     leave: ElementRef,
     /// The page that asked that last, by its number. None has 0.
     asked: AtomicU64,
-    /// The keyboard goes to [`Self::leave`] once it is laid out.
-    is_due: AtomicBool,
+    /// The frame itself. Tab does not stop at it: it has the keyboard while
+    /// nothing else that had it is left, so that Tab goes on with its bar.
+    frame: ElementRef,
+    /// What stands under the bar.
+    content: ElementRef,
+    /// What that was when it was drawn last.
+    drawn: Mutex<Option<Under>>,
+    /// Where the keyboard goes once it is laid out.
+    goes: Mutex<Option<ElementRef>>,
 }
 
 impl Component for PageFrame {
@@ -118,7 +135,10 @@ impl Component for PageFrame {
             more: ElementRef::new(),
             leave: ElementRef::new(),
             asked: AtomicU64::new(0),
-            is_due: AtomicBool::new(false),
+            frame: ElementRef::new(),
+            content: ElementRef::new(),
+            drawn: Mutex::default(),
+            goes: Mutex::default(),
         }
     }
 
@@ -155,7 +175,7 @@ impl Component for PageFrame {
                     .height(FILL)
                     .with_children(board.map(|board| ctx.mount::<PluginPageView>(board)));
                 if page.stands == PageStands::Lost {
-                    drawn.opacity(LOST).hit_test(HitTestBehavior::None)
+                    drawn.opacity(LOST).inert(true)
                 } else {
                     drawn
                 }
@@ -163,11 +183,15 @@ impl Component for PageFrame {
         };
         let content = content
             .id("activity-page-content")
+            .ref_element(self.content.clone())
             .width(FILL)
             .flex(1.0)
             .clip();
         Column::new()
             .id("activity-page")
+            .ref_element(self.frame.clone())
+            .focusable(true)
+            .focus_on_press(false)
             .role(Role::Group)
             .called(&name)
             .width(FILL)
@@ -184,24 +208,35 @@ impl Component for PageFrame {
     }
 
     fn after_layout(&self) {
-        if self.is_due.swap(false, Ordering::Relaxed) {
-            self.focus.focus_visible(&self.leave);
+        if let Some(to) = lock(&self.goes).take() {
+            self.focus.focus_visible(&to);
         }
     }
 }
 
 impl PageFrame {
+    /// Hands the keyboard on where what had it goes: a button that was pressed,
+    /// or what the plugin drew. The frame gets it and not the cross in its bar,
+    /// for who is typing would close the page with the next space.
+    ///
     /// A question that came after a key was pressed takes the keyboard, and on
     /// the way out: Enter pressed twice is not what opens the page.
     fn follow(&self, model: &ShellModel, page: &ActivityPage) {
-        let asks = matches!(
-            &page.stands,
-            PageStands::Over(notice) if notice.offers == PageOffer::OpenAnyway
-        );
+        let offers = match &page.stands {
+            PageStands::Over(notice) => Some(notice.offers),
+            _ => None,
+        };
+        let now = (page.number, discriminant(&page.stands), offers);
+        let is_other = lock(&self.drawn).replace(now).is_some_and(|it| it != now);
+        let had_it = self.content.focus_visible_within_signal().get_untracked();
+        if is_other && had_it {
+            *lock(&self.goes) = Some(self.frame.clone());
+        }
+        let asks = offers == Some(PageOffer::OpenAnyway);
         let now = if asks { page.number.0 } else { 0 };
         let before = self.asked.swap(now, Ordering::Relaxed);
         if now != 0 && now != before && model.pressed_by_key() {
-            self.is_due.store(true, Ordering::Relaxed);
+            *lock(&self.goes) = Some(self.leave.clone());
         }
     }
 }

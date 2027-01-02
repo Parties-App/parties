@@ -347,20 +347,112 @@ fn a_press_and_a_letter_reach_the_plugin_and_escape_does_not() {
     assert_eq!(taken(&acted), [], "the plugin hears nothing of it");
 }
 
-/// Nobody hears of what is done on a page whose party is away.
-#[test]
-fn a_page_without_its_party_takes_no_press() {
-    let mut shell = Harness::with(page(PageStands::Lost));
-    let acted = drawn(&mut shell);
-    let at = shell.bounds("page:go");
-    shell.click_at((at.0 + at.2 / 2.0, at.1 + at.3 / 2.0));
-    assert_eq!(taken(&acted), []);
+/// How the page of this window stands from now on.
+fn stands(shell: &mut Harness, stands: PageStands) {
     let mut state = shell.model.snapshot();
-    state.activities.page.as_mut().expect("a page").stands = PageStands::Open;
+    state.activities.page.as_mut().expect("a page").stands = stands;
     shell.model.apply(state);
     shell.pass();
-    shell.click("page:go");
+    shell.pass();
+}
+
+fn focus(shell: &mut Harness, id: &str) {
+    let element = shell.tree.get_element_by_id_mut(id);
+    element.expect("it is there").focus();
+    shell.pass();
+}
+
+/// Nobody hears of what is done on a page whose party is away: neither a press
+/// reaches it, nor a letter into the field the user was writing in, nor Tab.
+#[test]
+fn a_page_without_its_party_takes_nothing() {
+    let mut shell = Harness::with(page(PageStands::Open));
+    let acted = drawn(&mut shell);
+    shell.click("page:say");
+    shell.key("a");
     assert_eq!(taken(&acted).len(), 1);
+
+    stands(&mut shell, PageStands::Lost);
+    for key in ["b", "Enter", "Space"] {
+        shell.key(key);
+    }
+    let at = shell.bounds("page:go");
+    shell.click_at((at.0 + at.2 / 2.0, at.1 + at.3 / 2.0));
+    focus(&mut shell, "activity-page-close");
+    shell.key("Tab");
+    let next = shell.focused().expect("something has it");
+    assert!(!next.contains("page:"), "{next}");
+    shell.key("Enter");
+    assert_eq!(taken(&acted), []);
+
+    let (mut shell, acted) = (Harness::with(page(PageStands::Lost)), acted);
+    let again = drawn(&mut shell);
+    stands(&mut shell, PageStands::Open);
+    shell.click("page:go");
+    assert_eq!((taken(&acted), taken(&again).len()), (vec![], 1));
+    focus(&mut shell, "activity-page-close");
+    shell.key("Tab");
+    assert_eq!(shell.focused().as_deref(), Some("page:go"));
+}
+
+/// The button that was pressed by a key goes with what it did, and so does the
+/// field of a page that is over. Tab goes on in the bar over it, and no key that
+/// is pressed meanwhile does anything.
+#[test]
+fn the_keyboard_stays_with_the_page_when_what_had_it_is_gone() {
+    let asks = || {
+        let mut shell = Harness::with(page(PageStands::Open));
+        drawn(&mut shell);
+        shell.click("page:say");
+        stands(&mut shell, stand("silent"));
+        shell
+    };
+    let mut shells = vec![("a field", asks())];
+    for name in ["silent", "not-sent", "updated", "again"] {
+        let mut shell = Harness::with(page(stand(name)));
+        focus(&mut shell, "activity-page-again");
+        shell.key("Enter");
+        shell.pass();
+        assert!(!shell.exists("activity-page-again"), "{name}");
+        shells.push((name, shell));
+    }
+    for (name, mut shell) in shells {
+        let before = shell.model.snapshot().activities.page;
+        assert_eq!(shell.focused().as_deref(), Some("activity-page"), "{name}");
+        for key in ["Enter", "Space"] {
+            shell.key(key);
+        }
+        assert_eq!(shell.model.snapshot().activities.page, before, "{name}");
+        shell.key("Tab");
+        let next = shell.focused().expect("something has it");
+        assert_eq!(next, "activity-page-end", "{name}");
+    }
+}
+
+/// Who has the keyboard in the bar keeps it, whatever becomes of the page, and who
+/// presses by hand is given none.
+#[test]
+fn a_page_takes_the_keyboard_from_nothing_else() {
+    let bar = [
+        (LARGE, "activity-page-close"),
+        (LARGE, "activity-page-end"),
+        (SMALL, "activity-page-close"),
+        (SMALL, "activity-page-more"),
+    ];
+    for (size, id) in bar {
+        let model = ShellModel::new(page(PageStands::Open));
+        let mut shell = Harness::on_model_in(model, false, size);
+        drawn(&mut shell);
+        focus(&mut shell, id);
+        for now in [stand("silent"), PageStands::Opening, PageStands::Lost] {
+            stands(&mut shell, now.clone());
+            assert_eq!(shell.focused().as_deref(), Some(id), "{now:?}");
+        }
+    }
+    let mut shell = Harness::with(page(stand("silent")));
+    shell.click("activity-page-again");
+    shell.pass();
+    assert_eq!(shell.focused(), None);
 }
 
 /// What the client lays over a page is over it: a press on it is not one on the
@@ -483,7 +575,7 @@ fn what_is_read_aloud_names_the_page_and_its_buttons() {
         ("activity-page-again", "Open Poker anyway"),
         (
             "activity-41",
-            "4 at the table, Nadia to play, activity in General, open",
+            "4 at the table, Nadia to play, activity in General",
         ),
         ("activity-page-words", "Open Poker again?"),
     ] {

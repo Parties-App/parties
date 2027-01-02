@@ -2,8 +2,9 @@
 
 use parties_core::{
     CodeFault, CodeStage, ConnectionState, PageCodeName, PartError, PluginPageEnd, RunPageError,
-    UnexpectedEnd,
+    TransferError, UnexpectedEnd,
 };
+use parties_plugin_api::PackageError;
 
 use super::page::{reconnecting, trusting};
 use super::party::give_page;
@@ -133,6 +134,40 @@ fn every_end_has_its_words_and_offers_what_can_be_done() {
     }
 }
 
+/// What is the same the next time is not blamed on the connection, and is not
+/// offered to be tried. What may come is.
+#[test]
+fn a_part_that_did_not_come_says_whether_it_can() {
+    let here = msg::activities_page_failed_here();
+    let sent = msg::activities_page_failed_sent("Night Shift");
+    let ends = [
+        (
+            PartError::Unreadable(PackageError::TooLarge { most: 1 }),
+            here,
+        ),
+        (PartError::OfAnother, here),
+        (PartError::Broken, here),
+        (PartError::TooLong { size: 2, max: 1 }, here),
+        (PartError::TooMany, msg::activities_page_failed_room()),
+        (PartError::Wrong, &sent),
+        (PartError::TooSlow, &sent),
+        (PartError::NotSent(TransferError::Truncated), &sent),
+    ];
+    for (error, text) in ends {
+        let mut window = over(PluginPageEnd::Part(error.clone()));
+        let says = window.says();
+        assert_eq!(says.text, text, "{error:?}");
+        let (page, tries) = (window.number(), !error.is_final());
+        assert_eq!(says.offers == PageOffer::TryAgain, tries, "{error:?}");
+        assert_eq!(says.offers == PageOffer::Nothing, !tries, "{error:?}");
+        window.press(ActivityCommand::OpenAgain {
+            page,
+            anyway: false,
+        });
+        assert_eq!(window.wish().is_some(), tries, "{error:?}");
+    }
+}
+
 #[test]
 fn a_page_that_is_opened_again_is_another_and_one_press_does_it_once() {
     let mut window = over(PluginPageEnd::NoAnswer);
@@ -165,13 +200,13 @@ fn a_page_that_is_opened_again_is_another_and_one_press_does_it_once() {
     }
 }
 
-/// "Open anyway" is about the code Parties ended with, and is the only way past
-/// that question.
 /// What made the page end may be over, and the line is how it was opened before.
 #[test]
 fn the_line_of_a_page_that_is_over_opens_it_anew() {
     let mut window = over(PluginPageEnd::NotAllowed);
     let first = window.number();
+    let line = window.line(1);
+    assert!(line.can_open && !line.is_open, "it is not lit any more");
     window.open_page(1);
     assert_ne!(window.number(), first);
     assert_eq!(
@@ -181,6 +216,21 @@ fn the_line_of_a_page_that_is_over_opens_it_anew() {
     assert!(window.wish().is_some(), "it is to run");
 }
 
+/// The line of what cannot be opened is no button, also where its page is still
+/// there and says why.
+#[test]
+fn the_line_of_a_page_that_is_over_is_pressed_only_where_it_opens() {
+    let mut window = trusting();
+    window.open_page(1);
+    window.party(|party| forbid(party, Permissions::USE_ACTIVITIES));
+    window.page_is(PageStage::Over(PageEnd::Page(PluginPageEnd::NotAllowed)));
+    window.go(Command::ShowChat);
+    let line = window.line(1);
+    assert!(!line.can_open && !line.is_open);
+}
+
+/// "Open anyway" is about the code Parties ended with, and is the only way past
+/// that question.
 #[test]
 fn open_anyway_is_for_that_code() {
     let mut window = over(unexpected(CodeStage::Open));
@@ -237,6 +287,55 @@ fn a_lost_connection_dims_the_page_and_keeps_it() {
         people(party, &[(MY_SESSION, ME, LOBBY)]);
     });
     assert_eq!(stands(&window), Some(PageStands::Open));
+}
+
+/// The session is back before the plugin has drawn anew, and a page may break off
+/// while the party is there.
+#[test]
+fn a_page_is_dimmed_until_it_is_live_again() {
+    let mut window = trusting();
+    window.open_page(1);
+    window.page_is(PageStage::Open);
+    window.page_is(PageStage::Away);
+    let stands = |window: &Window| window.page().map(|page| page.stands);
+    assert_eq!(stands(&window), Some(PageStands::Lost));
+    assert!(window.wish().is_some(), "it is still run");
+    window.page_is(PageStage::Open);
+    assert_eq!(stands(&window), Some(PageStands::Open));
+}
+
+/// It goes on for the others, and whoever may end it still can.
+#[test]
+fn who_may_end_it_can_after_their_page_is_over() {
+    for end in [PluginPageEnd::NoAnswer, PluginPageEnd::Updated] {
+        let mut window = trusting();
+        window.party(|party| allow(party, Permissions::MANAGE_CHANNELS));
+        window.open_page(1);
+        window.page_is(PageStage::Over(PageEnd::Page(end)));
+        assert!(window.page().is_some_and(|page| page.can_end));
+        window.party(|party| run(party, Vec::new()));
+        assert!(
+            !window.page().is_some_and(|page| page.can_end),
+            "it is gone"
+        );
+    }
+}
+
+/// What is over in its line closes with the turn that hears of it, whatever it was.
+#[test]
+fn a_page_that_is_over_in_its_line_is_gone() {
+    let ways: [fn(&mut Window); 2] = [
+        |window| window.page_is(PageStage::Over(PageEnd::Page(PluginPageEnd::NoAnswer))),
+        |window| window.party(|party| give_page(party, POKER, 1, "Somebody Else")),
+    ];
+    for (at, way) in ways.into_iter().enumerate() {
+        let mut window = trusting();
+        window.open_page(1);
+        window.go(Command::CloseStream);
+        assert!(window.line(1).is_open, "{at}");
+        way(&mut window);
+        assert_eq!(window.page(), None, "{at}");
+    }
 }
 
 fn ended(window: &mut Window, by: u64) {

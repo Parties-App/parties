@@ -86,7 +86,7 @@ pub(super) fn in_place_of_tiles(
     (me, size): (UserId, (f32, f32)),
 ) -> Option<Element> {
     let page = model.activity_page();
-    let page = page.filter(|page| page.on_canvas && page.room == room.id);
+    let page = page.filter(|page| page.fills(model.switcher().view, room.id));
     if let Some(page) = page {
         return Some(page_and_strip(model, room, page, (me, size)).into());
     }

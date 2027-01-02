@@ -518,6 +518,13 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 - **What the frame says beyond the table:** where there is no room for the page (too many are open, the plugin takes none now, no memory for its code) it is "There is no room for it now. Try again in a moment." with "Try again". A link to the plugin that
   was given up is "stopped answering". Nothing is offered to press while the page could not be opened anyway.
 - **Whoever ends it for everybody** has their own page closed, and the frame says nothing to them.
+- **A page that did not arrive** offers "Try again" only where that can help. What would be as wrong the next time (its files are broken, are of another plugin or break a rule) is "It does not work on this computer." without a button. One press
+  is one new try, and the frame says at once that the page is made ready.
+- **While nobody hears a press** the page stays at 0.52 and is no stop of Tab either, and no letter reaches a field in it: from the loss of the connection until the page is live again. When the party starts the plugin again, the frame says
+  "Getting `<name>` ready".
+- **"End for everybody"** stays in the bar while the activity is there, also when the page is over for this user.
+- **The line of a page that is over** is not lit, and is a button where the page can be opened anew.
+- **The keyboard** goes to the frame when the button or the field that had it is gone, and from there with Tab into the bar. It shows no ring there, for nothing in it can be pressed.
 - **A page that closes** goes at once, as the last stream on the canvas does: the exit of a stream is for one among several, and a page is alone here.
 - **The sizes.** 688 by 448 in the smallest window is the page under its bar; with the bar and its line the frame is 688 by 492, and 1108 by 752 at 1440 by 900, both without the list of members.
 - **The card that asks for a key** lies in the side panel, so it is never over a page.

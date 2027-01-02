@@ -328,9 +328,13 @@ impl ShellState {
                 layers.push(Layer::Replying);
             }
         }
-        let pages = self.activities.page.as_ref();
-        let has_canvas =
-            self.watching.on_canvas().next().is_some() || pages.is_some_and(|page| page.on_canvas);
+        let room = self.me.room_here().map(|room| room.id);
+        let has_page = self
+            .activities
+            .page
+            .as_ref()
+            .is_some_and(|page| room.is_some_and(|room| page.fills(self.switcher.view, room)));
+        let has_canvas = self.watching.on_canvas().next().is_some() || has_page;
         if on_party && self.center == CenterView::Room && has_canvas {
             if self.watching.full_screen.is_some() {
                 layers.push(Layer::Fullscreen);

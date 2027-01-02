@@ -90,7 +90,11 @@ pub(super) fn bar(
         )
         .id("activity-page-close")
         .on_click(model.command(Command::Activities(close)))
-        .named(&msg::activities_page_close(&page.name)),
+        .named_among(
+            &msg::activities_page_close(&page.name),
+            "close",
+            Placement::Top,
+        ),
     )
 }
 
@@ -144,7 +148,7 @@ fn more_menu(
             pressed.dispatch(Command::Activities(menu));
         }
     })
-    .named(msg::activities_page_more());
+    .named_among(msg::activities_page_more(), "more", Placement::Top);
     let menu = is_open.then(|| {
         let who = Row::new()
             .width(FILL)

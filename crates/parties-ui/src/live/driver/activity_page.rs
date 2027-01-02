@@ -25,7 +25,7 @@ use parties_core::{
 use parties_plugin_api::{Spent, page::Text};
 use tokio::sync::{Notify, watch};
 
-use self::course::{Connection, Course};
+use self::course::{Course, Party};
 use self::feed::{Feed, language};
 use super::super::effect::Outcome;
 use super::super::route::PageWish;
@@ -186,11 +186,14 @@ fn context(look: PageLook) -> PageContext {
     }
 }
 
-fn connection_of(handle: &SessionHandle) -> Connection {
+fn party_of(handle: &SessionHandle, wish: &PageWish) -> Party {
     let state = handle.state();
-    Connection {
+    let plugins = &state.plugins;
+    let runs = plugins.running.contains_key(&wish.plugin);
+    Party {
         number: state.server_session_id,
         is_there: state.connection.is_connected(),
+        prepares: plugins.activities.contains(wish.activity) && !runs,
     }
 }
 
@@ -238,7 +241,7 @@ async fn run(
     let (mut said, mut told_at) = (PageStage::Opening, None::<Instant>);
     loop {
         let now = Instant::now();
-        let (stage, again) = course.goes(&page.state(), connection_of(&handle), now);
+        let (stage, again) = course.goes(&page.state(), party_of(&handle, wish), now);
         if stage != said {
             said = stage.clone();
             let is_over = matches!(stage, PageStage::Over(_));

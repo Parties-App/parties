@@ -14,7 +14,7 @@ use parties_proto::v2;
 use super::super::effect::Effect;
 use super::super::limits::PAGE_ROOM_WITHIN;
 use super::super::project::activities::{room_on_show, runs_in};
-use super::super::project::activity_page::{confirm_open, names_of, offers, page_of};
+use super::super::project::activity_page::{confirm_open, names_of, offers, page_of, plugin_of};
 use super::super::source::{PartyData, SessionKey, SessionSource, Sources};
 use super::super::view::{
     AheadPage, AskedPage, OpenPage, PageEnd, PageOf, PageStage, RoomShows, ViewState,
@@ -36,46 +36,60 @@ pub(super) fn open(
     if view.front != Some(activity.party.0) {
         return Vec::new();
     }
-    if is_open(view, sources, activity) {
-        view.bring_page_to_front();
-        return Vec::new();
-    }
-    let Some(of) = page_of(sources, activity, now_ms) else {
-        return Vec::new();
-    };
     let Some(session) = sources.session_of(activity.party.0) else {
         return Vec::new();
     };
+    // On the way to another channel they come back for it.
+    let own_room = session.data.own_room();
     let goes_on = view.room_presses.ahead();
-    let stays = goes_on.is_none_or(|press| (press.session, press.room) == (of.session, of.room));
-    if session.data.own_room() == Some(of.room) && stays {
-        come_in(view, sources, of);
+    let stays =
+        goes_on.is_none_or(|press| press.session == session.key && Some(press.room) == own_room);
+    // The one that is open can be gone back to whatever its plugin does now.
+    let pages = &view.activities.pages;
+    let is_open = pages.is_open(session.key, activity);
+    let room = match pages.open().filter(|_| is_open) {
+        Some(page) => Some(page.of.room),
+        None => page_of(sources, activity, now_ms).map(|of| of.room),
+    };
+    let Some(room) = room else {
+        return Vec::new();
+    };
+    if stays && (is_open || own_room == Some(room)) {
+        show_page(view, sources, (session.key, activity), now_ms);
         return Vec::new();
     }
     view.close_menus();
-    let effects = rooms::join(view, sources, of.room);
+    let effects = rooms::join(view, sources, room);
     view.activities.pages.ahead = view.room_presses.ahead().map(|press| AheadPage {
-        session: of.session,
+        session: session.key,
         activity,
-        room: of.room,
+        room,
         press: press.number,
         until_ms: None,
     });
     effects
 }
 
-/// Whether this is the activity whose page is open. One that is over is not: the
-/// line of its activity opens it anew. The same number in another session of the
-/// party may be another activity.
-fn is_open(view: &ViewState, sources: &Sources, activity: ActivityRef) -> bool {
-    let session = sources.session_of(activity.party.0).map(|it| it.key);
-    let open = view.activities.pages.open();
-    open.filter(|page| !page.is_over())
-        .is_some_and(|page| page.of.activity == activity && Some(page.of.session) == session)
+/// The user is where the page is: it comes to the front if it is open, and opens
+/// if it is not.
+fn show_page(
+    view: &mut ViewState,
+    sources: &Sources,
+    (session, activity): (SessionKey, ActivityRef),
+    now_ms: i64,
+) {
+    if view.activities.pages.is_open(session, activity) {
+        view.activities.pages.ahead = None;
+        view.bring_page_to_front();
+    } else if let Some(of) = page_of(sources, activity, now_ms) {
+        come_in(view, sources, of);
+    }
 }
 
 /// Opens the page, or asks whether it is to be opened.
 fn come_in(view: &mut ViewState, sources: &Sources, of: PageOf) {
+    // The user wants this one from now on, and no other they are on the way to.
+    view.activities.pages.ahead = None;
     if sources.client.settings.plugins.trusts(&of.plugin) {
         view.begin_page(of, None);
         return;
@@ -202,12 +216,13 @@ pub(super) fn room_shows(view: &ViewState) -> RoomShows {
 }
 
 /// Opens the pages of what the user started and what began: that is what they
-/// started it for. Not where they went elsewhere meanwhile or opened something
-/// else. The starts are over with it.
+/// started it for. Not where they went elsewhere meanwhile, opened something else
+/// or are on the way to another page. The starts are over with it.
 pub(super) fn begun(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     let shown = room_on_show(view, sources);
     let shown = shown.map(|(party, session, room)| (party, session.key, room));
     let shows = room_shows(view);
+    let stays = view.activities.pages.ahead.is_none();
     let mut began = None;
     view.activities.keep_starts(|start| {
         let place = start.place();
@@ -224,7 +239,7 @@ pub(super) fn begun(view: &mut ViewState, sources: &Sources, now_ms: i64) {
         };
         let here =
             shown.filter(|(_, session, room)| (*session, *room) == (place.session, place.room));
-        if let Some((party, ..)) = here.filter(|_| start.from() == shows) {
+        if let Some((party, ..)) = here.filter(|_| stays && start.from() == shows) {
             began = Some(ActivityRef {
                 party: crate::model::PartyId(party),
                 id: activity.id,
@@ -266,11 +281,7 @@ pub(super) fn ended_by(
     }
     let who = data.member_name(by).to_owned();
     page.stage = PageStage::Over(PageEnd::EndedBy(who));
-    let is_said = is_shown && page.in_front;
-    if !page.in_front {
-        view.close_page();
-    }
-    is_said
+    is_shown && page.in_front
 }
 
 /// Whether the page is over, if it is, because its activity is. The page may hear
@@ -301,30 +312,37 @@ pub(super) fn stands(view: &mut ViewState, number: PageNumber, stage: PageStage)
 /// closed. The question goes with what it asks about.
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     begun(view, sources, now_ms);
-    page_upkeep(view, sources, now_ms);
+    page_upkeep(view, sources);
     arrival(view, sources, now_ms);
     question_upkeep(view, sources, now_ms);
 }
 
-fn page_upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
+fn page_upkeep(view: &mut ViewState, sources: &Sources) {
     let Some(page) = view.activities.pages.open_mut() else {
         return;
     };
     let data = session(sources, page.of.session).map(|session| &session.data);
     let Some(data) = data.filter(|data| room_of(data) == Some(page.of.room)) else {
-        view.close_page();
+        view.activities.pages.goes_with_its_room();
         return;
     };
-    if let Some(found) = data.plugins.activities.get(page.of.activity.id) {
+    let found = data.plugins.activities.get(page.of.activity.id);
+    if let Some(found) = found {
         page.of.names = names_of(data, found);
     }
     // The user said yes to one maker. The engine tells another code and not
-    // another maker of the same.
-    let now = page_of(sources, page.of.activity, now_ms);
-    if now.is_some_and(|now| now.plugin != page.of.plugin) && !page.is_over() {
-        page.stage = PageStage::Over(PageEnd::Page(PluginPageEnd::Updated));
+    // another maker of the same. Nor did it say yet that the activity ended, if
+    // that is gone.
+    let now = plugin_of(data, &page.of.plugin.plugin);
+    if now.is_some_and(|(now, _)| now != page.of.plugin) && !page.is_over() {
+        let end = match found {
+            Some(_) => PluginPageEnd::Updated,
+            None => PluginPageEnd::ActivityEnded,
+        };
+        page.stage = PageStage::Over(PageEnd::Page(end));
     }
-    // Whichever was opened last has the middle.
+    // Whichever was opened last has the middle. What is over in its line has
+    // nothing to come back to.
     if page.in_front && view.watched.has_canvas() || (!page.in_front && page.is_over()) {
         view.activities.pages.put_away();
     }
@@ -362,9 +380,7 @@ fn arrival(view: &mut ViewState, sources: &Sources, now_ms: i64) {
         // The party says where the user is beside its answer.
         None => {
             if session.data.own_room() == Some(ahead.room) {
-                if let Some(of) = page_of(sources, ahead.activity, now_ms) {
-                    come_in(view, sources, of);
-                }
+                show_page(view, sources, (ahead.session, ahead.activity), now_ms);
                 return;
             }
             let wait = i64::try_from(PAGE_ROOM_WITHIN.as_millis()).unwrap_or(i64::MAX);

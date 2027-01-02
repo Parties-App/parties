@@ -58,10 +58,14 @@ pub(super) fn handle(state: &mut ShellState, command: ActivityCommand) {
             }
         }
         ActivityCommand::OpenAgain { page, .. } => {
-            let open = state.activities.page.as_mut();
+            let open = state.activities.page.clone();
             if let Some(open) = open.filter(|open| open.number == page) {
-                open.number = PageNumber(page.0 + 1);
-                open.stands = PageStands::Open;
+                let again = ActivityPage {
+                    number: PageNumber(page.0 + 1),
+                    stands: PageStands::Open,
+                    ..open
+                };
+                show(state, Some(again));
             }
         }
         // No plugin runs here.

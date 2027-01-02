@@ -4,8 +4,7 @@
 use super::party::give_page;
 use super::*;
 use crate::live::effect::{JoinEnd, RoomJoin};
-use crate::live::limits::PAGE_ROOM_WITHIN;
-use crate::live::testing::{in_lobby, stream};
+use crate::live::testing::{in_lobby, record, stream};
 use crate::live::view::{OpenPage, PageEnd, PageStage};
 use crate::model::{
     ActivityPage, CenterView, Layer, PageNumber, PageStands, StreamSource, UserId, WayOut,
@@ -92,13 +91,13 @@ impl Window {
         super::super::super::wanted_page(&self.view, &self.sources)
     }
 
-    fn line(&self, activity: u64) -> crate::model::ActivityLine {
+    pub fn line(&self, activity: u64) -> crate::model::ActivityLine {
         let shown = self.shown();
         let (_, line) = shown.line(of_party(activity)).expect("it has a line");
         line.clone()
     }
 
-    fn joins(&mut self) -> Vec<(u32, u64)> {
+    pub fn joins(&mut self) -> Vec<(u32, u64)> {
         let effects = std::mem::take(&mut self.effects).into_iter();
         let joins = effects.filter_map(|effect| match effect {
             Effect::JoinVoice(RoomJoin {
@@ -109,15 +108,15 @@ impl Window {
         joins.collect()
     }
 
-    fn joined(&mut self, number: u32, result: Result<(), RequestError>) {
+    pub fn joined(&mut self, number: u32, result: Result<(), RequestError>) {
         self.outcome(Outcome::JoinVoice(JoinEnd { number, result }));
     }
 
-    fn is_in(&mut self, room: u64) {
+    pub fn is_in(&mut self, room: u64) {
         self.party(|party| people(party, &[(MY_SESSION, ME, room), (71, JONAS, LOBBY)]));
     }
 
-    fn streams(&mut self, tracks: u32) {
+    pub fn streams(&mut self, tracks: u32) {
         let rows =
             (1..=tracks).map(|track| stream(track, 20 + u64::from(track), VideoKind::Screen));
         let rows = rows.collect();
@@ -183,59 +182,6 @@ fn what_cannot_be_opened_offers_nothing_and_opens_nothing() {
 }
 
 #[test]
-fn it_opens_from_another_channel_once_the_user_is_there() {
-    let mut window = trusting();
-    window.open_page(2);
-    assert_eq!(window.page(), None, "the user is not there yet");
-    let [(number, room)] = window.joins()[..] else {
-        panic!("one join");
-    };
-    assert_eq!(room, STUDIO);
-    // The party says so beside its answer, whichever comes first.
-    window.joined(number, Ok(()));
-    assert_eq!(window.page(), None);
-    window.is_in(STUDIO);
-    assert_eq!(window.in_front(), Some(2));
-}
-
-/// Refused, taken back, or the user is elsewhere by then: nothing opens then, and
-/// nothing when they come into the channel later.
-#[test]
-fn nothing_opens_later_when_the_user_did_not_come() {
-    let ways: [fn(&mut Window, u32); 5] = [
-        |window, number| window.joined(number, Err(denied())),
-        |window, _| window.go(Command::LeaveRoom),
-        |window, _| window.go(Command::JoinRoom(RoomId(LOBBY))),
-        |window, _| window.go(Command::ShowChat),
-        |window, _| window.go(Command::ShowView(View::Home)),
-    ];
-    for (at, way) in ways.into_iter().enumerate() {
-        let mut window = trusting();
-        window.open_page(2);
-        let (number, _) = window.joins()[0];
-        way(&mut window, number);
-        window.joined(number, Ok(()));
-        window.is_in(STUDIO);
-        window.go(Command::ShowRoom);
-        assert_eq!(window.page(), None, "{at}");
-    }
-}
-
-#[test]
-fn who_is_not_seen_in_the_channel_in_time_is_not_waited_for() {
-    let mut window = trusting();
-    window.open_page(2);
-    let (number, _) = window.joins()[0];
-    window.joined(number, Ok(()));
-    let wait = i64::try_from(PAGE_ROOM_WITHIN.as_millis()).unwrap();
-    let due = window.view.activities.next_due();
-    assert_eq!(due, Some(NOW + wait), "a turn is made then");
-    rooms_upkeep(&mut window.view, &window.sources, NOW + wait);
-    window.is_in(STUDIO);
-    assert_eq!(window.page(), None);
-}
-
-#[test]
 fn what_the_user_started_opens_as_soon_as_it_runs() {
     let mut window = trusting();
     window.party(|party| run(party, Vec::new()));
@@ -249,6 +195,24 @@ fn what_the_user_started_opens_as_soon_as_it_runs() {
     window.press(ActivityCommand::Close(window.number()));
     window.finish(Vec::new());
     assert_eq!(window.page(), None);
+}
+
+/// The press that came last counts: what began meanwhile does not take it back.
+#[test]
+fn a_start_opens_nothing_for_who_is_on_the_way_to_another_page() {
+    let mut window = trusting();
+    window.party(|party| run(party, vec![activity(2, MUSIC, STUDIO, JONAS)]));
+    window.start(POKER);
+    window.open_page(2);
+    let (number, _) = window.joins()[0];
+    window.party(|party| {
+        let music = activity(2, MUSIC, STUDIO, JONAS);
+        run(party, vec![music, activity(7, POKER, LOBBY, ME)]);
+    });
+    assert_eq!(window.page(), None);
+    window.joined(number, Ok(()));
+    window.is_in(STUDIO);
+    assert_eq!(window.in_front(), Some(2));
 }
 
 #[test]
@@ -297,6 +261,39 @@ fn streams_make_room_for_a_page_and_come_back_when_it_closes() {
     window.streams(0);
     window.press(ActivityCommand::Close(window.number()));
     assert_eq!(window.watches(), [0; 0]);
+}
+
+/// They are of the party they were watched in: not behind another one, and not
+/// when that is in front again.
+#[test]
+fn what_a_page_took_the_place_of_goes_with_its_party() {
+    let mut window = trusting();
+    let other = session(9, 2, party_data("Old Guild"));
+    window.sources.sessions.push(other);
+    for is_back in [false, true] {
+        window.streams(1);
+        window.go(Command::ShowRoom);
+        window.go(Command::WatchStream(UserId(21), StreamSource::Screen));
+        window.open_page(1);
+        window.go(Command::ShowView(View::Party(PartyId(2))));
+        if is_back {
+            window.go(Command::ShowView(View::Party(PartyId(1))));
+        }
+        window.press(ActivityCommand::Close(window.number()));
+        assert!(window.view.watched.is_empty(), "{is_back}");
+        window.go(Command::ShowView(View::Party(PartyId(1))));
+    }
+}
+
+/// Nor do they come back for a turn when it goes with its channel.
+#[test]
+fn what_a_page_took_the_place_of_goes_with_its_channel() {
+    let mut window = trusting();
+    window.streams(1);
+    window.go(Command::WatchStream(UserId(21), StreamSource::Screen));
+    window.open_page(1);
+    window.is_in(STUDIO);
+    assert!(window.page().is_none() && window.view.watched.is_empty());
 }
 
 #[test]
@@ -417,6 +414,31 @@ fn a_page_is_seen_only_where_the_window_shows_it() {
         window.finish(Vec::new());
         assert!(window.wish().is_some_and(|wish| !wish.seen), "{at}");
     }
+}
+
+/// The voice moves from party to party, and for a moment both say the user is in a
+/// channel: one with the same number, and what runs there has the same number too.
+#[test]
+fn a_page_is_not_seen_in_another_party_where_all_numbers_are_the_same() {
+    let mut window = trusting();
+    let same = window.sources.sessions[0].data.clone();
+    window.sources.sessions.push(session(9, 2, same));
+    window.sources.client.parties.push(record(2, "Old Guild"));
+    window.open_page(1);
+    assert!(window.wish().is_some_and(|wish| wish.seen));
+    window.view.front = Some(2);
+    window.view.view = View::Party(PartyId(2));
+    window.finish(Vec::new());
+    assert!(window.wish().is_some_and(|wish| !wish.seen));
+    assert!(
+        !window
+            .shown()
+            .rooms
+            .iter()
+            .any(|room| room.lines.iter().any(|it| it.is_open))
+    );
+    window.go(Command::ShowRoom);
+    assert!(!window.state().layers().contains(&Layer::Stream));
 }
 
 /// The press was for a list of channels that is not on show any more.

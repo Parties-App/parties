@@ -256,8 +256,8 @@ impl PartyView<'_> {
     }
 
     fn is_open(&self, activity: ActivityRef) -> bool {
-        let page = self.view.activities.pages.open().map(|page| &page.of);
-        page.is_some_and(|of| of.activity == activity && of.session == self.session)
+        let pages = &self.view.activities.pages;
+        pages.is_open(self.session, activity)
     }
 
     /// Whether a press leads to its page: it is open, or can be opened.

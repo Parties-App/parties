@@ -15,7 +15,7 @@ use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::codes::CloseCode;
 use parties_proto::frame::FrameCodec;
 use parties_proto::stream::StreamType;
-use parties_proto::v2::{self, Plugin, PluginPart, Ready, event};
+use parties_proto::v2::{self, Plugin, PluginPart, Ready, StatusCode, download_reply, event};
 use parties_testkit::TestPlugin;
 use parties_transport::{
     Connection, FrameReader, RecvStream, SendStream, ServerConfig, StreamError,
@@ -146,6 +146,19 @@ impl Fetch {
         // Who has heard enough, or wants another version by now, stops the stream.
         let _ = self.tells(self.accepted(bytes.len())).await;
         let _ = self.send.write_all(bytes).await;
+        let _ = self.send.finish();
+    }
+
+    /// The server does not have it.
+    pub async fn refuses(mut self) {
+        let refused = v2::DownloadReply {
+            kind: Some(download_reply::Kind::Refused(v2::Status {
+                code: StatusCode::NotFound.into(),
+                ..v2::Status::default()
+            })),
+        };
+        // Who does not want it any more has stopped the stream.
+        let _ = self.tells(refused).await;
         let _ = self.send.finish();
     }
 

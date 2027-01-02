@@ -11,6 +11,7 @@ use crate::view::Viewer;
 
 /// One thing that happened, as one [`Viewer`] may know it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Event {
     /// A seat posts a blind, calls or raises: chips go from the stack to the
     /// place in front of the seat.
@@ -54,6 +55,7 @@ pub enum Event {
 
 /// A card on its way to a seat.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Dealt {
     pub seat: Seat,
     /// `None` for who may not know it.
@@ -71,6 +73,7 @@ impl fmt::Debug for Dealt {
 
 /// Why chips were bet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Why {
     SmallBlind,
     BigBlind,
@@ -81,6 +84,7 @@ pub enum Why {
 
 /// What a seat shows at the showdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Shown {
     pub seat: Seat,
     pub cards: [Card; 2],
@@ -90,6 +94,7 @@ pub struct Shown {
 
 /// Who got what of a pot.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PotWon {
     pub chips: u64,
     /// More than one when their hands are equal, from the left of the dealer.
@@ -97,6 +102,7 @@ pub struct PotWon {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Share {
     pub seat: Seat,
     pub chips: u64,

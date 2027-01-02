@@ -243,7 +243,7 @@ jobs:
         id: rules
         run: |
           {
-            ours=(--manifest-path plugins/Cargo.toml --locked -p poker-rules -p parties-plugin -p bell)
+            ours=(--manifest-path plugins/Cargo.toml --locked -p poker -p poker-rules -p parties-plugin -p bell)
             cargo clippy "${ours[@]}" --all-targets -- -D warnings
             # What is compiled for the sandbox alone.
             for target in wasm32-wasip2 wasm32-unknown-unknown; do

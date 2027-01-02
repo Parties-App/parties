@@ -26,12 +26,15 @@ fn repository() -> PathBuf {
 }
 
 fn parties_pack(target_dir: &Path, arguments: &[&dyn AsRef<Path>]) -> Output {
+    let mut command = command(target_dir, arguments);
+    command.output().expect("parties-pack")
+}
+
+fn command(target_dir: &Path, arguments: &[&dyn AsRef<Path>]) -> Command {
     let arguments = arguments.iter().map(|argument| argument.as_ref());
-    Command::new(env!("CARGO_BIN_EXE_parties-pack"))
-        .args(arguments)
-        .env("CARGO_TARGET_DIR", target_dir)
-        .output()
-        .expect("parties-pack")
+    let mut command = Command::new(env!("CARGO_BIN_EXE_parties-pack"));
+    command.args(arguments).env("CARGO_TARGET_DIR", target_dir);
+    command
 }
 
 fn said(output: &Output) -> String {
@@ -94,6 +97,7 @@ fn a_plugin_is_compiled_and_packed_with_its_licences() {
     for word in [
         "app.parties.bell 1.0.0",
         "It asks for: nothing",
+        "Yours, and so not in LICENSES.txt: bell 0.0.0\n",
         "A client fetches: face ",
     ] {
         assert!(said.contains(word), "{said}");
@@ -120,7 +124,7 @@ fn a_plugin_is_compiled_and_packed_with_its_licences() {
         "serde_derive",
         "syn",
         "parties-plugin-api",
-        "prost",
+        "toml",
     ] {
         assert!(!licences.contains(&format!("\n{name} ")), "{name}");
     }
@@ -190,14 +194,13 @@ fn parts_that_are_compiled_already_give_the_same_package() {
 }
 
 #[test]
-fn a_plugin_outside_the_repository_can_be_two_crates_and_have_its_own_licences() {
+fn a_plugin_outside_the_repository_can_be_several_crates_and_have_its_own_licences() {
     let place = TempDir::new().expect("a folder");
-    outside::write(place.path(), &repository());
-    let (bytes, _) = built(place.path(), &target_dir("outside"));
+    let plugin = outside::write(place.path(), &repository());
+    let (bytes, said) = built(&plugin, &target_dir("outside"));
     let [server, client] = code(&bytes);
     assert!(has(&server, "I am the server part") && !has(&client, "I am the server part"));
     assert!(has(&client, "I am the page") && !has(&server, "I am the page"));
-    assert!(licences(&bytes).contains("\npostcard "));
     // A page with a text and nothing else. What the SDK brings along is less
     // than a twentieth of what a client part may have.
     assert!(
@@ -206,9 +209,100 @@ fn a_plugin_outside_the_repository_can_be_two_crates_and_have_its_own_licences()
         client.len()
     );
 
-    fs::write(place.path().join("package/LICENSES.txt"), "Mine.").expect("a file");
-    let (bytes, _) = built(place.path(), &target_dir("outside"));
+    // Each of these says in which file it panics. That is a path below a name,
+    // wherever the crate lies.
+    assert!(has(&server, "shared-rules-0.1.0"), "its panic is not there");
+    for folder in [place.path(), &plugin] {
+        let folder = folder.display().to_string();
+        assert!(!has(&server, &folder) && !has(&client, &folder), "{folder}");
+    }
+
+    // What is the work of somebody else is there, also when it lies with the
+    // plugin, and what is not there is said.
+    let text = licences(&bytes);
+    for name in ["postcard", "cards 0.1.0", "shared-rules 0.1.0"] {
+        assert!(text.contains(&format!("\n{name}")), "{name}");
+    }
+    assert!(!text.contains("my-"), "{text}");
+    let own =
+        "Yours, and so not in LICENSES.txt: my-client 0.1.0, my-rules 0.1.0, my-server 0.1.0\n";
+    assert!(said.contains(own), "{said}");
+
+    fs::write(plugin.join("package/LICENSES.txt"), "Mine.").expect("a file");
+    let (bytes, said) = built(&plugin, &target_dir("outside"));
     assert_eq!(licences(&bytes), "Mine.");
+    assert!(!said.contains("Yours"), "{said}");
+}
+
+/// Each of these is found before or after the parts were compiled, and not by
+/// whoever gets the package.
+#[test]
+fn what_an_author_has_to_know_of_is_no_package() {
+    let place = TempDir::new().expect("a folder");
+    let plugin = outside::write(place.path(), &repository());
+    let file = place.path().join("plugin.pplug");
+    let of_user = |name: &str, folder: &str| {
+        let home = std::env::home_dir().expect("a home");
+        std::env::var_os(name).unwrap_or_else(|| home.join(folder).into())
+    };
+    let (cargo, rustup) = (
+        of_user("CARGO_HOME", ".cargo"),
+        of_user("RUSTUP_HOME", ".rustup"),
+    );
+    let refused = |words: &[&str]| {
+        let arguments: [&dyn AsRef<Path>; 3] = [&"build", &plugin, &file];
+        let mut pack = command(&target_dir("outside"), &arguments);
+        // The user lives where the plugin is.
+        pack.env("HOME", place.path())
+            .env("USERPROFILE", place.path());
+        pack.env("CARGO_HOME", &cargo).env("RUSTUP_HOME", &rustup);
+        let output = pack.output().expect("parties-pack");
+        assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+        for word in words {
+            assert!(said(&output).contains(word), "{word}: {}", said(&output));
+        }
+        assert!(!file.exists());
+    };
+    let change = |file: &str, from: &str, to: &str| {
+        let file = plugin.join(file);
+        let text = fs::read_to_string(&file).expect("a file");
+        assert!(text.contains(from), "{text}");
+        fs::write(&file, text.replace(from, to)).expect("a file");
+    };
+
+    // Code that asks where it is compiled.
+    let plain = r#""I am the server part {card}""#;
+    let place_of_it = r#""{} {card}", env!("CARGO_MANIFEST_DIR")"#;
+    change("server/src/lib.rs", plain, place_of_it);
+    let folder = plugin.join("server").display().to_string();
+    refused(&["the server part has a folder of this computer", &folder]);
+    change("server/src/lib.rs", place_of_it, plain);
+
+    // A licence without its text, in the folder of the plugin.
+    fs::remove_file(plugin.join("vendor/cards/LICENSE")).expect("it was there");
+    refused(&[
+        "cards 0.1.0: no text of its licence",
+        "taken for somebody else's",
+        "give it the same `authors` and `license`",
+    ]);
+
+    // A lock file of before.
+    let lock = fs::read(plugin.join("Cargo.lock")).expect("the lock file");
+    change(
+        "client/Cargo.toml",
+        "version = \"0.1.0\"",
+        "version = \"0.2.0\"",
+    );
+    refused(&["its Cargo.lock does not fit", "cargo update --workspace"]);
+    let after = fs::read(plugin.join("Cargo.lock")).expect("the lock file");
+    assert!(after == lock, "it was written anew");
+
+    change(
+        "server/Cargo.toml",
+        "crate-type = [\"cdylib\", \"rlib\"]",
+        "",
+    );
+    refused(&["needs `crate-type = [\"cdylib\"]`"]);
 }
 
 #[test]

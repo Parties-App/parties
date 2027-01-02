@@ -145,12 +145,14 @@ fn every_page_by_chance_can_be_shown_and_every_press_finds_its_button() {
         // All of these pages are longer apart than what was before counts.
         let keys = shown.keys().chain(before.keys());
         for key in keys {
-            let meant = |at| handlers.meant(&Done::Pressed(key.clone()), at);
-            let just_now = before.get(key).or(shown.get(key));
-            assert_eq!(meant(now).as_ref(), just_now, "{key}, at once");
-            let later = now + PRESS_MEANT_BEFORE_MS;
-            assert_eq!(meant(later), shown.get(key).copied(), "{key}, later");
+            let meant = handlers.meant(&Done::Pressed(key.clone()), now);
+            assert_eq!(meant, before.get(key).copied(), "{key}, at once");
             keys_again += usize::from(before.contains_key(key) && shown.contains_key(key));
+        }
+        let later = now + PRESS_MEANT_BEFORE_MS;
+        for key in shown.keys().chain(before.keys()) {
+            let meant = handlers.meant(&Done::Pressed(key.clone()), later);
+            assert_eq!(meant, shown.get(key).copied(), "{key}, later");
         }
         before = shown;
     }

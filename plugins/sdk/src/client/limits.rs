@@ -1,19 +1,25 @@
 //! Brings what a plugin reckoned into what a page may have. A page that breaks
 //! a rule is not shown, and with the tenth the user loses it: for a number
 //! that is a little too large, or a name that is a little too long, that is
-//! too much. What this cannot mend is the shape of the page: 2,000 nodes, 32
-//! in each other, no scene in a scene, and 256 KiB of texts.
+//! too much. What this cannot mend is the page as a whole: 2,000 nodes, 32 in
+//! each other, no scene in a scene, 256 KiB of texts, 2,000 members and 64
+//! given pictures. Nor does it mend what only the author writes, such as the
+//! name of a symbol: a test fails with it, and says why.
 //!
 //! The numbers are those of `crates/parties-plugin-api/wit/client.wit`. A test
 //! below holds them to the ones a client checks with.
 
-use crate::text::{Text, cut, mend as mend_text};
+use parties_proto::links::is_link;
+use parties_proto::plugins::page::check_picture_name;
+
+use crate::text::{Text, cut, mend as mend_text, mend_time};
 use crate::wit::client::parties::plugin::ui::{
-    Element, Entrance, Fill, Length, Place, ProgressValue, Slider, Style,
+    Element, Entrance, Fill, Label, Length, Picture, Place, ProgressValue, Slider, Style, TextAlign,
 };
 
 const MAX_TEXT_CHARS: usize = 1000;
 const MAX_FIELD_CHARS: u16 = 1024;
+const MAX_LINK_LEN: usize = 2048;
 const MAX_MEASURE: f32 = 16_384.0;
 const MAX_DEGREES: f32 = 36_000.0;
 const MAX_SCALE: f32 = 100.0;
@@ -43,6 +49,7 @@ pub(super) fn mend_name(name: &mut Text) {
 }
 
 pub(super) fn mend_element(element: &mut Element) {
+    mend_what_others_wrote(element);
     let text = match element {
         Element::Text(label) => &mut label.text,
         Element::Button(button) => &mut button.label,
@@ -57,8 +64,9 @@ pub(super) fn mend_element(element: &mut Element) {
         }
         Element::Toggle(toggle) => &mut toggle.label,
         Element::Progress(progress) => {
-            if let ProgressValue::Fixed(share) = &mut progress.value {
-                within(share, 0.0, 1.0, 0.0);
+            match &mut progress.value {
+                ProgressValue::Fixed(share) => within(share, 0.0, 1.0, 0.0),
+                ProgressValue::Timed(time) | ProgressValue::Left(time) => mend_time(time),
             }
             &mut progress.label
         }
@@ -79,6 +87,34 @@ pub(super) fn mend_element(element: &mut Element) {
         | Element::Divider => return,
     };
     mend_text(text, MAX_TEXT_CHARS);
+}
+
+/// An address and the name of a given picture come with a track or a message,
+/// from a service or a stranger. A link that leads nowhere is the text it has,
+/// and a picture that cannot be there is the empty place it has.
+fn mend_what_others_wrote(element: &mut Element) {
+    let is_none = |picture: &Picture| match picture {
+        Picture::Given(name) => check_picture_name(name).is_err(),
+        // The author puts these into the package.
+        Picture::Packed(_) => false,
+    };
+    match element {
+        Element::Link(link) if link.url.len() > MAX_LINK_LEN || !is_link(&link.url) => {
+            let text = std::mem::replace(&mut link.label, Text::Plain(String::new()));
+            *element = Element::Text(Label {
+                text,
+                role: link.role,
+                lines: 0,
+                align: TextAlign::Start,
+                said: false,
+            });
+        }
+        Element::Image(picture) if is_none(picture) => *element = Element::Stack,
+        Element::Button(button) => {
+            button.face.take_if(|picture| is_none(picture));
+        }
+        _ => {}
+    }
 }
 
 /// A slider without a length cannot be: this one cannot be moved then, and

@@ -9,12 +9,12 @@ use common::hex;
 use parties_proto::frame::FrameCodec;
 use parties_proto::limits::{
     MAX_LANGUAGE_LEN, MAX_PAGE_LEN, MAX_PAGE_MESSAGE_LEN, MAX_PAGE_MESSAGES, MAX_PAGE_PICTURE_LEN,
-    MAX_PAGE_PICTURE_NAME, MAX_PAGE_REQUEST_LEN, PAGE_PICTURE_PART_LEN, PAGE_PICTURE_WINDOW,
-    PAGE_TAKEN_AT_LEAST, PAGE_WINDOW,
+    MAX_PAGE_PICTURE_NAME, MAX_PAGE_PICTURE_SIDE, MAX_PAGE_REQUEST_LEN, PAGE_PICTURE_PART_LEN,
+    PAGE_PICTURE_WINDOW, PAGE_TAKEN_AT_LEAST, PAGE_WINDOW,
 };
 use parties_proto::plugins::page::{
     ArrivedPicture, PageError, PictureParts, Took, UnderWay, Untaken, check_open,
-    check_picture_name, cost,
+    check_picture_name, cost, is_picture,
 };
 use parties_proto::prost::Message as _;
 use parties_proto::v2::{
@@ -148,6 +148,33 @@ fn a_language_is_a_tag_and_a_picture_has_a_name() {
     let long = "x".repeat(MAX_PAGE_PICTURE_NAME + 1);
     for name in ["", &long, "a\nb", "a\0b", "a\u{202e}b", "a\u{200d}b"] {
         assert_eq!(check_picture_name(name), Err(PageError::PictureName));
+    }
+}
+
+/// As much of a PNG as says how large it is.
+fn png(width: u32, height: u32, len: usize) -> Vec<u8> {
+    let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    data.extend_from_slice(&width.to_be_bytes());
+    data.extend_from_slice(&height.to_be_bytes());
+    data.extend_from_slice(&[8, 6, 0, 0, 0]);
+    data.resize(len.max(data.len()), 0);
+    data
+}
+
+#[test]
+fn a_picture_says_that_it_is_not_too_large() {
+    let side = MAX_PAGE_PICTURE_SIDE;
+    assert!(is_picture(&png(side, side, MAX_PAGE_PICTURE_LEN)));
+    assert!(is_picture(&png(1, side, 0)));
+    for wrong in [
+        png(side, side, MAX_PAGE_PICTURE_LEN + 1),
+        png(side + 1, 1, 0),
+        png(1, side + 1, 0),
+        png(0, 1, 0),
+        b"no picture at all".to_vec(),
+        Vec::new(),
+    ] {
+        assert!(!is_picture(&wrong));
     }
 }
 

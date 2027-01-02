@@ -9,7 +9,7 @@
 //!
 //! struct Page { rung: u64 }
 //!
-//! #[derive(Clone, PartialEq)]
+//! #[derive(Clone)]
 //! enum Act { Ring }
 //!
 //! impl ClientPart for Page {
@@ -93,7 +93,7 @@ pub trait ClientPart: Sized + 'static {
     type Talk: Talk;
     /// What somebody can do on a page. A button carries one of them, and it
     /// comes back with [`Event::Act`] when it is pressed.
-    type Act: Clone + PartialEq + 'static;
+    type Act: Clone + 'static;
 
     /// The page was opened. What there is to show comes from the server part,
     /// which hears of it at the same time.

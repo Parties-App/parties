@@ -24,7 +24,6 @@
 mod archive;
 mod component;
 mod cost;
-mod device;
 mod fault;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;

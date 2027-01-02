@@ -57,13 +57,22 @@
 //! # What a test like this does not see
 //!
 //! - How the page looks. What is checked is that a client would take it.
-//! - The package: whether `plugin.toml` names the capability the server part
-//!   needs, whether the language files have the messages, whether a picture is
-//!   there. `parties-pack` checks the manifest and the files, and nobody checks
-//!   that a message a page names is among them.
-//! - The sandbox: memory, time, the network, and the limits of how much may be
-//!   said in a second. A test can say that the client takes nothing for a while
+//! - The package. Nobody reads `plugin.toml` here: whether it asks for the
+//!   capability the server part needs, which settings there are and what they are
+//!   without a value, in which kinds of channel an activity can be, and how many
+//!   of them in one. A test says what the settings and the channels are.
+//!   `parties-pack` checks the manifest and the files, and nobody checks that a
+//!   message, a picture or a symbol a page names is there.
+//! - The sandbox: memory, time, the network, the room for files and the disk
+//!   under them.
+//! - How much may be done in a while: messages of a page and to it, pictures,
+//!   lines of an activity, messages in the chat, activities that are started, and
+//!   commands that wait. A test can say that the client takes nothing for a while
 //!   ([`TestPage::takes_nothing`]).
+//! - When a page is made. Here that is after every event; a client asks for 30 in
+//!   a second at most, and leaves out those between.
+//! - That the server ends something by itself: an activity nobody is at, and the
+//!   pages of a member who left.
 //! - Whatever is written with `cfg(target_family = "wasm")`.
 
 mod node;
@@ -134,3 +143,6 @@ pub fn read(text: &Text) -> String {
     let arguments: Vec<String> = arguments.collect();
     format!("{}({})", message.id, arguments.join(", "))
 }
+
+#[cfg(test)]
+mod tests;

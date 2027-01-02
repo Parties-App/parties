@@ -46,7 +46,7 @@ pub enum Event<M, A> {
 
 impl<M, A> Event<M, A> {
     /// What it is called in the log.
-    pub(super) fn name(&self) -> &'static str {
+    pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::Configured => "configured",
             Self::ActivityStarted(_) => "activity started",

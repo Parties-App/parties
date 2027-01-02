@@ -6,6 +6,7 @@
 
 mod compile;
 mod component;
+mod paths;
 mod source;
 
 use std::fmt;
@@ -13,9 +14,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use parties_plugin_api::manifest::Capability;
-use parties_plugin_api::{Manifest, ManifestError, Package, Part, pack};
+use parties_plugin_api::{Code, Manifest, ManifestError, Package, Part, pack};
 use parties_release::ReleaseError;
-use parties_release::licences::plugin as licences;
+use parties_release::licences::plugin::{self as licences, Licences};
 
 use source::Source;
 
@@ -54,6 +55,19 @@ pub enum Error {
     /// The code of the client part has no client part in it.
     #[error("the client part is none: {0}. Does its lib.rs have `plugin! {{ client: … }}`?")]
     NoClient(String),
+    /// The code of a part says on whose computer it was made.
+    #[error(
+        "the {part} part has a folder of this computer in its code, and everybody who opens the \
+         plugin would get it: {path}\nIt is there when the code asks for it, as with \
+         `env!(\"CARGO_MANIFEST_DIR\")`, or when the part was compiled some other way without \
+         `--remap-path-prefix`"
+    )]
+    Traces {
+        /// `server` or `client`.
+        part: &'static str,
+        /// The path, and what stands around it.
+        path: String,
+    },
     /// Something that is compiled in has no licence that could be given along.
     #[error(transparent)]
     Licences(#[from] ReleaseError),
@@ -65,6 +79,10 @@ pub struct Made {
     pub bytes: Vec<u8>,
     /// What is in it, read as a server reads it.
     pub package: Package,
+    /// The crates in it that were taken for the work of whoever wrote the
+    /// plugin, and are not in the `LICENSES.txt` that was made. None when the
+    /// plugin has one of its own.
+    pub own: Option<Vec<String>>,
 }
 
 /// Parts that are compiled already, in place of those in the folder.
@@ -87,19 +105,30 @@ pub fn pack(folder: &Path, given: Given<'_>) -> Result<Made, Error> {
     pack_with(folder, given, None)
 }
 
-fn pack_with(folder: &Path, given: Given<'_>, licences: Option<&str>) -> Result<Made, Error> {
+fn pack_with(folder: &Path, given: Given<'_>, licences: Option<Licences>) -> Result<Made, Error> {
     let client = given.client.map(component::of_client).transpose()?;
+    let text = licences.as_ref().map(|licences| licences.text.as_bytes());
     let files = [
         ("server.wasm", given.server),
         ("client.wasm", client.as_deref()),
-        (LICENCES_FILE, licences.map(str::as_bytes)),
+        (LICENCES_FILE, text),
     ];
     let files = files
         .into_iter()
         .filter_map(|(name, file)| Some((name, file?)));
     let files: Vec<_> = files.collect();
     let (bytes, package) = pack::pack_with(folder, &files)?;
-    Ok(Made { bytes, package })
+    // What is in the package is looked at, wherever it came from.
+    paths::check("server", package.server())?;
+    if let Some(client) = &package.parts().code {
+        let client = Code::read(client.bytes()).map_err(pack::PackError::from)?;
+        paths::check("client", &client.component)?;
+    }
+    Ok(Made {
+        bytes,
+        package,
+        own: licences.map(|licences| licences.own),
+    })
 }
 
 /// Compiles the plugin in this folder and packs it. Beside its crate, or its two
@@ -131,13 +160,13 @@ pub fn build(plugin: &Path, target_dir: Option<&Path>) -> Result<Made, Error> {
         let built = [Some(&server), client.as_ref()].into_iter().flatten();
         let built: Vec<_> = built.map(compile::Compiled::for_licences).collect();
         let name = manifest.face.plugin.id.as_str();
-        Some(licences::licences(name, &built)?)
+        Some(licences::licences(name, plugin, &built)?)
     };
     let given = Given {
         server: Some(&server.code),
         client: client.as_ref().map(|client| &*client.code),
     };
-    pack_with(&folder, given, licences.as_deref())
+    pack_with(&folder, given, licences)
 }
 
 fn file(path: &Path) -> impl FnOnce(std::io::Error) -> Error {
@@ -171,6 +200,10 @@ impl fmt::Display for Made {
         let (id, version, len) = (&plugin.id, &plugin.version, self.bytes.len());
         writeln!(formatter, "{id} {version}, {len} bytes")?;
         writeln!(formatter, "It asks for: {}", wants.join(", "))?;
+        if let Some(own) = &self.own {
+            let own = own.join(", ");
+            writeln!(formatter, "Yours, and so not in {LICENCES_FILE}: {own}")?;
+        }
         write!(
             formatter,
             "A client fetches: face {}, assets {}, code {} bytes",

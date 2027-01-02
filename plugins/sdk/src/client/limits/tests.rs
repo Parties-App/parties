@@ -11,6 +11,7 @@ use crate::text::message;
 fn the_limits_are_those_a_client_checks_with() {
     assert_eq!(MAX_TEXT_CHARS, api::MAX_PAGE_TEXT_CHARS);
     assert_eq!(MAX_FIELD_CHARS, api::MAX_FIELD_CHARS);
+    assert_eq!(MAX_LINK_LEN, api::MAX_PAGE_LINK_LEN);
     assert_eq!(MAX_MEASURE, api::MAX_MEASURE);
     assert_eq!(MAX_DEGREES, api::MAX_DEGREES);
     assert_eq!(MAX_SCALE, api::MAX_SCALE);
@@ -123,4 +124,110 @@ fn a_long_text_is_cut_wherever_it_stands() {
         panic!("no field");
     };
     assert_eq!((field.most, field.value.chars().count()), (1024, 1024));
+}
+
+/// The address of a track comes from a service, and that of a message from a
+/// stranger.
+#[test]
+fn a_link_that_leads_nowhere_is_its_label() {
+    use crate::client::build::{TextRole, link};
+
+    let long = format!("https://example.org/{}", "x".repeat(MAX_LINK_LEN));
+    for url in [
+        "",
+        "not a link",
+        "example.org",
+        "javascript:alert(1)",
+        "https://example.org/ and more",
+        &long,
+    ] {
+        let nodes = shown(link("the source", url).role(TextRole::Caption));
+        let Element::Text(label) = &nodes[0].element else {
+            panic!("{url} is a link");
+        };
+        assert_eq!(label.text, "the source".into());
+        assert_eq!(label.role, TextRole::Caption);
+    }
+    let longest = &long[..MAX_LINK_LEN];
+    let nodes = shown(link("the source", longest));
+    assert!(matches!(&nodes[0].element, Element::Link(link) if link.url == longest));
+}
+
+/// A track may have no cover, and so no name for one.
+#[test]
+fn a_given_picture_that_cannot_be_there_is_an_empty_place() {
+    use crate::client::build::{button_with_picture, given, image};
+
+    let long = "x".repeat(129);
+    for name in ["", "a\nb", "a\u{202e}b", &long] {
+        let nodes = shown(image(given(name)).width(40.0));
+        assert!(matches!(nodes[0].element, Element::Stack), "{name:?}");
+        assert_eq!(nodes[0].style.width, Length::Pixels(40.0));
+        let nodes = shown(button_with_picture("Play", given(name), ()));
+        let Element::Button(button) = &nodes[0].element else {
+            panic!("no button");
+        };
+        assert_eq!(button.face, None);
+    }
+    let nodes = shown(image(given("cover")));
+    assert!(matches!(nodes[0].element, Element::Image(_)));
+}
+
+#[test]
+fn a_time_that_ends_before_it_begins_is_over() {
+    use crate::client::build::left;
+    use crate::text::{Timed, timed};
+
+    let wrong = Timed {
+        start_ms: 100,
+        end_ms: 50,
+        paused_at_ms: Some(7),
+    };
+    for value in [ProgressValue::Timed(wrong), left(wrong)] {
+        let nodes = shown(progress("the song", value));
+        let Element::Progress(progress) = &nodes[0].element else {
+            panic!("no progress");
+        };
+        let (ProgressValue::Timed(time) | ProgressValue::Left(time)) = progress.value else {
+            panic!("no time");
+        };
+        assert_eq!(time, timed(100, 100).paused_at(100));
+    }
+}
+
+#[test]
+fn a_message_with_more_arguments_than_there_may_be_keeps_the_first() {
+    let players = (0..20).fold(message("players"), |all, one| {
+        all.member(format!("player-{one}"), one)
+    });
+    shown(text(players.clone()).name(players));
+}
+
+/// What the author wrote wrong. To show something else in its place would
+/// hide it.
+#[test]
+fn a_name_that_is_written_wrong_fails_the_test_in_words() {
+    use crate::client::build::{button, icon, image, packed};
+
+    let long = "x".repeat(65);
+    let wrong: [(Node<()>, &str); 8] = [
+        (icon("Bell").into(), "a symbol of the name \"Bell\""),
+        (icon("").into(), "a symbol"),
+        (button("x", ()).icon("a bell").into(), "a symbol"),
+        (image(packed("ace")).into(), "a picture of the name \"ace\""),
+        (image(packed("../ace.png")).into(), "a picture"),
+        (text(message(&*long)).into(), "the name of a message"),
+        (
+            text(message("m").number(&*long, 1)).into(),
+            "the name of an argument",
+        ),
+        (
+            text(message("m").number("a\u{200b}", 1)).into(),
+            "an argument",
+        ),
+    ];
+    for (node, why) in wrong {
+        let fault = checked(lay(node).nodes).expect_err(why).to_string();
+        assert!(fault.contains(why), "{fault}");
+    }
 }

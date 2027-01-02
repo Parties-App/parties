@@ -48,7 +48,7 @@ use outside::Outside;
 
 pub use alarms::{MAX_ALARMS, TooManyAlarms};
 pub use event::Event;
-pub use files::{FileError, MAX_FILE_LEN};
+pub use files::{FileError, MAX_FILE_LEN, MAX_FILE_NAME_LEN};
 pub use party::{MAX_MESSAGE_LEN, Party};
 #[doc(hidden)]
 #[cfg(target_family = "wasm")]

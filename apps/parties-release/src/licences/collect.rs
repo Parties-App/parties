@@ -211,7 +211,7 @@ fn version_in(one: &Crate, line: VersionLine) -> Result<String, ReleaseError> {
 /// The licence files below `folder`, by path with forward slashes, in
 /// order. `inside` is the path of the folder, empty or with a slash at its
 /// end.
-fn licence_files(folder: &Path, inside: &str) -> Result<Vec<String>, ReleaseError> {
+pub(super) fn licence_files(folder: &Path, inside: &str) -> Result<Vec<String>, ReleaseError> {
     /// Folders whose content is in no program.
     const APART: [&str; 7] = [
         "tests", "test", "benches", "examples", "scripts", "train", "target",

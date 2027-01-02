@@ -97,6 +97,11 @@ impl<S: ServerPart> Stage<S> {
     pub(crate) fn part(&self) -> &S {
         &self.part
     }
+
+    #[cfg(test)]
+    pub(crate) fn party(&self) -> &Party<S> {
+        &self.party
+    }
 }
 
 /// Runs a server part until its last event.
@@ -124,6 +129,12 @@ pub async fn run<S: ServerPart>(mut events: super::Events) -> Result<(), String>
 #[cfg(any(target_family = "wasm", test))]
 const LONGEST_SLEEP_MS: u64 = 3_600_000;
 
+/// How long an alarm waits that is due already. The next event is there only
+/// after the part has stood still for a moment, so this is a turn of the server:
+/// without it an alarm that is always due keeps every event from coming.
+#[cfg(any(target_family = "wasm", test))]
+const TURN_MS: u64 = 1;
+
 /// Hands on every event and every alarm until the last event.
 #[cfg(any(target_family = "wasm", test))]
 async fn live<S: ServerPart>(
@@ -131,23 +142,24 @@ async fn live<S: ServerPart>(
     mut next: impl AsyncFnMut() -> Option<Given>,
     sleep: impl AsyncFn(u64),
 ) {
-    loop {
-        let Some(event) = until_event(stage, next(), &sleep).await else {
-            return;
-        };
+    // The first one says that the settings can be read. No alarm comes before.
+    let mut came = next().await;
+    while let Some(event) = came {
         let is_last = matches!(event, Given::Stopping);
         stage.hear(event).await;
         if is_last {
             return;
         }
-        // One of them, and then the next event: neither many events nor an
-        // alarm that is set anew again and again keeps the other from coming.
+        // One of them, and then the next event: many events do not keep an
+        // alarm from coming.
         stage.ring().await;
+        came = until_event(stage, next(), &sleep).await;
     }
 }
 
-/// Waits for the next event and hands on the alarms until then. The wait for
-/// the event is never given up: what it has already would be lost.
+/// Waits for the next event and hands on the alarms until then, each after a
+/// turn of the server. The wait for the event is never given up: what it has
+/// already would be lost.
 #[cfg(any(target_family = "wasm", test))]
 async fn until_event<S: ServerPart>(
     stage: &mut Stage<S>,
@@ -162,8 +174,7 @@ async fn until_event<S: ServerPart>(
         let alarm_in = stage.next_alarm_in();
         let mut alarm = pin!(async {
             match alarm_in {
-                Some(0) => {}
-                Some(ms) => sleep(ms.min(LONGEST_SLEEP_MS)).await,
+                Some(ms) => sleep(ms.clamp(TURN_MS, LONGEST_SLEEP_MS)).await,
                 None => std::future::pending().await,
             }
         });

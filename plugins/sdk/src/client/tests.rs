@@ -117,14 +117,25 @@ fn what_waits_goes_without_a_word_of_the_client() {
     let mut page = TestPage::<Sender>::new(1);
     page.takes_nothing(true);
     page.hear(&vec![1, 2]);
-    page.pass(1000);
-    assert_eq!(page.said(), Vec::<u32>::new());
+    let again_in = |page: &TestPage<Sender>| {
+        let waits = page.look(|_, client| (client.outbox.again_at(), client.now()));
+        waits.0.map(|at| at - waits.1)
+    };
+    // It is refused each time it is tried, and tried again after that.
+    for tried in 0..3 {
+        assert_eq!(again_in(&page), Some(100), "tried {tried} times");
+        page.pass(99);
+        assert_eq!(again_in(&page), Some(1));
+        page.pass(1);
+        assert_eq!(page.said(), Vec::<u32>::new());
+    }
     page.takes_nothing_silently(false);
     // What could go at once does not overtake what waits.
     page.hear(&vec![3]);
     assert_eq!(page.said(), Vec::<u32>::new());
     page.pass(100);
     assert_eq!(page.said(), [1, 2, 3]);
+    assert_eq!(again_in(&page), None);
     assert_eq!(woke(&page), 0, "the plugin did not ask to be woken");
 }
 
@@ -311,10 +322,71 @@ impl ClientPart for Raise {
 fn a_press_is_for_what_was_seen() {
     let mut page = TestPage::<Raise>::new(1);
     page.hear(&vec![100]);
-    page.pass(1000);
-    page.hear(&vec![500]);
-    page.press("Raise");
     page.pass(PRESS_MEANT_BEFORE_MS);
+    page.hear(&vec![500]);
+    page.pass(PRESS_MEANT_BEFORE_MS - 1);
+    page.hear(&vec![900]);
+    page.press_at_once("Raise");
+    page.pass(1);
+    page.press_at_once("Raise");
+    // Whoever looks before they press means what is there.
     page.press("Raise");
-    assert_eq!(page.said(), [100, 500]);
+    assert_eq!(page.said(), [100, 500, 900]);
+}
+
+#[test]
+fn nobody_presses_a_button_as_it_comes() {
+    let mut page = TestPage::<Raise>::new(1);
+    page.press_at_once("Raise");
+    assert_eq!(page.said(), [0; 0]);
+}
+
+/// Shows a symbol of the name it is told, and plays a sound of that name.
+struct Named(String);
+
+impl ClientPart for Named {
+    type Talk = Numbers;
+    type Act = ();
+
+    fn open(_client: &mut Client<Self>) -> Self {
+        Self("bell".to_owned())
+    }
+
+    fn update(&mut self, event: EventOf<Self>, client: &mut Client<Self>) {
+        match event {
+            Event::Said(_) => client.cue("bell"),
+            _ => self.0 = "The bell".to_owned(),
+        }
+    }
+
+    fn page(&self, _context: &Context) -> Node<()> {
+        icon(&*self.0).into()
+    }
+}
+
+#[test]
+#[should_panic(expected = "there cannot be a symbol of the name \"The bell\"")]
+fn a_page_no_client_shows_fails_the_test() {
+    TestPage::<Named>::new(1).change(|_| {});
+}
+
+#[test]
+#[should_panic(expected = "no client plays a sound of the name \"bell\"")]
+fn a_sound_no_client_plays_fails_the_test() {
+    TestPage::<Named>::new(1).hear(&Vec::new());
+}
+
+#[test]
+fn a_field_and_a_slider_take_what_they_take_in_a_client() {
+    let mut page = TestPage::<Everything>::new(1);
+    page.enter("Search", &"x".repeat(100));
+    page.slide("Raise", 9000.0);
+    let acts = page.look(|part, _| part.acts.clone());
+    let text = "x".repeat(40);
+    let expected = [
+        format!("typed {text}"),
+        format!("entered {text}"),
+        "raise to 400".to_owned(),
+    ];
+    assert_eq!(acts, expected);
 }

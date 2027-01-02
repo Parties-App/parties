@@ -6,6 +6,8 @@
 
 pub use crate::wit::types::{Argument, ArgumentValue, Message, Moment, MomentPart, Text, Timed};
 
+use parties_proto::limits::{MAX_PLUGIN_MOMENT_MS, MAX_PLUGIN_TEXT_ARGUMENTS};
+
 use crate::wit::types::MemberId;
 
 impl From<&str> for Text {
@@ -110,23 +112,26 @@ impl Timed {
     /// It stands still at this moment, which lies within it.
     #[must_use]
     pub fn paused_at(mut self, at_ms: u64) -> Self {
-        self.paused_at_ms = Some(at_ms.clamp(self.start_ms, self.end_ms.max(self.start_ms)));
+        self.paused_at_ms = Some(at_ms.min(self.end_ms).max(self.start_ms));
         self
     }
 }
 
 /// Cuts a text to what is allowed where it goes, and makes its numbers such:
-/// a text a stranger wrote must not take the page with it.
+/// a text a stranger wrote must not take the page with it. Nor must a message
+/// that names a player in each argument, when one more comes: it keeps the
+/// first eight.
 pub(crate) fn mend(text: &mut Text, most: usize) {
     match text {
         Text::Plain(text) => cut(text, most),
         Text::Message(message) => {
+            message.arguments.truncate(MAX_PLUGIN_TEXT_ARGUMENTS);
             for argument in &mut message.arguments {
                 match &mut argument.value {
                     ArgumentValue::Text(text) => cut(text, most),
                     ArgumentValue::Number(number) if !number.is_finite() => *number = 0.0,
                     ArgumentValue::Moment(moment) => {
-                        moment.at_ms = moment.at_ms.min(LAST_MOMENT);
+                        moment.at_ms = moment.at_ms.min(MAX_PLUGIN_MOMENT_MS);
                     }
                     ArgumentValue::Number(_) | ArgumentValue::Member(_) => {}
                 }
@@ -135,8 +140,15 @@ pub(crate) fn mend(text: &mut Text, most: usize) {
     }
 }
 
-/// The last millisecond before the year 10000.
-const LAST_MOMENT: u64 = 253_402_300_799_999;
+/// Makes a stretch of time one that can be shown, as [`timed`] and
+/// [`Timed::paused_at`] do. Its fields can be written by themselves.
+pub(crate) fn mend_time(time: &mut Timed) {
+    let mended = timed(time.start_ms, time.end_ms);
+    *time = match time.paused_at_ms {
+        Some(at_ms) => mended.paused_at(at_ms),
+        None => mended,
+    };
+}
 
 /// Cuts a text to so many characters.
 pub(crate) fn cut(text: &mut String, most: usize) {
@@ -171,8 +183,13 @@ mod tests {
             .text("a", "lo")
             .number("b", 0)
             .number("c", 7)
-            .moment("d", LAST_MOMENT, MomentPart::Day);
+            .moment("d", MAX_PLUGIN_MOMENT_MS, MomentPart::Day);
         assert_eq!(text, kept.into());
+
+        let of = |count: u32| (0..count).fold(message("m"), |all, one| all.number("n", one));
+        let mut text = of(20).into();
+        mend(&mut text, 2);
+        assert_eq!(text, of(8).into());
     }
 
     #[test]
@@ -180,5 +197,18 @@ mod tests {
         assert_eq!(timed(5, 3), timed(5, 5));
         assert_eq!(timed(5, 9).paused_at(20).paused_at_ms, Some(9));
         assert_eq!(timed(5, 9).paused_at(1).paused_at_ms, Some(5));
+
+        let mut wrong = Timed {
+            start_ms: 100,
+            end_ms: 50,
+            paused_at_ms: Some(20),
+        };
+        mend_time(&mut wrong);
+        assert_eq!(wrong, timed(100, 100).paused_at(100));
+        for right in [timed(5, 9), timed(5, 9).paused_at(7)] {
+            let mut mended = right;
+            mend_time(&mut mended);
+            assert_eq!(mended, right);
+        }
     }
 }

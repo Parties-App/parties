@@ -117,6 +117,13 @@ impl<A, K> Node<A, K> {
     /// page. What has none goes by its kind and its place among its
     /// neighbours, which is right for what stays where it is.
     ///
+    /// What is done to a thing goes by its key as well. Of a button that takes
+    /// the place of another one under the finger a press means nothing, for it
+    /// was not there
+    /// ([`PRESS_MEANT_BEFORE_MS`](super::PRESS_MEANT_BEFORE_MS)). When two that
+    /// were both there change places, no key helps: what costs something says
+    /// in its value what it was pressed for.
+    ///
     /// A second one with the same key on a page is another thing.
     #[must_use]
     pub fn key(mut self, key: impl ToString) -> Self {

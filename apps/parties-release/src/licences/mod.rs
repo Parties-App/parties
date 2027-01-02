@@ -32,7 +32,7 @@ use std::process::Command;
 
 use parties_update::release_files::bill_name;
 
-use crate::{ReleaseError, file, source_root};
+use crate::{ReleaseError, file, rustc, source_root};
 use collect::Part;
 use graph::Linked;
 
@@ -315,8 +315,7 @@ impl Toolchain {
     /// The toolchain that builds the workspace at `root`.
     fn of(root: &Path) -> Result<Self, ReleaseError> {
         let version = version_line(root, "release: ")?;
-        let system = output(rustc(root).args(["--print", "sysroot"]))?;
-        let folder = Path::new(system.trim()).join("share/doc/rust");
+        let folder = sysroot(root)?.join("share/doc/rust");
         let read = |path: PathBuf| fs::read_to_string(&path).map_err(file(&path));
         Ok(Self {
             version,
@@ -329,24 +328,33 @@ impl Toolchain {
     }
 }
 
+/// The folder of the toolchain that builds the workspace at `root`.
+///
+/// # Errors
+///
+/// A [`ReleaseError`] when `rustc` does not say it.
+pub fn sysroot(root: &Path) -> Result<PathBuf, ReleaseError> {
+    let folder = output(rustc(root).args(["--print", "sysroot"]))?;
+    Ok(PathBuf::from(folder.trim()))
+}
+
 /// The target of this machine.
 fn host() -> Result<String, ReleaseError> {
     version_line(&source_root()?, "host: ")
 }
 
-/// The rest of the line of `rustc -vV` that starts with `start`.
-fn version_line(root: &Path, start: &str) -> Result<String, ReleaseError> {
+/// The rest of the line of `rustc -vV` that starts with `start`, for the
+/// toolchain that builds the workspace at `root`.
+///
+/// # Errors
+///
+/// A [`ReleaseError`] when there is none.
+pub fn version_line(root: &Path, start: &str) -> Result<String, ReleaseError> {
     output(rustc(root).arg("-vV"))?
         .lines()
         .find_map(|line| line.strip_prefix(start))
         .map(|rest| rest.trim().to_owned())
         .ok_or_else(|| ReleaseError::refused(format!("rustc -vV says no \"{start}\"")))
-}
-
-fn rustc(root: &Path) -> Command {
-    let mut command = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
-    command.current_dir(root);
-    command
 }
 
 /// Runs a program to its end, and returns what it printed.

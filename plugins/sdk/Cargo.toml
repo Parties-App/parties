@@ -12,6 +12,9 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
+# The rules for an address, a picture, a time and the name of a file, which the
+# server and the client hold a plugin to as well.
+parties-proto = { path = "../../crates/parties-proto" }
 # What the code that build.rs makes of the interface stands on (MIT, one of
 # three licences to choose from), in the version that makes it.
 wit-bindgen = { version = "=0.64.1", default-features = false, features = ["async", "bitflags", "inter-task-wakeup", "realloc", "std"] }
@@ -32,4 +35,3 @@ wit-bindgen-rust = { version = "=0.64.1", default-features = false }
 # sandbox: the rules a client holds a page to.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 parties-plugin-api = { path = "../../crates/parties-plugin-api" }
-parties-proto = { path = "../../crates/parties-proto" }

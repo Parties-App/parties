@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use parties_plugin_api::page::Page;
+use parties_plugin_api::page::{Action, Page, is_packed_sound};
 
 use super::node::checked;
 use super::{Clock, MAX_ROUNDS, TestParty, read};
@@ -45,6 +45,10 @@ impl Outside {
     }
 
     pub(crate) fn cue(&self, sound: &str) {
+        assert!(
+            is_packed_sound(sound),
+            "no client plays a sound of the name {sound:?}: it is the path of a .wav below assets/"
+        );
         self.cues.borrow_mut().push(sound.to_owned());
     }
 }
@@ -182,54 +186,97 @@ impl<C: ClientPart> TestPage<C> {
         found.key.clone()
     }
 
-    /// Presses a button.
+    /// Somebody looked at the page and then did this.
+    ///
+    /// # Panics
+    ///
+    /// When nobody can do it on this page.
+    fn act(&mut self, input: Input, action: &Action) {
+        let takes = self.page.as_ref().is_some_and(|page| page.takes(action));
+        assert!(takes, "nobody can do this on the page: {action:?}");
+        self.stage.see();
+        self.update(input);
+    }
+
+    fn find_button(&self, button: &str) -> String {
+        self.find(
+            button,
+            |one| matches!(one, Element::Button(button) if button.enabled),
+        )
+    }
+
+    /// Presses a button, like all of these as somebody who has looked at the
+    /// page for long enough to mean what is there
+    /// ([`PRESS_MEANT_BEFORE_MS`](crate::client::PRESS_MEANT_BEFORE_MS)).
     ///
     /// # Panics
     ///
     /// Like all of these, when there is none that is called so and can be used.
     pub fn press(&mut self, button: &str) {
-        let is_button = |one: &Element| matches!(one, Element::Button(button) if button.enabled);
-        let key = self.find(button, is_button);
+        let key = self.find_button(button);
+        self.act(Input::Pressed(key.clone()), &Action::Pressed(key));
+    }
+
+    /// Presses a button in this moment, whether or not the page changed just
+    /// now under the finger.
+    pub fn press_at_once(&mut self, button: &str) {
+        let key = self.find_button(button);
         self.update(Input::Pressed(key));
     }
 
-    /// Writes this into a field, in place of what is there.
+    /// Writes this into a field, in place of what is there. No more goes in than
+    /// the field takes.
     pub fn write(&mut self, field: &str, text: &str) {
+        let (key, text) = self.fill(field, text);
+        let action = Action::Typed(key.clone(), text.clone());
+        self.act(Input::Typed((key, text)), &action);
+    }
+
+    /// The key of a field, and what of a text it takes.
+    fn fill(&self, field: &str, text: &str) -> (String, String) {
         let key = self.find(field, |one| matches!(one, Element::TextField(_)));
-        self.update(Input::Typed((key, text.to_owned())));
+        let most = match &self.node(&key).element {
+            Element::TextField(field) => usize::from(field.most),
+            _ => 0,
+        };
+        (key, text.chars().take(most).collect())
     }
 
     /// Writes this into a field and presses Enter.
     pub fn enter(&mut self, field: &str, text: &str) {
         self.write(field, text);
-        let key = self.find(field, |one| matches!(one, Element::TextField(_)));
-        self.update(Input::Entered((key, text.to_owned())));
+        let (key, text) = self.fill(field, text);
+        let action = Action::Entered(key.clone(), text.clone());
+        self.act(Input::Entered((key, text)), &action);
     }
 
-    /// Moves a slider. It stands where it is given, whatever its steps are.
+    /// Moves a slider. It stands where it is given, whatever its steps are, and at
+    /// an end for what is beyond.
     pub fn slide(&mut self, slider: &str, value: f32) {
         let is_slider = |one: &Element| matches!(one, Element::Slider(slider) if slider.enabled);
         let key = self.find(slider, is_slider);
-        self.update(Input::Moved((key, value)));
+        let value = match &self.node(&key).element {
+            Element::Slider(slider) => value.clamp(slider.least, slider.most),
+            _ => value,
+        };
+        let action = Action::Moved(key.clone(), value);
+        self.act(Input::Moved((key, value)), &action);
     }
 
     /// Turns a switch on or off.
     pub fn turn(&mut self, toggle: &str, on: bool) {
         let is_toggle = |one: &Element| matches!(one, Element::Toggle(toggle) if toggle.enabled);
         let key = self.find(toggle, is_toggle);
-        self.update(Input::Toggled((key, on)));
+        let action = Action::Toggled(key.clone(), on);
+        self.act(Input::Toggled((key, on)), &action);
     }
 
     /// Moves a thing of a [`sortable`](crate::client::build::sortable) before
     /// another one, or to the end, each by its key.
     pub fn move_before(&mut self, thing: &str, before: Option<&str>) {
-        use parties_plugin_api::page::Action;
-
         let before = before.map(str::to_owned);
         let action = Action::MovedTo(thing.to_owned(), before.clone());
-        let takes = self.page.as_ref().is_some_and(|page| page.takes(&action));
-        assert!(takes, "{thing:?} cannot be moved before {before:?}");
-        self.update(Input::MovedTo((thing.to_owned(), before)));
+        self.act(Input::MovedTo((thing.to_owned(), before)), &action);
     }
 
     /// The server part says something.

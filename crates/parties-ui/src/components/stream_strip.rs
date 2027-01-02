@@ -55,10 +55,7 @@ use super::{
     tokens,
 };
 use crate::{
-    model::{
-        RoomMember, RoomStream, STRIP_TILES_FROM, StreamName, StreamSource, UserId, VoiceRoom,
-        has_room_beside,
-    },
+    model::{RoomMember, RoomStream, StreamName, StreamSource, UserId, VoiceRoom, has_room_beside},
     msg,
     theme::{
         Animated, Enter, Exit, Surface, Tokens,
@@ -78,6 +75,9 @@ use drawn::{Drawn, Placed};
 pub(super) const GAP: f32 = 12.0;
 /// Height of the strip.
 pub(super) const STRIP: f32 = 116.0;
+/// Under the page of an activity one stream is enough to have a tile: nothing
+/// above shows it.
+pub(super) const TILES_UNDER_A_PAGE: usize = 1;
 /// Width of the tile of a stream, which has the shape of a screen.
 pub(super) const STREAM: f32 = 206.0;
 /// The least the tile of a person is wide; the people share what the
@@ -99,6 +99,8 @@ pub(super) struct StreamStripProps {
     pub(super) on_canvas: Vec<StreamName>,
     /// The streams in windows of their own.
     pub(super) apart: Vec<StreamName>,
+    /// From how many streams on each has a tile.
+    pub(super) tiles_from: usize,
     /// The width of the strip.
     pub(super) width: f32,
 }
@@ -137,8 +139,9 @@ impl StreamStripProps {
     }
 }
 
-/// The streams of the room that have a tile, each with who shares it.
-fn streams(room: &VoiceRoom) -> Vec<(&RoomStream, &RoomMember)> {
+/// The streams of the room that have a tile, each with who shares it: all of
+/// them where there are `tiles_from`.
+fn streams(room: &VoiceRoom, tiles_from: usize) -> Vec<(&RoomStream, &RoomMember)> {
     let shown: Vec<_> = room
         .streams
         .iter()
@@ -149,7 +152,7 @@ fn streams(room: &VoiceRoom) -> Vec<(&RoomStream, &RoomMember)> {
             Some((stream, owner))
         })
         .collect();
-    if shown.len() < STRIP_TILES_FROM {
+    if shown.len() < tiles_from {
         return Vec::new();
     }
     shown
@@ -225,7 +228,7 @@ impl Component for StreamStrip {
         let tokens = tokens(ctx);
         let props = ctx.props::<StreamStripProps>().clone();
         let StreamStripProps { model, room, .. } = &props;
-        let streams = streams(room);
+        let streams = streams(room, props.tiles_from);
         let watched = [props.on_canvas.as_slice(), props.apart.as_slice()].concat();
         // With one stream it is its owner who is not there again.
         let has_a_tile = |user: UserId| {

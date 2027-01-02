@@ -1,5 +1,5 @@
-//! The menus of the activities, and what the user asked for there until the
-//! party answered.
+//! The menus of the activities, what the user asked for there until the party
+//! answered, and the page that is open.
 //!
 //! A start is known by a number: an answer that comes late is about the start
 //! it answers, and not about the next one of the same plugin. It ends with its
@@ -9,7 +9,9 @@
 
 use crate::live::limits::{MAX_ENDING_ACTIVITIES, MAX_STARTING_ACTIVITIES};
 use crate::live::source::SessionKey;
-use crate::model::ActivityRef;
+
+use super::activity_page::PageView;
+use crate::model::{ActivityRef, PageNumber};
 
 /// Which start it is, of all the window asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +63,10 @@ impl ActivityStart {
         self.before.contains(&activity)
     }
 
+    pub const fn number(&self) -> StartNumber {
+        self.number
+    }
+
     /// Why it failed; `None` while it is under way.
     pub fn failed(&self) -> Option<&StartFailure> {
         self.failed.as_ref()
@@ -82,6 +88,9 @@ pub struct ActivitiesView {
     pub menu: Option<(u64, u64)>,
     /// The activity whose line has its menu open.
     pub line_menu: Option<ActivityRef>,
+    /// The page whose bar has its menu open.
+    pub page_menu: Option<PageNumber>,
+    pub pages: PageView,
     /// At most one for a place. Those under way have a bound of their own, and
     /// those that failed are of the plugins in one menu.
     starts: Vec<ActivityStart>,
@@ -95,6 +104,7 @@ impl ActivitiesView {
     pub fn close_menus(&mut self) {
         self.menu = None;
         self.line_menu = None;
+        self.page_menu = None;
         self.starts.retain(|start| start.failed.is_none());
     }
 
@@ -148,10 +158,14 @@ impl ActivitiesView {
         }
     }
 
-    /// When time next ends what the row of a failed start says.
+    /// When time next ends what the row of a failed start says, or the wait for
+    /// the user in the channel of a page.
     pub fn next_due(&self) -> Option<i64> {
         let failed = self.starts.iter().filter_map(ActivityStart::failed);
-        failed.filter_map(|failure| failure.until_ms).min()
+        let waits = self.pages.ahead.and_then(|ahead| ahead.until_ms);
+        (failed.filter_map(|failure| failure.until_ms))
+            .chain(waits)
+            .min()
     }
 
     /// Lets go of the starts nobody waits for any more.

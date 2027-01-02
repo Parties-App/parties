@@ -73,6 +73,7 @@ fn the_page_of_a_plugin_does_not_open_on_a_phone() {
                 language: "en".to_owned(),
             },
             all_the_same: None,
+            only: None,
         };
         let page = session.run_page(wanted.clone());
         assert_eq!(page.unwrap_err(), RunPageError::NotOnThisDevice);

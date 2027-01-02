@@ -47,6 +47,7 @@ impl ViewState {
         // stays: it follows the room the user is in, whichever party is in
         // front.
         self.watched.clear_canvas();
+        self.activities.pages.leave_party();
         self.share = None;
         self.camera = None;
         self.leave_chat();

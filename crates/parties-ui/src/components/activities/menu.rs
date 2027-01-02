@@ -19,7 +19,7 @@ use super::super::{
 };
 use crate::{
     commands::{ActivityCommand, Command},
-    model::{ActivityMenu, ActivityRow, ActivityStanding},
+    model::{ActivityMenu, ActivityRef, ActivityRow, ActivityStanding},
     msg,
     theme::{
         Animated, TextRole, Tokens,
@@ -170,7 +170,7 @@ fn activity_menu(tokens: &Tokens, model: &ShellModel, menu: &ActivityMenu, canva
 
 /// Whether the keyboard has a stop in the row: its button, or the place of it.
 fn has_stop(row: &ActivityRow) -> bool {
-    row.standing == ActivityStanding::Starting || row.standing.starts()
+    row.standing == ActivityStanding::Starting || row.standing.starts() || row.can_open
 }
 
 /// A row with nothing to press, which the keyboard brings into view where not
@@ -237,7 +237,7 @@ fn activity_row(
         .id(id)
 }
 
-/// "Start". While the party is asked nothing is drawn in its place, but what
+/// "Start", or "Open" for what runs. While the party is asked nothing is drawn in its place, but what
 /// pressed it by a key still stands there.
 fn start_button(
     tokens: &Tokens,
@@ -250,14 +250,21 @@ fn start_button(
         return None;
     }
     let is_starting = row.standing == ActivityStanding::Starting;
-    let name = if is_starting {
-        row.line.clone()
-    } else {
-        msg::activities_start_named(&row.name)
+    let opens = (row.activity.filter(|_| row.can_open)).map(|id| ActivityRef {
+        party: menu.party,
+        id,
+    });
+    let name = match opens {
+        Some(_) => msg::activities_open_named(&row.name),
+        None if is_starting => row.line.clone(),
+        None => msg::activities_start_named(&row.name),
     };
     let place = |button: Button| {
         button
-            .id(format!("{id}-start"))
+            .id(format!(
+                "{id}-{}",
+                if opens.is_some() { "open" } else { "start" }
+            ))
             .role(Role::MenuItem)
             .called(&name)
             .size(START.0, START.1)
@@ -267,15 +274,21 @@ fn start_button(
     if is_starting {
         return Some(place(stop(tokens)).rounded(RADIUS_CONTROL).waits());
     }
-    let start = ActivityCommand::Start {
-        party: menu.party,
-        room: menu.room,
-        plugin: row.plugin.clone(),
+    let (command, label) = match opens {
+        Some(activity) => (ActivityCommand::Open(activity), msg::activities_open()),
+        None => {
+            let start = ActivityCommand::Start {
+                party: menu.party,
+                room: menu.room,
+                plugin: row.plugin.clone(),
+            };
+            (start, msg::activities_start())
+        }
     };
     let hover = tokens.control_hover.fill;
     let button = place(control(tokens))
         .hover_tint(hover)
-        .on_click(model.command(Command::Activities(start)));
-    let label = fixed(TextRole::Label, tokens.text, msg::activities_start());
+        .on_click(model.command(Command::Activities(command)));
+    let label = fixed(TextRole::Label, tokens.text, label);
     Some(surfaced!(button, tokens.control).child(label))
 }

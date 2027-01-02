@@ -13,6 +13,7 @@ use super::*;
 use crate::engine::SessionId;
 use crate::limits::MAX_PAGE_ATTEMPTS;
 use crate::parts::{PartKind, PartTicket, Unpacked};
+use crate::plugin_page::RunPage;
 use crate::plugin_page::board::Board;
 use crate::session::SessionHandle;
 
@@ -28,7 +29,13 @@ fn driver(
     let place = pages.place(SessionId(1), |_| true).expect("a place");
     let board = Arc::new(Board::new(context()));
     let (runtime, ending) = (Handle::current(), ending.subscribe());
-    Driver::new(session.clone(), &runtime, ending, board, ACTIVITY, place)
+    let wanted = RunPage {
+        activity_id: ACTIVITY,
+        context: context(),
+        all_the_same: None,
+        only: None,
+    };
+    Driver::new(session.clone(), &runtime, ending, board, &wanted, place)
 }
 
 /// How a page ends whose parts are refused so, and how often it asked for its

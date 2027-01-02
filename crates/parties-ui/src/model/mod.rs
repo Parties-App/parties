@@ -71,8 +71,8 @@ pub(crate) use self::text_channel::counted;
 pub use self::{
     account::{KeyEntry, KeyKind, Keys, OwnPictureMenu, PartyName, Profile},
     activities::{
-        Activities, ActivityLine, ActivityMenu, ActivityRef, ActivityRow, ActivityStanding,
-        RoomActivities,
+        Activities, ActivityLine, ActivityMenu, ActivityPage, ActivityRef, ActivityRow,
+        ActivityStanding, PageNotice, PageNumber, PageOffer, PageStands, RoomActivities,
     },
     camera::{CameraChoice, CameraMenu},
     canvas::{

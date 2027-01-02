@@ -253,7 +253,7 @@ async fn wait_until(
 
 /// Hears from the canvas which of its cells have room for a camera, for
 /// [`follow_camera_cells`].
-pub(in crate::live) fn watch_camera_cells(shared: &Arc<Shared>, model: &ShellModel) -> Watch {
+pub(super) fn watch_camera_cells(shared: &Arc<Shared>, model: &ShellModel) -> Watch {
     let (shared, cells) = (Arc::clone(shared), model.camera_cells_signal());
     Watch::new(move || cells.with(|cells: &Vec<StreamName>| shared.cells_drawn(cells)))
 }

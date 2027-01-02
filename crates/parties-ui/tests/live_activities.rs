@@ -10,21 +10,17 @@ mod live_support;
 #[path = "../../parties-plugin-host/tests/common/guest.rs"]
 mod guest;
 
-use core::time::Duration;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use common::Harness;
-use live_support::plugins::{install, listed, member, owner};
-use live_support::real::RealServer;
-use live_support::relay::through;
-use live_support::video::{failures, host, join};
-use live_support::{Live, POLL, Setup, config, soon};
-use parties_core::SessionHandle;
+use live_support::plugins::install;
+use live_support::table::{CUT, POKER, Table, goes_into, has_right, lines};
+use live_support::video::{failures, join};
+use live_support::{Live, POLL, Setup, soon};
 use parties_identity::JoinLink;
 use parties_perm::Permissions;
-use parties_proto::v2::{self, ChannelKind, overwrite};
+use parties_proto::v2::{self, ChannelKind};
 use parties_testkit::TestPlugin;
-use parties_testkit::relay::{ImpairedRelay, LinkImpairment};
 use parties_ui::commands::ActivityCommand;
 use parties_ui::live::{LiveOptions, Wake};
 use parties_ui::model::{
@@ -32,18 +28,11 @@ use parties_ui::model::{
 };
 use parties_ui::{Command, ShellModel};
 
-const POKER: &str = "org.example.poker";
 const START: &str = "activity-row-org.example.poker-start";
 const BUTTON: &str = "room-activities";
 
 /// How often the order of an answer and what came before it is looked at.
 const STARTS: usize = 3;
-
-/// Nothing arrives.
-const CUT: LinkImpairment = LinkImpairment {
-    loss: 1.0,
-    ..LinkImpairment::NONE
-};
 
 /// A plugin with this server part, which does what it is told. What can play
 /// sound has to ask for it.
@@ -71,130 +60,8 @@ fn loud() -> TestPlugin {
     plugin("1.0.0", "Poker", asks, guest::escape())
 }
 
-/// A server with a plugin that is on everywhere, and its owner in the voice
-/// room.
-struct Table {
-    server: RealServer,
-    mila: Live,
-    owner: SessionHandle,
-    /// The voice room, and the text channel the plugin takes orders in.
-    room: RoomId,
-    text: u64,
-}
-
-impl Table {
-    async fn start(seed: u8, plugin: &TestPlugin) -> Self {
-        let server = RealServer::start(seed);
-        let (mila, owner) = owner(&server, seed + 1).await;
-        install(&owner, plugin).await;
-        let approve = listed(&owner).await[0].approval();
-        soon(owner.request(approve)).await.expect("approved");
-        let state = owner.state();
-        let of = |kind: ChannelKind| {
-            let mut channels = state.channels.values();
-            let channel = channels.find(|channel| channel.kind() == kind);
-            channel.expect("a new party has one").id
-        };
-        let (room, text) = (of(ChannelKind::Voice), of(ChannelKind::Text));
-        let table = Self {
-            server,
-            mila,
-            owner,
-            room: RoomId(room),
-            text,
-        };
-        table.works_in(&[room, text]).await;
-        let enable = v2::EnablePlugin {
-            plugin_id: POKER.to_owned(),
-            enabled: true,
-        };
-        soon(table.owner.request(enable)).await.expect("turned on");
-        table.sits_down(&table.mila).await;
-        table
-    }
-
-    /// The same with a member who holds `permissions` by a role of their own.
-    async fn with_jonas(seed: u8, plugin: &TestPlugin) -> (Self, Live, u64) {
-        let table = Self::start(seed, plugin).await;
-        let none = Permissions::EMPTY;
-        let (jonas, role) = member(&table.server, &table.owner, seed + 2, none).await;
-        table.sits_down(&jonas).await;
-        (table, jonas, role)
-    }
-
-    /// Goes into the voice room, and waits until it offers the plugin.
-    async fn sits_down(&self, live: &Live) {
-        goes_into(live, self.room).await;
-        live.until("what the room offers", |state| state.activities.offered)
-            .await;
-    }
-
-    /// The plugin works in these channels from now on, and in no other.
-    async fn works_in(&self, channels: &[u64]) {
-        let on = v2::SetPluginChannels {
-            plugin_id: POKER.to_owned(),
-            channel_ids: channels.to_vec(),
-        };
-        soon(self.owner.request(on)).await.expect("on there");
-    }
-
-    async fn obeys(&self, order: &str) {
-        let run = v2::RunCommand {
-            plugin_id: POKER.to_owned(),
-            channel_id: self.text,
-            name: "obey".to_owned(),
-            arguments: order.to_owned(),
-        };
-        soon(self.owner.request(run)).await.expect("it answers");
-    }
-
-    /// Jonas behind a relay, with a connection that is given up soon.
-    async fn jonas_behind_a_relay(&self, seed: u8) -> (ImpairedRelay, Live) {
-        let relay = ImpairedRelay::start(self.server.address, u64::from(seed)).expect("a relay");
-        let code = soon(self.owner.request(v2::CreateJoinCode::default())).await;
-        let code = JoinLink::parse_code(&code.expect("a join code").code).expect("a whole code");
-        let link = self.server.code_with(code.join_code().cloned());
-        let link = through(&link, &relay);
-        let mut config = config();
-        config.transport.profile.idle_timeout = Duration::from_secs(2);
-        config.transport.keep_alive_interval = Duration::from_millis(500);
-        let jonas = Live::with(Setup {
-            identity: Some(seed),
-            name: "Jonas",
-            video: Some(host()),
-            config,
-            ..Setup::default()
-        })
-        .await;
-        join(&jonas, &JoinLink::parse(&link).expect("a link")).await;
-        self.sits_down(&jonas).await;
-        (relay, jonas)
-    }
-
-    async fn stop(self, jonas: Live) {
-        self.mila.core.stop().await;
-        jonas.core.stop().await;
-        self.server.shutdown().await;
-    }
-}
-
-async fn goes_into(live: &Live, room: RoomId) {
-    live.dispatch(Command::JoinRoom(room));
-    live.dispatch(Command::ShowRoom);
-    live.until("the room the user is in", |state| {
-        state.me.room.as_ref().is_some_and(|own| own.id == room)
-    })
-    .await;
-}
-
 fn window(live: &Live) -> Harness {
     Harness::on_model_in(live.model.clone(), false, (1440, 900))
-}
-
-/// What runs in the rooms of the party, in the order of the list.
-fn lines(state: &ShellState) -> Vec<&ActivityLine> {
-    let rooms = state.activities.rooms.iter();
-    rooms.flat_map(|room| &room.lines).collect()
 }
 
 async fn reads(live: &Live, what: &str) -> ActivityLine {
@@ -253,22 +120,6 @@ fn told(state: &ShellState) -> Vec<&str> {
 /// Gives a role the right to take part in the voice room, or takes it.
 async fn may_take_part(table: &Table, role: u64, may: bool) {
     has_right(table, role, table.room.0, Permissions::USE_ACTIVITIES, may).await;
-}
-
-/// Gives a role a right in a channel, or takes it.
-async fn has_right(table: &Table, role: u64, channel_id: u64, right: Permissions, has: bool) {
-    let right = right.bits();
-    let channels = &table.owner.state().channels;
-    let overwrite = v2::SetOverwrite {
-        channel_id,
-        base_revision: channels.get(channel_id).expect("the channel").revision,
-        overwrite: Some(v2::Overwrite {
-            target: Some(overwrite::Target::RoleId(role)),
-            allow: if has { right } else { 0 },
-            deny: if has { 0 } else { right },
-        }),
-    };
-    soon(table.owner.request(overwrite)).await.expect("set");
 }
 
 /// From the press on "Start" to the line in both windows, its status, and the

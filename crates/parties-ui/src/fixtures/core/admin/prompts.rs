@@ -126,8 +126,8 @@ impl AdminCore {
                 None
             }
             Prompt::Confirm(confirm) => match confirm.action {
-                // Ended before the question came here.
-                ConfirmAction::EndActivity(_) => None,
+                // Ended, or opened, before the question came here.
+                ConfirmAction::EndActivity(_) | ConfirmAction::OpenActivity(_) => None,
                 // The shell restarts the client.
                 ConfirmAction::RestartToUpdate => None,
                 ConfirmAction::LeaveParty => {

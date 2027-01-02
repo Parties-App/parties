@@ -14,6 +14,7 @@
 //! asked, and keeps no list.
 
 mod activities;
+mod activity_page;
 mod admin;
 mod attaching;
 mod awaited;
@@ -33,6 +34,7 @@ mod notices;
 mod own_camera;
 mod owned;
 mod plugins;
+mod presses;
 mod profile_draft;
 mod reports;
 mod role_draft;
@@ -49,7 +51,12 @@ use parties_core::{ChatMessage, PictureHash, ShareKind as VideoKind, ShareSource
 use parties_proto::v2;
 use parties_store::settings as stored;
 
-pub use self::activities::{ActivitiesView, NotAsked, StartFailure, StartNumber, StartPlace};
+pub use self::activities::{
+    ActivitiesView, ActivityStart, NotAsked, StartFailure, StartNumber, StartPlace,
+};
+pub use self::activity_page::{
+    AheadPage, AskedPage, OpenPage, PageEnd, PageNames, PageOf, PageStage, PageView,
+};
 pub use self::admin::AdminView;
 pub use self::attaching::{Attaching, AttachingRows};
 pub use self::awaited::Awaited;
@@ -70,6 +77,7 @@ pub use self::plugins::{
     Adding, AddingBook, AddingStep, HeldPlugin, Known, NotAdded, NotSaved, PluginWish, PluginsPage,
     PluginsView, SOON_MS, SettingsDraft, WishAnswered, says_its_settings,
 };
+pub use self::presses::Press;
 pub use self::profile_draft::ProfileDraft;
 pub use self::reports::{ListedReports, ReportsPage, ReportsView, bound_reports};
 pub use self::role_draft::RoleDraft;

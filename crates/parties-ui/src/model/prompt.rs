@@ -246,6 +246,18 @@ impl Confirm {
         }
     }
 
+    /// The question before the first page of a plugin of `party`: who made it,
+    /// as they call themselves, and what it will see.
+    pub fn open_activity(activity: ActivityRef, (name, party): (&str, &str), maker: &str) -> Self {
+        let about = msg::activities_trust_body(name, maker);
+        Self {
+            action: ConfirmAction::OpenActivity(activity),
+            title: msg::activities_trust_title(name, party),
+            body: format!("{about}\n{}", msg::activities_trust_once()),
+            accept: msg::activities_open().to_owned(),
+        }
+    }
+
     /// "Restart to update" while the user is in a voice room: a restart
     /// ends the call, and only they decide that.
     pub fn restart_in_a_call(version: &str) -> Self {
@@ -272,6 +284,8 @@ pub enum ConfirmAction {
     LeaveParty,
     /// End an activity for everybody in its channel.
     EndActivity(ActivityRef),
+    /// Open the page of an activity of a plugin the user said nothing of yet.
+    OpenActivity(ActivityRef),
     /// Take a party off this device's list only. The membership stays.
     ForgetParty(PartyId),
     Kick(UserId),
@@ -291,6 +305,7 @@ impl ConfirmAction {
             Self::RestartToUpdate
             | Self::RemoveIdentity
             | Self::RemoveKey(_)
+            | Self::OpenActivity(_)
             | Self::ForgetParty(_) => true,
             Self::LeaveParty
             | Self::EndActivity(_)

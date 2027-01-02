@@ -24,7 +24,8 @@ use crate::limits::{PAGE_END_WITHIN, PAGE_RETRY_MIN};
 use crate::page::{OpenPageError, Page, PageEvent, PageState};
 use crate::parts::PluginAssets;
 use crate::plugin_page::board::{Board, Plain};
-use crate::plugin_page::{PageContext, PluginPageEnd, PluginPageState};
+use crate::plugin_page::{PageCodeName, PageContext, PluginPageEnd, PluginPageState, RunPage};
+use crate::session::parts::Asker;
 use crate::session::{SessionHandle, SessionReader};
 use crate::state::SessionState;
 
@@ -39,6 +40,13 @@ pub(super) struct Driver {
     pub(super) board: Arc<Board>,
     pub(super) context: watch::Receiver<PageContext>,
     rounds: Rounds,
+    /// The only code the page is wanted of, if it is wanted of no other.
+    pub(super) only: Option<PageCodeName>,
+    /// The parts it began with, if it is wanted with no others.
+    pub(super) first: Option<Wanted>,
+    /// For whom the next parts are asked for: first for the person who opened
+    /// the page.
+    pub(super) asks: Asker,
     /// The plugin of the activity, once that was seen.
     pub(super) plugin: Option<String>,
     pub(super) used: Option<Used>,
@@ -92,7 +100,7 @@ impl Driver {
         runtime: &Handle,
         shutdown: watch::Receiver<bool>,
         board: Arc<Board>,
-        activity_id: u64,
+        wanted: &RunPage,
         place: Place,
     ) -> Self {
         Self {
@@ -100,7 +108,10 @@ impl Driver {
             shutdown,
             reader: session.reader(),
             session,
-            activity_id,
+            activity_id: wanted.activity_id,
+            only: wanted.only,
+            first: None,
+            asks: Asker::Person,
             context: board.context(),
             board,
             rounds: Rounds::default(),

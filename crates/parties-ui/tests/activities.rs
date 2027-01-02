@@ -227,16 +227,20 @@ fn no_word_of_a_plugin_is_higher_than_its_line() {
     }
 }
 
-/// A5, A7: only for whoever may end it there is something to do with a line.
+/// A line opens its page where it can be opened, by a press and by Enter, and has
+/// a menu for whoever may end it. Where there is neither it is no stop.
 #[test]
-fn a_line_is_a_stop_only_where_it_has_a_menu() {
-    let (mut shell, asked) = listening(rooms());
+fn a_line_opens_its_page_and_has_a_menu_for_whoever_may_end_it() {
+    let mut state = rooms();
+    state.activities.rooms[0].lines[1].can_open = false;
+    let (mut shell, asked) = listening(state);
     for button in [MouseButton::Left, MouseButton::Right] {
         shell.press(&of(MUSIC), 0.5, button);
         assert_eq!(activities(&asked), []);
     }
+    let pages = [ActivityCommand::Open(POKER)];
     shell.press(&of(POKER), 0.5, MouseButton::Left);
-    assert_eq!(activities(&asked), [], "a press opens nothing yet");
+    assert_eq!(activities(&asked), pages);
     let opens = [ActivityCommand::OpenLineMenu(POKER)];
     shell.press(&of(POKER), 0.5, MouseButton::Right);
     assert_eq!(activities(&asked), opens);
@@ -246,7 +250,7 @@ fn a_line_is_a_stop_only_where_it_has_a_menu() {
         assert_eq!(activities(&asked), opens, "{key}");
     }
     shell.key("Enter");
-    assert_eq!(activities(&asked), []);
+    assert_eq!(activities(&asked), pages);
 
     put(&mut shell, "room-1");
     let mut stops = Vec::new();
@@ -385,10 +389,10 @@ fn the_menu_is_as_high_as_six_rows_and_never_higher_than_the_canvas() {
     }
 }
 
-/// A2, A3: the button is where something can be started, and it asks for that
-/// in the channel whose menu it is.
+/// A2, A3: the button is where something can be started or opened, and it asks for
+/// that in the channel whose menu it is.
 #[test]
-fn only_what_can_be_started_has_a_button() {
+fn only_what_can_be_started_or_opened_has_a_button() {
     let rows = activity_rows_of_every_kind();
     let (mut shell, asked) = listening(menu(rows.clone()));
     for row in rows {
@@ -413,7 +417,15 @@ fn only_what_can_be_started_has_a_button() {
                 shell.click(&button);
                 assert_eq!(activities(&asked), [], "it waits");
             }
-            ActivityStanding::Runs | ActivityStanding::CannotStart => {
+            ActivityStanding::Runs => {
+                assert!(!shell.exists(&button), "{id}");
+                let open = format!("{id}-open");
+                let place = shell.bounds(&open);
+                assert!(close(place.2, 68.0) && close(place.3, 32.0), "{place:?}");
+                shell.click(&open);
+                assert_eq!(activities(&asked), [ActivityCommand::Open(MUSIC)]);
+            }
+            ActivityStanding::CannotStart => {
                 assert!(!shell.exists(&button), "{id}");
                 shell.click(&id);
                 assert_eq!(activities(&asked), [], "{id}");
@@ -461,6 +473,7 @@ fn the_keyboard_stays_in_the_menu_while_it_starts() {
 fn the_keyboard_reaches_every_row_of_a_long_menu() {
     let cannot = |row: ActivityRow| ActivityRow {
         standing: ActivityStanding::CannotStart,
+        can_open: false,
         ..row
     };
     let many: Vec<ActivityRow> = many_activity_rows().into_iter().map(cannot).collect();
@@ -513,6 +526,7 @@ fn what_is_read_aloud_says_where_it_runs() {
         read("activity-row-org.example.word-duel-start").as_deref(),
         Some("Start Word Duel")
     );
+    assert_eq!(read("activity-row-42-open").as_deref(), Some("Open Music"));
 }
 
 /// The picture of the plugin takes the place of the sign.

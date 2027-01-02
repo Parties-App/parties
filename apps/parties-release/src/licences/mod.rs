@@ -300,8 +300,12 @@ fn papers_with(product: Product, target: &str, beside: &[Part]) -> Result<Papers
     let plugin_parts = product.plugin_parts();
     everything.add(included::linked(&root, &ours, plugin_parts)?);
     let mut beside = beside.to_vec();
-    let c_libraries = plugin_parts.iter().copied();
-    beside.extend(c_libraries.filter_map(plugin::the_c_library));
+    beside.extend(
+        plugin_parts
+            .iter()
+            .copied()
+            .filter_map(plugin::the_c_library),
+    );
     let parts = collect::parts(&everything, &toolchain, &beside)?;
     let page = if product.has_a_page() {
         let own = collect::read_text(&root.join("LICENSE"))?;

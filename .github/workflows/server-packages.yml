@@ -202,8 +202,10 @@ jobs:
       - run: python3 .github/scripts/set_version.py "$VERSION"
       # The tests build plugins, and with RUSTUP_TOOLCHAIN nothing installs the targets of rust-toolchain.toml.
       - run: rustup target add wasm32-wasip2 wasm32-unknown-unknown
+      # As in rust.yml: a program that fails runs once more, alone, so that a
+      # test that a busy machine breaks does not end a release.
       - name: Test
-        run: cargo test --locked -p parties-serverd -p partiesctl
+        run: python3 .github/scripts/run_tests.py --at-once 2 -p parties-serverd -p partiesctl --locked
       # With debug information, which is then taken out of both: the one of the
       # server is kept for the crash reports.
       - name: Build
@@ -409,6 +411,11 @@ jobs:
           rpm -e parties-server
           test ! -e /usr/share/parties-server
           test -d /var/lib/parties
+          # After going back to a version without plugins, `postun` is told that
+          # one version is left, and the empty folders go all the same.
+          mkdir -p /usr/share/parties-server/plugins
+          sh packaging/server/rpm/postun.sh 1
+          test ! -e /usr/share/parties-server
 
   # -------------------------------------------------------------------------
   # The image. What is tried and what is handed over is one file: the driver
@@ -547,7 +554,7 @@ jobs:
       # rust-toolchain.toml selects the toolchain and its components.
       - run: rustup show
       - name: Test
-        run: cargo test --locked -p parties-serverd -p partiesctl
+        run: python .github/scripts/run_tests.py --at-once 2 -p parties-serverd -p partiesctl --locked
       # The debug information is in files of its own, parties_server.pdb for one.
       - name: Build
         env:

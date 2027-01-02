@@ -70,7 +70,8 @@ Makes a release of the Parties client.
                   machine for `client` and `server`, aarch64-linux-android for
                   `android` and aarch64-apple-ios for `ios`: never this
                   machine for a phone, where most of it would be missing
-      `server` has in its notices the plugins that come with it, too. `plugins`
+      `server` has in its notices the plugins that come with it, too, and
+      `client` the part of them that it gets from a server. `plugins`
       makes their bills of materials and needs a target: wasm32-wasip2 for the
       part in the server, wasm32-unknown-unknown for the one in the client.
       `android` and `ios` write licences.json too, for the page of the client.

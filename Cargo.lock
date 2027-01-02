@@ -5032,6 +5032,7 @@ dependencies = [
  "parties-server",
  "parties-testkit",
  "parties-transport",
+ "rusqlite",
  "rustix 1.1.6",
  "serde_json",
  "thiserror 2.0.21",

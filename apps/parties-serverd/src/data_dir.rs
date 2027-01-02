@@ -77,6 +77,8 @@ use parties_identity::SigningKey;
 use parties_server::Storage;
 use zeroize::Zeroizing;
 
+use crate::backup;
+
 mod error;
 
 pub use error::DataError;
@@ -272,24 +274,6 @@ impl DataDir {
         Ok(())
     }
 
-    /// Copies `source` to the new file `target`, which is owner-only before
-    /// a byte is written to it.
-    fn copy_private(&self, source: &Path, target: &Path) -> Result<(), DataError> {
-        self.create_private(target)?;
-        let copied = fs::File::open(source).and_then(|mut from| {
-            let mut to = fs::OpenOptions::new().write(true).open(target)?;
-            io::copy(&mut from, &mut to)?;
-            to.sync_all()
-        });
-        copied.map_err(|source| {
-            let _ = fs::remove_file(target);
-            DataError::Io {
-                path: target.to_path_buf(),
-                source,
-            }
-        })
-    }
-
     /// Creates the new, empty file `path` for a secret: private, or not
     /// there at all.
     fn create_for_secret(&self, path: &Path) -> Result<fs::File, crate::private_file::CreateError> {
@@ -387,7 +371,8 @@ impl DataDir {
     /// Opens the database for a start of the server, creating it where
     /// there is none: a new database gets the server's identity key in the
     /// transaction that creates it. An existing database is copied to
-    /// `backups/` before a migration.
+    /// `backups/` before a migration ([`crate::backup::before_migration`]),
+    /// and without a whole copy it is not migrated.
     ///
     /// # Errors
     ///
@@ -421,46 +406,27 @@ impl DataDir {
     }
 
     fn open(&self, now_ms: u64) -> Result<Database, DataError> {
+        backup::remove_unfinished(&self.backups());
         let path = self.database();
         let database = |source| DataError::Database {
             path: path.clone(),
             source,
         };
-        let storage = Storage::open(&path).map_err(database)?;
+        let mut storage = Storage::open(&path).map_err(database)?;
         let version = storage.schema_version().map_err(database)?;
-        let storage = if storage.pending_migrations().map_err(database)?.is_empty() {
-            storage
-        } else {
-            let mut storage = if version > 0 {
-                // Closed, so that the WAL is checkpointed into the file.
-                drop(storage);
-                self.backup(version, now_ms)?;
-                Storage::open(&path).map_err(database)?
-            } else {
-                storage
-            };
+        if !storage.pending_migrations().map_err(database)?.is_empty() {
+            if version > 0 {
+                backup::before_migration(self, version, now_ms)?;
+            }
             let migrated = storage.migrate().map_err(database)?;
             tracing::info!(from = version, to = migrated, "database migrated");
-            storage
-        };
+        }
         let key = storage.identity_key().map_err(database)?;
         Ok(Database {
             storage,
             key,
             created: version == 0,
         })
-    }
-
-    fn backup(&self, version: u32, now_ms: u64) -> Result<(), DataError> {
-        let name = format!("parties-v{version}-{now_ms}.db");
-        let target = self.backups().join(&name);
-        self.copy_private(&self.database(), &target)?;
-        let wal = self.root.join("parties.db-wal");
-        if fs::metadata(&wal).is_ok_and(|metadata| metadata.len() > 0) {
-            self.copy_private(&wal, &self.backups().join(format!("{name}-wal")))?;
-        }
-        tracing::info!(backup = %name, "database backed up before its migration");
-        Ok(())
     }
 
     /// Writes the join code of a server without an owner to

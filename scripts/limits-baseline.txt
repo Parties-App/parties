@@ -19,7 +19,7 @@
 0 1 apps/parties-load/src/held.rs
 728 0 apps/parties-serverd/src/cli.rs
 1029 0 apps/parties-serverd/src/config.rs
-844 0 apps/parties-serverd/src/data_dir.rs
+810 0 apps/parties-serverd/src/data_dir.rs
 0 2 apps/parties-serverd/src/owner.rs
 729 0 apps/parties-serverd/src/private_file.rs
 0 1 apps/parties-serverd/src/serve.rs

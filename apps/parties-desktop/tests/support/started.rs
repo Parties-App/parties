@@ -27,7 +27,8 @@ const ARGUMENTS: &str = "--keystore file --audio none --video none --no-hotkeys 
 /// `parties.exe`, started by a test. It does not outlive this, and nor does
 /// its data.
 pub struct Client {
-    id: u32,
+    /// That of the process.
+    pub id: u32,
     process: OwnedHandle,
     _thread: OwnedHandle,
     _data: TempDir,

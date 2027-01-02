@@ -5381,6 +5381,40 @@ check of a `parties://` link and its wait for the end of the first run
   refused: a link is text of a web page. On Linux the entry and the handler
   are two desktop files of the user
   ([19](19-linux-client.md) section 2.2).
+- **An end somebody wants is one end, whoever wants it.** "Quit" in the
+  tray, an installer, an update and the system all do the same
+  (`src/shell/ending.rs`): the engine is told (`Engine::will_close`), the
+  window closes, and then the client stops in the order that the module
+  `shell` describes. The word to the engine comes first and waits for
+  nothing, for the system may end the process before the rest is done. What
+  hangs on it are the notes about the pages of plugins
+  ([21](21-plugins.md) section 4.4). How the system says it:
+  - *Windows* sends `WM_QUERYENDSESSION` and `WM_ENDSESSION` to windows: at
+    log-off, shutdown and restart, and when an installer has the Restart
+    Manager close the client. They go to a window for that alone, never
+    shown, on a thread of its own (`src/os/windows/win32/session_end.rs`), so
+    the state and the number of the others do not matter. The question is
+    answered with "yes" and is no end yet, nor is the word that another
+    program said "no". At "it ends" the client ends, and the system is kept
+    waiting until it has stopped, three seconds at most (`SYSTEM_WAITS`);
+    Windows gives five, by its documentation. Measured with a client without
+    a party in a debug build: 0.1 s.
+  - *macOS* has the window close for "Quit" in the menu and in the Dock and
+    for the end of the session. `SIGTERM`, `SIGHUP` and `SIGINT` mean the same
+    (`src/os/signals.rs`).
+  - *Linux* has those signals alone: [19](19-linux-client.md) section 2.5.
+  - A second signal within those three seconds says nothing new, for some
+    systems send two at once. One after that ends the process at once, so a
+    client that hangs can still be ended by it.
+
+  **Tried** on Windows: the messages, sent by a test to windows of its own and
+  to a client it started, whose window was open, minimised or hidden
+  (`tests/session_end.rs`). **Not tried**: a real log-off, shutdown or
+  restart, the Restart Manager itself, and more windows than the main one.
+  **Written and not run** where it was written: the signals and their tests,
+  which GitHub runs on macOS and Linux. Read in the code and not tried: that
+  "Quit" in the Dock and the end of the session on macOS come that way; the
+  latter has the limit named below.
 - **What macOS does in its own way.**
   - *A bundle.* The microphone, the notifications and the links belong to
     `Parties.app`, by the identifier and the `Info.plist` of it

@@ -29,8 +29,9 @@ use parties_desktop::os::{self, SystemOptions};
 use parties_desktop::paths::{self, DataDir};
 use parties_desktop::platform::{AudioChoice, KeystoreChoice, VideoChoice};
 use parties_desktop::policy::{self, Start};
-use parties_desktop::shell::{Setup, Shell};
+use parties_desktop::shell::{SYSTEM_WAITS, Setup, Shell};
 use parties_desktop::updates::UpdateSetup;
+use parties_desktop::window_panic::EndsAtPanic;
 use parties_desktop::{logging, services::TrayEvent};
 use parties_ui::window::{Host, StartOptions};
 
@@ -145,6 +146,34 @@ fn follow_the_dock(host: &Host) {
             host.show(true);
         }
     });
+}
+
+/// Ends the client as its user would when the system ends the session or asks
+/// the process to end. macOS has the window close for "Quit" in the Dock and the
+/// end of the session, which leads to the same; what is left there is a signal.
+fn follow_the_system(shell: &Shell, runtime: &tokio::runtime::Handle) {
+    let shell = shell.clone();
+    #[cfg(windows)]
+    let followed = {
+        // The signals are a matter of the other systems.
+        let _ = runtime;
+        os::windows::win32::session_end::watch(Box::new(move || {
+            if !shell.quit_within(SYSTEM_WAITS) {
+                tracing::warn!("the system ends the client before it has stopped");
+            }
+        }))
+    };
+    #[cfg(unix)]
+    let followed = os::signals::watch(
+        runtime,
+        os::signals::Ends {
+            quit: move || shell.quit(),
+            patience: SYSTEM_WAITS,
+        },
+    );
+    if let Err(error) = followed {
+        tracing::warn!(%error, "an end of the session will look like a crash");
+    }
 }
 
 /// The data directory of this start: the one the command line names, made
@@ -344,6 +373,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         })),
         on_start: Some(Box::new({
             let shell = shell.clone();
+            let runtime = runtime.handle().clone();
             #[cfg(all(feature = "mcp", windows))]
             let quiet = options.mcp && options.no_activate;
             // A driven client that was told where to be stays off the
@@ -377,6 +407,8 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
                     }));
                 }
                 window.attach(host.clone());
+                // Not before the window can be told to close.
+                follow_the_system(&shell, &runtime);
                 #[cfg(target_os = "linux")]
                 match os::linux::window_icon::picture() {
                     Some(rgba) => host.set_icon(rgba, os::linux::window_icon::SIDE),
@@ -441,6 +473,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         mcp,
         ..StartOptions::default()
     };
+    let _ends = EndsAtPanic::default();
     parties_ui::window::run_with(shell.model(), start);
 
     // The window is closed: everything else follows. The data directory

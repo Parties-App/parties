@@ -390,6 +390,19 @@ sound another client played, which was recorded, and in the word under the name 
 While V was watched, the thread that compares the shortcuts took 1.7 % of a processor core and the one that asks the server 3.5 % (debug build,
 measured once). With no shortcut set the second one is not started.
 
+### 2.5 The end of the session
+
+What reaches the client is a signal: `SIGTERM` from whoever ends its service or its scope or all processes, `SIGHUP` from a terminal that closes,
+`SIGINT` from Ctrl-C. Each is the user's "Quit" (`src/os/signals.rs`; [08](08-client-design.md) section 7). One that the client was started to
+ignore stays ignored, as `nohup` wants it for `SIGHUP`; `/proc/self/status` says which those are.
+
+**Not covered:** a desktop that takes the X server or XWayland away before it sends a signal. The window then ends the process with an error, which
+is an end nobody wanted as far as the client knows, so the next start asks about a page of a plugin that was open. The desktops say before that the
+session ends, over D-Bus or to clients of the X session manager, and the client does not listen to any of them. Which desktop does what was not
+looked at.
+
+**Not tried:** any of this on a real desktop, and how long systemd waits there. The tests send the signals to a process of their own, on GitHub.
+
 ## 3. What kept the client from compiling
 
 Three dependencies, and nothing in our own code. What was done:

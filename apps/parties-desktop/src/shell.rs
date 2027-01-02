@@ -35,6 +35,7 @@
 //! | The blocking pool | File dialogs, the file manager, the registry, the database, the check for updates and their download |
 //! | `parties-hotkeys` | Reading the keys |
 //! | `parties-cues` | The output of the interface sounds |
+//! | `parties-session` | On Windows: what the system says of the end of the session, and the wait for the client then |
 //!
 //! A command for the window that does not come from the window's thread (a
 //! shortcut, a link from a second instance) is a job of the [`UiQueue`]:
@@ -43,12 +44,13 @@
 //!
 //! # Stop
 //!
-//! [`Shell::stop`]: the shortcuts are released and their thread ends, the
-//! follower and the watch on the window's focus end, the place of the
-//! window is written, `live` is stopped
-//! (it saves what the sliders hold, waits for what is under way and gives
-//! the engine up, which closes the sessions and with them the database),
-//! and the output of the cues is closed.
+//! [`Shell::stop`]: the engine is told that somebody wants this end, the
+//! shortcuts are released and their thread ends, the follower and the
+//! watch on the window's focus end, the place of the window is written,
+//! `live` is stopped (it saves what the sliders hold, waits for what is
+//! under way and gives the engine up, which closes the sessions and with
+//! them the database), and the output of the cues is closed. What leads to
+//! it, and what the system that ends the session waits for, is in `ending`.
 
 use std::io::Read as _;
 use std::ops::ControlFlow;
@@ -84,6 +86,7 @@ use crate::services::{
 use crate::updates::{UpdateSetup, Updater};
 
 mod actions;
+mod ending;
 mod key_mute;
 mod outside;
 mod place;
@@ -94,6 +97,8 @@ mod unsaved;
 mod updating;
 
 use actions::{Unavailable, shown, stored};
+pub use ending::SYSTEM_WAITS;
+use ending::Stopped;
 use key_mute::KeyMute;
 pub use place::WindowPlace;
 use tray::TrayState;
@@ -106,13 +111,6 @@ pub const MAX_KEY_FILE_BYTES: usize = 4096;
 
 /// The name the dialog suggests for the file of a recovery phrase.
 pub const PHRASE_FILE_NAME: &str = "parties-recovery-phrase.txt";
-
-/// How long [`Shell::stop`] waits for work of the shell that still holds
-/// the live core (a write of the database) before it stops without it.
-const STOP_WAIT: Duration = Duration::from_secs(5);
-
-/// How often it looks.
-const STOP_POLL: Duration = Duration::from_millis(5);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -223,6 +221,7 @@ struct Inner {
     stored_place: Option<WindowState>,
     place: Arc<WindowPlace>,
     stopping: AtomicBool,
+    stopped: Stopped,
     /// The window closed: the client is ending.
     window_gone: AtomicBool,
     /// The updater, in a client that has one.
@@ -887,6 +886,7 @@ impl Shell {
             stored_place,
             place: Arc::new(WindowPlace::new(stored_place)),
             stopping: AtomicBool::new(false),
+            stopped: Stopped::default(),
             window_gone: AtomicBool::new(false),
             updater: OnceLock::new(),
             language: Mutex::new(parties_l10n::language()),
@@ -1109,76 +1109,9 @@ impl Shell {
             Handover::Close => {
                 tracing::info!("an installer asked the client to close");
                 let inner = Arc::clone(&self.inner);
-                self.inner.ui.post(move || inner.window.quit());
+                self.inner.ui.post(move || inner.quit());
             }
         }
         Answer::Taken
-    }
-
-    /// Stops the client: see the module documentation. A second call does
-    /// nothing.
-    pub async fn stop(&self) {
-        let inner = &self.inner;
-        // The place of the window, while the core still takes work.
-        let place = inner.place.to_store();
-        let core = inner.core();
-        if inner.stopping.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        inner.ui.detach();
-        if let Some(updater) = inner.updater.get() {
-            updater.stop();
-        }
-        let hotkeys = lock(&inner.hotkeys).take();
-        if let Some(service) = hotkeys {
-            // Joins a thread that sleeps a few milliseconds, or waits up to 250 for an X server.
-            service.stop();
-        }
-        let follower = lock(&inner.follower).take();
-        if let Some(follower) = follower {
-            follower.abort();
-            let _ = follower.await;
-        }
-        let attention = lock(&inner.attention).take();
-        if let Some(attention) = attention {
-            attention.abort();
-            let _ = attention.await;
-        }
-        if let (Some(core), Some(state)) = (&core, place)
-            && state.is_valid()
-            && inner.stored_place != Some(state)
-        {
-            let saved = core
-                .with_store(move |store| store.set_window_state(Window::Main, &state))
-                .await;
-            if let Some(Err(error)) = saved {
-                tracing::warn!(%error, "the place of the window could not be saved");
-            }
-        }
-        drop(core);
-
-        // The live core is stopped once nothing of the shell holds it any
-        // more: a write of the database that is under way finishes first.
-        let held = lock(&inner.core).take();
-        if let Some(mut shared) = held {
-            let deadline = tokio::time::Instant::now() + STOP_WAIT;
-            let core = loop {
-                match Arc::try_unwrap(shared) {
-                    Ok(core) => break Some(core),
-                    Err(still_shared) if tokio::time::Instant::now() < deadline => {
-                        shared = still_shared;
-                        tokio::time::sleep(STOP_POLL).await;
-                    }
-                    Err(_) => break None,
-                }
-            };
-            match core {
-                Some(core) => core.stop().await,
-                // Dropped by its last holder, which stops it at once.
-                None => tracing::warn!("the client stopped while work of the shell was under way"),
-            }
-        }
-        inner.cues.stop();
-        tracing::info!("the client stopped");
     }
 }

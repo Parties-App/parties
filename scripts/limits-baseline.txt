@@ -1,9 +1,9 @@
 # lines over-long-lines file: what was over the limits when they came. Written by check-limits.ps1 -Tighten.
 1469 0 apps/parties-desktop/src/driven.rs
 854 0 apps/parties-desktop/src/instance.rs
-879 0 apps/parties-desktop/src/os/windows/win32.rs
+871 0 apps/parties-desktop/src/os/windows/win32.rs
 755 0 apps/parties-desktop/src/os/windows/win32/webauthn.rs
-1184 0 apps/parties-desktop/src/shell.rs
+1117 0 apps/parties-desktop/src/shell.rs
 856 0 apps/parties-desktop/tests/wiring.rs
 700 1 apps/parties-e2e/src/audit.rs
 1337 0 apps/parties-e2e/src/client.rs
@@ -62,7 +62,7 @@
 1176 0 crates/parties-core/src/cache/tests.rs
 608 0 crates/parties-core/src/chat/window.rs
 648 0 crates/parties-core/src/connect.rs
-906 0 crates/parties-core/src/engine.rs
+855 0 crates/parties-core/src/engine.rs
 672 0 crates/parties-core/src/reconnect.rs
 1365 0 crates/parties-core/src/session/chat.rs
 1313 0 crates/parties-core/src/session/media.rs
@@ -191,7 +191,7 @@
 911 0 crates/parties-ui/src/fixtures/mod.rs
 2575 0 crates/parties-ui/src/live/driver.rs
 711 0 crates/parties-ui/src/live/lists.rs
-964 0 crates/parties-ui/src/live/mod.rs
+921 0 crates/parties-ui/src/live/mod.rs
 1053 0 crates/parties-ui/src/live/project/diagnostics_tests.rs
 1330 0 crates/parties-ui/src/live/project/diagnostics.rs
 1669 0 crates/parties-ui/src/live/project/tests.rs

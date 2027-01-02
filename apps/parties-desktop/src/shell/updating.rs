@@ -118,7 +118,7 @@ impl Inner {
                 Ok(false) => {}
                 Ok(true) => {
                     let ui = Arc::clone(&inner);
-                    inner.ui.post(move || ui.window.quit());
+                    inner.ui.post(move || ui.quit());
                 }
                 Err(error) => inner.notice(true, &error.to_string()),
             }

@@ -126,7 +126,7 @@ impl Shell {
             TrayEvent::Open => self.inner.window.show(true),
             TrayEvent::ToggleMute => self.model().dispatch(Command::ToggleMute),
             TrayEvent::ToggleDeafen => self.model().dispatch(Command::ToggleDeafen),
-            TrayEvent::Quit => self.inner.window.quit(),
+            TrayEvent::Quit => self.inner.quit(),
             TrayEvent::Gone => self.inner.tray.gone(&*self.inner.window),
             TrayEvent::There => self.inner.tray.returned(&*self.inner.window),
         }

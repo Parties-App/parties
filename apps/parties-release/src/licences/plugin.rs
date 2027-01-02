@@ -215,7 +215,7 @@ fn the_sdk(licence: &Path) -> Result<Part, ReleaseError> {
 
 /// The library of the target with WASI. Nothing in the toolchain names its
 /// licences.
-fn the_c_library() -> Part {
+pub(super) fn the_c_library() -> Part {
     beside(
         "wasi-libc",
         "MIT AND BSD-2-Clause",

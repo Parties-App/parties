@@ -8,5 +8,8 @@
 !crates
 !l10n
 !packaging/server/linux/debug-files.sh
+!plugins
 !sounds
 !vendor
+# Behind the folder it is in: the last line that fits a path decides.
+plugins/target

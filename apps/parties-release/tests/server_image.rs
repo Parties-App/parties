@@ -1,6 +1,7 @@
 //! The image of the server is built from the folders its ignore list lets
-//! in. A folder that cargo needs and the list leaves out stops that build
-//! and nothing else, and the image is built after a merge only.
+//! in, and so are the plugins in it, which are a workspace of their own. A
+//! folder that cargo needs and the list leaves out stops that build and nothing
+//! else, and the image is built after a merge only.
 
 use std::{
     collections::BTreeMap,
@@ -11,6 +12,9 @@ use std::{
 use toml::{Table, Value};
 
 const IGNORE_LIST: &str = "packaging/server/Dockerfile.dockerignore";
+
+/// The folders of the workspaces that are built for the image.
+const WORKSPACES: [&str; 2] = ["", "plugins"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -52,12 +56,14 @@ fn paths(value: &Value, found: &mut Vec<String>) {
     }
 }
 
-/// The crates that a pattern of `members` stands for.
-fn members(pattern: &str) -> Vec<String> {
+/// The crates that a pattern of `members` stands for, in the manifest of this
+/// workspace.
+fn members(workspace: &str, pattern: &str) -> Vec<String> {
     let Some(folder) = pattern.strip_suffix("/*") else {
-        return vec![pattern.to_owned()];
+        return vec![from_root(workspace, pattern)];
     };
-    let entries = fs::read_dir(root().join(folder)).expect("a folder of crates");
+    let folder = from_root(workspace, folder);
+    let entries = fs::read_dir(root().join(&folder)).expect("a folder of crates");
     entries
         .map(|entry| entry.expect("an entry").file_name())
         .map(|name| format!("{folder}/{}", name.to_str().expect("a plain name")))
@@ -69,30 +75,31 @@ fn is_crate(folder: &str) -> bool {
     root().join(folder).join("Cargo.toml").is_file()
 }
 
-/// What cargo reads to load the workspace, each with the manifest that names
+/// What cargo reads to load the workspaces, each with the manifest that names
 /// it.
 fn needed() -> BTreeMap<String, String> {
-    let manifest = "Cargo.toml".to_owned();
-    let mut needed = BTreeMap::from([
-        ("Cargo.toml".to_owned(), "cargo".to_owned()),
-        ("Cargo.lock".to_owned(), "cargo".to_owned()),
-    ]);
-    let workspace: Table = toml::from_str(&read(&manifest)).expect("a manifest");
-    let patterns = workspace["workspace"]["members"]
-        .as_array()
-        .expect("a list");
-    let mut open: Vec<(String, String)> = patterns
-        .iter()
-        .flat_map(|pattern| members(pattern.as_str().expect("a text")))
-        .map(|member| (member, manifest.clone()))
-        .collect();
-    let mut named = Vec::new();
-    paths(&Value::Table(workspace), &mut named);
-    open.extend(
-        named
+    let mut needed = BTreeMap::new();
+    let mut open: Vec<(String, String)> = Vec::new();
+    for folder in WORKSPACES {
+        let manifest = from_root(folder, "Cargo.toml");
+        needed.insert(manifest.clone(), "cargo".to_owned());
+        needed.insert(from_root(folder, "Cargo.lock"), "cargo".to_owned());
+        let workspace: Table = toml::from_str(&read(&manifest)).expect("a manifest");
+        let patterns = workspace["workspace"]["members"]
+            .as_array()
+            .expect("a list");
+        let members = patterns
             .iter()
-            .map(|path| (from_root("", path), manifest.clone())),
-    );
+            .flat_map(|pattern| members(folder, pattern.as_str().expect("a text")));
+        open.extend(members.map(|member| (member, manifest.clone())));
+        let mut named = Vec::new();
+        paths(&Value::Table(workspace), &mut named);
+        open.extend(
+            named
+                .iter()
+                .map(|path| (from_root(folder, path), manifest.clone())),
+        );
+    }
 
     while let Some((path, by)) = open.pop() {
         if needed.contains_key(&path) {
@@ -152,11 +159,27 @@ fn the_image_of_the_server_is_built_from_every_folder_cargo_needs() {
 
 #[test]
 fn a_folder_that_is_left_out_is_named() {
-    let list = read(IGNORE_LIST).replace("!crates", "");
-    let left_out = left_out(&list);
-    let expected = format!("{IGNORE_LIST} leaves out crates/parties-proto, which ");
-    assert!(
-        left_out.iter().any(|line| line.starts_with(&expected)),
-        "{left_out:?}"
-    );
+    for (folder, of_it) in [
+        ("!crates", "crates/parties-proto"),
+        ("!plugins", "plugins/Cargo.lock"),
+        ("!plugins", "plugins/poker/rules"),
+    ] {
+        let list = read(IGNORE_LIST).replace(folder, "");
+        let left_out = left_out(&list);
+        let expected = format!("{IGNORE_LIST} leaves out {of_it}, which ");
+        assert!(
+            left_out.iter().any(|line| line.starts_with(&expected)),
+            "{left_out:?}"
+        );
+    }
+}
+
+/// What somebody built there before, which may be gigabytes.
+#[test]
+fn what_was_built_outside_does_not_get_into_the_image() {
+    let list = read(IGNORE_LIST);
+    for folder in WORKSPACES {
+        let built = from_root(folder, "target/release/any");
+        assert!(!lets_in(&list, &built), "{built}");
+    }
 }

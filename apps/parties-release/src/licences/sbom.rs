@@ -19,19 +19,20 @@ use crate::ReleaseError;
 /// The version of the format.
 pub const SPEC_VERSION: &str = "1.6";
 
-/// Writes the bill of `program`, built for `target`.
+/// Writes the bill of `program` in `version`, built for `target`.
 ///
 /// # Errors
 ///
 /// A [`ReleaseError`] when the program is not in `linked`.
 pub fn write(
     program: &Program,
+    version: &str,
     target: &str,
     linked: &Linked,
     parts: &[Part],
 ) -> Result<String, ReleaseError> {
-    let version = linked.version_of(program.package)?;
-    let root: Id = (program.package.to_owned(), version.to_owned());
+    let of_its_crate = linked.version_of(program.package)?;
+    let root: Id = (program.package.to_owned(), of_its_crate.to_owned());
     let mut components = Vec::new();
     let mut depends: BTreeMap<String, Vec<String>> = linked
         .needs

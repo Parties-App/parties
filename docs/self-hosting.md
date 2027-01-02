@@ -27,8 +27,9 @@ are not.
 The licences of the software of others that is in the server are in
 `THIRD-PARTY-NOTICES.txt`: in the zip, in `/usr/share/doc/parties-server`
 (`.deb` and container image) or in `/usr/share/licenses/parties-server`
-(`.rpm`). The files `*.cdx.json` beside the packages list every component of
-each program, for tools that look for known vulnerabilities.
+(`.rpm`). What is in the plugins that come with it is named there too. The
+files `*.cdx.json` beside the packages list every component of each program and
+each plugin, for tools that look for known vulnerabilities.
 
 ## What you need
 
@@ -57,9 +58,9 @@ Unpack the zip to a directory that only administrators can write to. In a
 PowerShell window opened with "Run as administrator":
 
 ```powershell
-# Where you unpacked the zip: parties-server.exe, partiesctl.exe, server.toml
+# Where you unpacked the zip: parties-server.exe, partiesctl.exe, server.toml, included-plugins
 New-Item -ItemType Directory "C:\Program Files\Parties Server"
-Copy-Item *.exe "C:\Program Files\Parties Server"
+Copy-Item *.exe, included-plugins "C:\Program Files\Parties Server" -Recurse
 
 cd "C:\Program Files\Parties Server"
 .\parties-server service install
@@ -539,12 +540,28 @@ Read the notes of the release, and make a backup first.
 |---|---|
 | Debian, Ubuntu | `sudo apt install ./parties-server-<version>-linux-x86_64.deb`; a running server is restarted |
 | Fedora | `sudo dnf install ./parties-server-<version>-linux-x86_64.rpm`; the same |
-| Windows | `.\parties-server service stop`, copy the new `.exe` files over the old ones, `.\parties-server service start` |
+| Windows | `.\parties-server service stop`, copy the new `.exe` files and the folder `included-plugins` over the old ones (`Copy-Item` as above, with `-Force`), `.\parties-server service start` |
 | Docker | `docker pull ghcr.io/parties-app/parties-server:latest`, `docker stop parties`, `docker rm parties`, and the `docker run` from above; the volume keeps the data |
 
 Your configuration and data stay. When a new version changes the database, it
 copies the old one to `backups/parties-v….db` first. An older server does not
 open a newer database: to go back, restore that copy.
+
+## If you build from source
+
+The packages of a release have the plugins that come with the server in them. A
+server you built yourself has none until you make the file, in the folder with
+the source, and put it where the server looks. On Linux:
+
+```sh
+cargo run --release --locked -p parties-pack -- build plugins/poker app.parties.poker.pplug
+sudo install -D -m 644 app.parties.poker.pplug /usr/share/parties-server/plugins/app.parties.poker.pplug
+```
+
+On Windows the first command is the same, and the file goes into the folder
+`included-plugins` beside `parties-server.exe`. What the compiler needs for it,
+`rustup` fetches by itself. An image that you build with the `Dockerfile` has
+the plugins already.
 
 ## Removing
 

@@ -1,0 +1,11 @@
+[package]
+name = "poker-rules"
+description = "One hand of Texas hold'em without limit, as a value: it knows nothing of plugins, clocks or files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

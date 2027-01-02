@@ -236,11 +236,21 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         id: fuzz
         run: cargo test -p parties-fuzz --no-default-features --locked --no-fail-fast 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+      # What a plugin of ours knows without its sandbox, in the workspace of
+      # the plugins: no run over this workspace sees it.
+      - name: Rules of the plugins
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        id: rules
+        run: |
+          {
+            cargo clippy --manifest-path plugins/Cargo.toml -p poker-rules --all-targets --locked -- -D warnings
+            cargo test --manifest-path plugins/Cargo.toml -p poker-rules --locked --no-fail-fast
+          } 2>&1 | tee -a "$RUNNER_TEMP/test.log"
       - name: Room after the tests
         if: ${{ !cancelled() }}
         run: echo "::notice title=Room after the tests::$(df -Ph . | awk 'END { print $(NF-2), "free of", $(NF-4) }')"
       - name: What the tests found
-        if: ${{ failure() && (steps.build.outcome == 'failure' || steps.test.outcome == 'failure' || steps.keystore.outcome == 'failure' || steps.fuzz.outcome == 'failure') }}
+        if: ${{ failure() && (steps.build.outcome == 'failure' || steps.test.outcome == 'failure' || steps.keystore.outcome == 'failure' || steps.fuzz.outcome == 'failure' || steps.rules.outcome == 'failure') }}
         run: python3 .github/scripts/annotate.py Test "$RUNNER_TEMP/${{ steps.build.outcome == 'failure' && 'build' || 'test' }}.log"
 
   # Five states of the dependencies for each of the four systems. A set that is

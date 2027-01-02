@@ -333,7 +333,8 @@ is refused where it is sent, with an error.
   again, and it knows what it kept in its files.
 - `party.wake_at(alarm, moment)` brings `Event::Alarm(alarm)` then. `Alarm` is a
   type of yours, so that several can be told apart: `(activity, WhoseTurn)`. The
-  first event, `Configured`, comes before any alarm. One that is always due takes
+  first event, `Configured`, comes before any alarm. Those that are due at the
+  same time come one after the other without a pause. One that is always due takes
   your share of the processor, and no event.
 - `party.save(name, &value)` writes a value whole or not at all, and
   `party.load(name)` reads it back or says that the file is damaged. A name is
@@ -422,8 +423,12 @@ below `assets/` and of a symbol.
   the code differ, and with them the file. `RUSTFLAGS` is not used.
 - The code has the paths of its sources in it, for its panics. `parties-pack` puts
   names in their place, as `plugin/src/lib.rs`, and packs nothing that still has
-  your home folder in it, or a folder that is called like it: everybody who gets
-  the plugin could read there who made it.
+  your home folder in it: everybody who gets the plugin could read there who made
+  it. A home that is a single folder, such as `/root`, is found only where nothing
+  stands right before the path, and one that is a whole disk is not looked for. It
+  also looks for a folder that is called like your home, but only in the usual
+  places: on a disk with a letter, and below `/home`, `/Users`, `/mnt`, `/media`,
+  `/Volumes`, `/opt`, `/srv` and `/tmp`. It does not see `/data/ann`.
 - The two parts may be two crates, `server/` and `client/` in the folder of the
   plugin, each with `plugin! { server: … }` or `plugin! { client: … }`. That is
   for a plugin whose parts share little.

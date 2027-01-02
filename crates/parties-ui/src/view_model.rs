@@ -535,9 +535,9 @@ impl ShellModel {
     /// keyboard only if a key opened it. Every click handler that is not a
     /// [`Self::command`] and opens or closes something says so.
     pub(crate) fn pressed(&self, event: &MouseEvent) {
-        self.inner
-            .by_key
-            .store(event.from_keyboard, Ordering::Relaxed);
+        self.note_press_before_page(event);
+        let by_key = &self.inner.by_key;
+        by_key.store(event.from_keyboard, Ordering::Relaxed);
     }
 
     /// Notes that a key went down.

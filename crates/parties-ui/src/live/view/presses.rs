@@ -29,12 +29,13 @@
 //! | "Stop watching", and the way back in the bar of a stream | stays | without this one |
 //! | "Close", "End for everybody" | goes | stay |
 //! | Escape, the channel on show pressed in its block | goes into its line | none |
-//! | Back to the channel from a canvas of streams | stays | none |
+//! | Back and Forward: a press for neither | stays | those of the place |
 //!
 //! Where there is no room for both, what was pressed last of a page and a stream is
 //! drawn ([`ViewState::on_canvas`]). The other is open still: the sound of a stream
 //! goes on, a page runs on, and it is drawn again once there is room. A change of
-//! size is no press and changes nothing of which was last.
+//! size, Back and Forward are no such press and change nothing of which was last. A
+//! page of which nothing runs any more goes with its room.
 //!
 //! # Where the person is
 //!

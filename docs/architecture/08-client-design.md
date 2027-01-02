@@ -3952,6 +3952,11 @@ has four parts, three of them pure:
     finger and a pen within 40 (`SAME_PLACE_OF_A_FINGER`). One that counts for
     nothing does not start the time anew, a pointer that went further ends it, and
     a press elsewhere counts at once. So "Add" on one tile and on the next both count.
+  - What a plugin draws on its page has no guard of its own, and may be under the
+    pointer after any press of the client: the last stream is left, a dialog closes,
+    the whole screen ends. So the place of every press that was not on the page
+    itself is kept as long, by where it is on the screen, and a shield over the page
+    takes the next one there (`view_model/watched/page_press.rs`, `press_shield.rs`).
   - A key is one press until it is let go, for the system repeats it as long as
     it is held and begins with that when it likes. The keyboard may be on any
     button by then, so this is a rule of the window and not of these buttons: the
@@ -4723,7 +4728,7 @@ has four parts, three of them pure:
   the rule of Escape, one layer at a time; Forward does nothing under a
   layer. A place that is gone (a party that was left or is not connected, a
   deleted channel, a room the user is no longer in, a canvas whose streams all
-  ended) is passed, and so is a canvas of which no more is left than what is on show. The page of an activity is no part of a place and stays where it is, so going back from a canvas to the tiles takes off its streams one by one. Neither ever joins or leaves a room, connects, leaves a party or
+  ended) is passed, and so is a canvas of which no more is left than what is on show. The page of an activity is no part of a place and stays where it is, so going back from a canvas to the tiles takes off its streams one by one. The streams a place brings back were pressed by nobody: what was opened last of them and a page stays that, and what the user started opens all the same. Neither ever joins or leaves a room, connects, leaves a party or
   shares, and there is none before the first run is done. lurq's router is
   not used: it changes the view by itself, and here only a command does.
 - **A watched stream** is left without leaving the room by the first

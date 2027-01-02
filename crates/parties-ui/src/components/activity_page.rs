@@ -4,7 +4,8 @@
 //! The bar is the client's, and the page cannot draw over it. Under the bar
 //! stands what the plugin draws ([`PluginPageView`]), or what there is to say
 //! while nothing of it does. The frame says to whoever runs the page how large it
-//! is ([`PageLook`]).
+//! is ([`PageLook`]), and keeps from it what was pressed in the client
+//! ([`PageShield`]).
 
 use std::{
     mem::{Discriminant, discriminant},
@@ -18,6 +19,7 @@ use lurq::{
     app::{
         component::Component,
         ctx::{Ctx, FocusHandle},
+        events::MouseEvent,
     },
     components::{Column, Rect, Row, Stack},
     core::ElementRef,
@@ -30,6 +32,7 @@ use super::{
     party_settings::plain_button,
     picture_viewing::progress_line,
     plugin_page::{PageBoard, PluginPageView},
+    press_shield::PageShield,
     surface::FILL,
     tokens,
 };
@@ -133,10 +136,13 @@ impl Component for PageFrame {
             }
             PageStands::Open | PageStands::Lost => {
                 let board = model.page_board(page.number);
+                let pressed = model.clone();
                 let drawn = Stack::new()
                     .width(FILL)
                     .height(FILL)
-                    .with_children(board.map(|board| ctx.mount::<PluginPageView>(board)));
+                    .on_mouse_down_passive(move |event: MouseEvent| pressed.pressed_on_page(&event))
+                    .with_children(board.map(|board| ctx.mount::<PluginPageView>(board)))
+                    .child(ctx.mount::<PageShield>(model.clone()));
                 if page.stands == PageStands::Lost {
                     drawn.opacity(LOST).inert(true)
                 } else {

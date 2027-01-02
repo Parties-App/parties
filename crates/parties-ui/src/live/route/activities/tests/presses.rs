@@ -1,10 +1,11 @@
 //! What a press takes back of what was pressed before it: every press against
 //! everything that can be on its way to a page.
 
-use super::page::{asking, trust};
+use super::page::{asking, trust, trusting};
 use super::page_way::{ATTIC, with_attic};
 use super::party::give_page;
 use super::*;
+use crate::live::effect::VoiceRefusal;
 use crate::live::updates::UpdatesView;
 use crate::live::view::{CameraPick, MusicPick, PageEnd, PageStage, SharePick};
 use crate::model::{
@@ -436,10 +437,7 @@ fn on_the_way_the_channel_they_go_to_is_theirs() {
 fn a_channel_that_was_left_is_forgotten_with_the_answer() {
     let mut window = with(Ahead::Start);
     window.go(Command::LeaveRoom);
-    window.outcome(Outcome::VoiceRefused {
-        failed: "words".to_owned(),
-        error: denied(),
-    });
+    window.outcome(Outcome::VoiceRefused(VoiceRefusal::Leave(denied())));
     window.go(Command::ShowRoom);
     window.open_page(1);
     assert!(window.joins().is_empty(), "they are there still");
@@ -453,6 +451,56 @@ fn a_channel_that_was_left_is_forgotten_with_the_answer() {
     window.open_page(1);
     assert!(window.joins().is_empty(), "they are there again");
     assert_eq!(window.in_front(), Some(1));
+}
+
+/// An unmute the party refuses says nothing of where they are going, and one that leaves
+/// comes back by a press for a page. A leave that was never asked for is none.
+#[test]
+fn who_leaves_goes_on_leaving_until_that_is_answered() {
+    let refused = |window: &mut Window| {
+        let failed = "words".to_owned();
+        let error = denied();
+        window.outcome(Outcome::VoiceRefused(VoiceRefusal::Flag { failed, error }));
+    };
+    let dropped = |window: &mut Window| {
+        let effects = std::mem::take(&mut window.effects);
+        assert!(matches!(effects[..], [Effect::LeaveVoice { .. }]));
+        window.view.not_asked(&effects);
+    };
+    let happens: [(Happens, bool); 2] = [(refused, true), (dropped, false)];
+    for (happens, leaves) in happens {
+        let mut window = trusting();
+        window.effects.clear();
+        window.go(Command::LeaveRoom);
+        happens(&mut window);
+        window.open_page(1);
+        let joins: Vec<u64> = window.joins().into_iter().map(|(_, room)| room).collect();
+        assert_eq!(joins, vec![LOBBY; usize::from(leaves)]);
+        assert_eq!(window.in_front(), (!leaves).then_some(1));
+    }
+}
+
+/// The party has them in the channel still: what they watch there since they pressed
+/// another one stays, whichever press they come back by.
+#[test]
+fn who_comes_back_before_they_were_gone_keeps_the_streams() {
+    let comes_back: [fn(&mut Window); 2] = [
+        |window| window.open_page(1),
+        |window| window.go(Command::JoinRoom(RoomId(LOBBY))),
+    ];
+    for (by, comes_back) in comes_back.into_iter().enumerate() {
+        let mut window = trusting();
+        window.streams(2);
+        window.go(Command::JoinRoom(RoomId(STUDIO)));
+        window.joins();
+        window.go(Command::WatchStream(UserId(21), StreamSource::Screen));
+        comes_back(&mut window);
+        assert_eq!(window.watches(), [21], "{by}");
+        assert_eq!(window.joins().len(), 1, "{by}");
+        // Away from there it does not go with them.
+        window.go(Command::JoinRoom(RoomId(STUDIO)));
+        assert_eq!(window.watches(), [0; 0], "{by}");
+    }
 }
 
 type Opens = (&'static str, fn(&mut Window));

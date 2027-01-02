@@ -21,6 +21,7 @@ pub(crate) mod keyboard;
 mod opened;
 mod own_window;
 mod own_windows;
+mod page_press;
 mod pointer;
 mod presses;
 
@@ -96,6 +97,7 @@ pub(super) struct WatchedPlace {
     by_key: Mutex<Option<ByKey>>,
     keyboard: keyboard::Keyboard,
     presses: presses::Presses,
+    page_press: page_press::PagePress,
     pointer: pointer::Pointer,
     by_tap: opened::ByTap,
     own_windows: own_windows::OwnWindows,
@@ -116,6 +118,7 @@ impl WatchedPlace {
             by_key: Mutex::default(),
             keyboard: keyboard::Keyboard::new(),
             presses: presses::Presses::new(),
+            page_press: page_press::PagePress::new(),
             pointer: pointer::Pointer::new(),
             by_tap: opened::ByTap::new(),
             own_windows: own_windows::OwnWindows::new(),

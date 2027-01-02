@@ -1,12 +1,12 @@
 //! A page and the streams that are watched, on one canvas: what each press does to
 //! the two, and what is drawn of them where there is room for one.
 
-use super::page::trusting;
+use super::page::{asking, trust, trusting};
 use super::*;
-use crate::live::route::{canvas_drawn, note_place, stream_wishes, wanted_stills};
+use crate::live::route::{canvas_drawn, stream_wishes, wanted_stills};
 use crate::live::view::{PageEnd, PageStage};
 use crate::model::{CanvasDrawn, StreamName, StreamSource, UserId};
-use parties_core::PluginPageEnd;
+use parties_core::{PluginPageEnd, ShareKind};
 
 const FIRST: StreamName = (UserId(21), StreamSource::Screen);
 const SECOND: StreamName = (UserId(22), StreamSource::Screen);
@@ -306,25 +306,160 @@ fn a_stream_pressed_on_the_way_back_stays_in_front_of_the_page() {
 /// back, and the page stays where it is.
 #[test]
 fn back_and_forward_lead_over_the_streams_and_leave_the_page() {
-    let notes = |window: &mut Window| {
-        let state = window.state();
-        note_place(&mut window.view, &window.sources, &state);
-    };
     let go = |window: &mut Window, command| {
         window.go(command);
-        notes(window);
+        window.notes_the_place();
         (window.in_front(), window.watches())
     };
     let mut window = trusting();
     window.streams(2);
     window.open_page(1);
-    notes(&mut window);
+    window.notes_the_place();
     assert_eq!(go(&mut window, watch(FIRST)), (Some(1), vec![21]));
     assert_eq!(go(&mut window, watch(SECOND)), (Some(1), vec![22]));
     assert_eq!(go(&mut window, Command::GoBack), (Some(1), vec![21]));
     assert_eq!(go(&mut window, Command::GoBack), (Some(1), vec![]));
     assert_eq!(window.view.center, crate::model::CenterView::Room);
     assert_eq!(go(&mut window, Command::GoForward), (Some(1), vec![21]));
+}
+
+/// Nobody pressed a stream: where there is room for one, what was opened last is drawn
+/// after the way back as before it.
+#[test]
+fn back_and_forward_bring_nothing_over_what_was_opened_last() {
+    let away = [
+        Command::ShowChat,
+        Command::ShowView(View::Home),
+        Command::ShowView(View::Settings),
+    ];
+    for away in away {
+        for stream_last in [false, true] {
+            let mut window = beside();
+            window.has_room(false);
+            if stream_last {
+                window.go(Command::AddStream(THIRD));
+            }
+            window.notes_the_place();
+            let before = (window.receives(), window.watches());
+            assert_eq!(before.0.0, !stream_last);
+            for command in [
+                &away,
+                &Command::GoBack,
+                &Command::GoForward,
+                &Command::GoBack,
+            ] {
+                window.go(command.clone());
+                window.notes_the_place();
+                if *command == Command::GoBack {
+                    let after = (window.receives(), window.watches());
+                    assert_eq!(after, before, "{away:?}, {stream_last}");
+                }
+            }
+        }
+    }
+
+    // The streams of another canvas come back behind the page too.
+    let mut window = beside();
+    window.has_room(false);
+    window.notes_the_place();
+    window.go(watch(THIRD));
+    window.notes_the_place();
+    window.open_page(1);
+    for (way, streams) in [
+        (Command::GoBack, vec![21, 22]),
+        (Command::GoForward, vec![23]),
+    ] {
+        window.go(way);
+        window.notes_the_place();
+        assert_eq!((window.receives(), window.watches()), ((true, 0), streams));
+    }
+}
+
+/// What they started opens all the same, whether the streams of the place are on the
+/// canvas still or come back.
+#[test]
+fn going_back_takes_no_start_back() {
+    for away in [Command::ShowChat, watch(SECOND)] {
+        let mut window = asking();
+        trust(&mut window, &[POKER]);
+        window.party(|party| run(party, Vec::new()));
+        window.streams(2);
+        window.go(watch(FIRST));
+        window.notes_the_place();
+        window.go(away.clone());
+        window.notes_the_place();
+        if away == Command::ShowChat {
+            window.go(Command::ShowRoom);
+            window.notes_the_place();
+            window.start(POKER);
+            window.go(Command::ShowChat);
+            window.notes_the_place();
+        } else {
+            window.start(POKER);
+        }
+        window.go(Command::GoBack);
+        assert_eq!(window.watches(), [21], "{away:?}");
+        window.party(|party| run(party, vec![activity(7, POKER, LOBBY, ME)]));
+        assert_eq!(window.in_front(), Some(7), "{away:?}");
+    }
+}
+
+/// It is put away as one in its line, and the notice says it: nobody would read on its
+/// frame what ended long ago, once the stream over it stops.
+#[test]
+fn a_page_that_ends_without_room_is_gone() {
+    for has_room in [false, true] {
+        for is_heard in [false, true] {
+            let mut window = beside();
+            window.go(watch(THIRD));
+            window.has_room(has_room);
+            if is_heard {
+                let session = window.sources.sessions[0].key;
+                window.outcome(Outcome::ActivityEnded {
+                    session,
+                    activity: activity(1, POKER, LOBBY, JONAS).into(),
+                    by: JONAS,
+                });
+            } else {
+                window.page_is(PageStage::Over(PageEnd::Page(PluginPageEnd::NoAnswer)));
+            }
+            window.go(Command::LeaveStream(THIRD));
+            assert_eq!(window.in_front(), has_room.then_some(1));
+            let told = is_heard && !has_room;
+            let says = "Jonas ended Poker. It stopped for everybody in Lobby.";
+            assert_eq!(window.notices(), vec![says; usize::from(told)]);
+        }
+    }
+}
+
+/// It does not come back open with the bar it hangs from.
+#[test]
+fn the_menu_of_a_page_closes_as_the_page_is_not_drawn() {
+    let ways: [(Happens, Happens); 3] = [
+        (|it| it.has_room(false), |it| it.has_room(true)),
+        (
+            |it| it.go(Command::ShowView(View::Home)),
+            |it| it.go(Command::ShowView(View::Party(PartyId(1)))),
+        ),
+        (
+            |it| it.view.watched.fill_screen((21, ShareKind::Screen)),
+            |it| it.view.watched.leave_screen(),
+        ),
+    ];
+    for (at, (goes, comes)) in ways.into_iter().enumerate() {
+        let mut window = beside();
+        window.has_room(true);
+        window.go(watch(FIRST));
+        window.press(ActivityCommand::OpenPageMenu(window.number()));
+        window.has_room(true);
+        assert!(window.shown().page_menu, "{at}");
+        goes(&mut window);
+        window.finish(Vec::new());
+        comes(&mut window);
+        window.finish(Vec::new());
+        assert!(window.wish().is_some_and(|wish| wish.seen), "{at}");
+        assert!(!window.shown().page_menu, "{at}");
+    }
 }
 
 /// One stream has a tile under a page, and its still is fetched: the page may have the

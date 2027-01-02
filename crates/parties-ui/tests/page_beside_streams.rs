@@ -327,6 +327,27 @@ fn the_whole_screen_of_a_stream_moves_nothing_beside_it() {
     assert_eq!(taken(&heard), []);
 }
 
+/// How much room there is for the two is a matter of the window and not of the monitor:
+/// the owner of the state is told nothing of a room that is there for a moment.
+#[test]
+fn the_whole_screen_of_a_stream_makes_no_room_for_the_page() {
+    let mut shell = opened(state(3, 1, true), SMALL);
+    send(&mut shell, Command::AddStream(SECOND));
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (log, drawn) = (heard.clone(), shell.model.canvas_drawn_signal());
+    let _told = lurq::core::effect::Effect::new(move || {
+        log.lock().unwrap().push(drawn.get().holds_both);
+    });
+    assert_eq!(taken(&heard), [false]);
+    send(&mut shell, Command::SetStreamFullscreen(Some(SECOND)));
+    resize(&mut shell, (2560, 1440));
+    assert!(!holds_both(&shell));
+    send(&mut shell, Command::SetStreamFullscreen(None));
+    resize(&mut shell, SMALL);
+    assert!(!shell.exists(PAGE) && shell.exists(PICTURES));
+    assert!(taken(&heard).iter().all(|holds_both| !holds_both));
+}
+
 /// With less motion a page and a picture are there at once, and go at once. Else the
 /// pictures come as they do beside another, and what was there is not drawn anew.
 #[test]

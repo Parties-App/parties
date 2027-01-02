@@ -10,7 +10,7 @@
 
 use parties_proto::v2::ChannelKind;
 
-use super::super::effect::{Effect, JoinEnd, Outcome, RoomJoin};
+use super::super::effect::{Effect, JoinEnd, Outcome, RoomJoin, VoiceRefusal};
 use super::super::source::{SessionKey, SessionSource, Sources};
 use super::super::text;
 use super::super::view::{Press, ViewState};
@@ -42,13 +42,16 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
     // A room that was joined, or clicked again, comes into view.
     view.center = CenterView::Room;
     let own = session.data.own_room();
-    let is_own = view.room_presses.heads_for(session.key, own) == Some(room);
-    view.pressed(if is_own {
+    let heads_there = view.room_presses.heads_for(session.key, own) == Some(room);
+    view.pressed(if heads_there {
         Press::OwnRoom
     } else {
         Press::OtherRoom
     });
-    if !is_own {
+    // What is of the room the party has them in stays with them there, also where they
+    // were on the way elsewhere. Should they be taken through another one, it goes by
+    // itself.
+    if own != Some(room) {
         // A stream stays in the room it was shared into.
         view.watched.clear();
         view.share = None;
@@ -106,10 +109,12 @@ pub(super) fn settle(view: &mut ViewState, outcome: Outcome, now_ms: i64) {
             view.activities.pages.did_not_come(number);
             (msg::failed_join_room().to_owned(), error)
         }
-        Outcome::VoiceRefused { failed, error } => {
+        Outcome::VoiceRefused(VoiceRefusal::Leave(error)) => {
             view.room_presses.stays();
-            (failed, error)
+            (msg::failed_leave_room().to_owned(), error)
         }
+        // They may be on the way out of the room all the same.
+        Outcome::VoiceRefused(VoiceRefusal::Flag { failed, error }) => (failed, error),
         _ => return,
     };
     view.failed(text::refused(&failed, &error), now_ms);

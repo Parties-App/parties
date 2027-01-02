@@ -7,7 +7,7 @@ use super::*;
 use crate::live::effect::{JoinEnd, RoomJoin};
 use crate::live::route::{canvas_drawn, sessions_changed};
 use crate::live::view::PageEnd;
-use crate::model::{CanvasDrawn, PageNumber, StreamSource, UserId};
+use crate::model::{CanvasDrawn, PageNumber, StreamName, StreamSource, UserId};
 use parties_core::{ConnectionState, PluginPageEnd};
 
 const OTHER_MAKER: &str = "Somebody Else";
@@ -147,6 +147,13 @@ impl Walk {
                     Command::AddStream(stream),
                     Command::AddStream(stream),
                     Command::LeaveStream(stream),
+                    Command::PopOutStream(stream),
+                    Command::ReturnStream(stream),
+                    Command::ReturnStreams,
+                    Command::GoBack,
+                    Command::GoBack,
+                    Command::GoBack,
+                    Command::GoForward,
                     Command::SetStreamFullscreen(Some(stream)),
                     Command::SetStreamFullscreen(None),
                     Command::CloseStream,
@@ -157,7 +164,13 @@ impl Walk {
                     Command::CancelJoin,
                     Command::CancelJoin,
                 ];
-                Step::Do(self.one_of(&does))
+                Step::Do(match self.one_of(&does) {
+                    // Its tile has that button and neither "Watch" nor "Add".
+                    Command::WatchStream(..) | Command::AddStream(_) if self.is_apart(stream) => {
+                        Command::ReturnStream(stream)
+                    }
+                    command => command,
+                })
             }
             54..74 => Step::Comes(self.dice.throw(3)),
             74..80 => Step::Begins(party, self.one_of(&PLUGINS), self.one_of(&ROOMS)),
@@ -177,6 +190,12 @@ impl Walk {
             93..95 => Step::HasRoom(self.dice.hits(50)),
             _ => Step::Stands(self.number().0, self.stage()),
         }
+    }
+
+    /// Whether the stream has a window of its own.
+    fn is_apart(&self, (UserId(owner), _): StreamName) -> bool {
+        let mut watched = self.window.view.watched.iter();
+        watched.any(|it| it.owner == owner && it.popped_out)
     }
 
     /// The channel the user is in there, or mostly so.

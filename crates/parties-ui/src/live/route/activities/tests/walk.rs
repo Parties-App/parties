@@ -259,6 +259,9 @@ impl Walk {
         let comes = wants.is_some() && self.person.way.is_some();
         let is_beside = comes || self.person.asked.is_some();
         self.window.go(command.clone());
+        if matches!(command, Command::GoBack | Command::GoForward) {
+            self.travelled(front);
+        }
         self.leaves_alone(&command, &before);
         // A start that is under way is not pressed again.
         if self.takes_effects() {
@@ -269,6 +272,20 @@ impl Walk {
             let page = self.window.page().filter(|page| page.on_canvas);
             let page = page.expect("it opens at once");
             assert_eq!((page.activity.party, page.activity.id), (id_of(front), id));
+        }
+    }
+
+    /// They went back or forward from the party `front`. What they see now is where
+    /// they look, and the streams of the place are of the channel they are in.
+    fn travelled(&mut self, front: Party) {
+        let state = self.window.state();
+        let is_here = state.switcher.view == View::Party(id_of(front));
+        let looks = is_here && state.party_settings.is_none() && state.center == CenterView::Room;
+        if !looks {
+            self.person.wants = None;
+        }
+        if !self.canvas().streams.is_empty() {
+            self.person.watches = self.voice_room().map(|(party, _)| party);
         }
     }
 
@@ -427,7 +444,8 @@ impl Walk {
         let data = &self.window.sources.sessions[party].data;
         let room = data.own_room().or(data.voice.channel_id);
         assert_eq!(room, Some(of.room), "a page where the user is not");
-        assert!(page.in_front || !page.is_over(), "nothing to come back to");
+        let is_there = page.in_front && self.has_page_room();
+        assert!(is_there || !page.is_over(), "nothing to come back to");
 
         let view = state.switcher.view;
         let is_here = view == View::Party(id_of(party));
@@ -521,6 +539,7 @@ fn whatever_happens_no_page_is_where_it_was_not_asked_for() {
             steps.push(step.clone());
             let goes = std::panic::AssertUnwindSafe(|| {
                 walk.happens(step);
+                walk.window.notes_the_place();
                 walk.holds();
             });
             if let Err(why) = std::panic::catch_unwind(goes) {

@@ -547,12 +547,16 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
   | "Stop watching", and the arrow in the bar of a stream, which is called that beside a page too | stays | without this one |
   | "Close", "End for everybody" | goes | stay, with the whole canvas |
   | Escape, and a press on the channel that is on show | goes into its line and runs on | none: the tiles are back |
-  | Back and Forward | stays: a page is no place of theirs | the streams of the place |
+  | Back and Forward | stays: a page is no place of theirs | the streams of the place, behind the page where that was opened last and there is no room for both |
 
 - **"Opened last"** is said by presses only: for the page its line, "Open", "Try again" and a start of one's own; for the pictures "Watch", "Add", "Bring it back" and the whole screen of a stream. A change of the size of the window changes nothing of it, and neither
-  do "Stop watching" and "Close".
+  do "Stop watching", "Close", Back and Forward.
 - **What has no room stays open.** The sound of a stream goes on and nothing of its picture is fetched; a page runs on and nothing of it is drawn. Both are back by themselves when there is room. The way to a page without room is its line, which is lit.
   A page has no tile in the strip.
+- **A page that is over needs its room.** One that ends where a stream has all of it is closed, as one in its line is, and the notice says who ended it. One that was over on show is closed too when it gives its room to a stream, by a press or as the window
+  gets narrower: what its frame says would come back long after it happened. Its line opens it anew where there is one. The menu behind the three dots closes whenever the page is not drawn.
+- **A double click does not reach the plugin with its second half.** A press that takes away what lay over the page, or makes the page larger, may leave the pointer on a button of it: "Stop watching", the way out of the whole screen, a dialog that closes. For
+  half a second the page takes no press at that place, to 4 px for a mouse that stays there and 40 px for a finger. Everywhere else on the page, for a pointer that went elsewhere, and for two quick presses on the page itself nothing is kept from it.
 - **A stream without room** says "Watching" in its tile, as one that is there, and has two buttons: "Watch", which brings it alone, and "Stop", the short word of "Stop watching", which the tile of 206 has no room for beside the first. The tiles of the other streams have "Watch" and "Add".
 - **The strip** has a tile for every stream while a page is on the canvas, also for a single one that is watched: it is the only way to a stream without room, and a tile that was pressed stays where it is.
 - **Behind a stream on the whole screen** the page keeps its place and its size, and does not hear of the size of the monitor.

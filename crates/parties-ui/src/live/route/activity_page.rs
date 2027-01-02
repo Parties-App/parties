@@ -304,6 +304,7 @@ pub(super) fn stands(view: &mut ViewState, number: PageNumber, stage: PageStage)
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     begun(view, sources, now_ms);
     page_upkeep(view, sources);
+    menu_upkeep(view, sources);
     arrival(view, sources, now_ms);
     question_upkeep(view, sources, now_ms);
 }
@@ -334,10 +335,23 @@ fn page_upkeep(view: &mut ViewState, sources: &Sources) {
         };
         page.stage = PageStage::Over(PageEnd::Page(end));
     }
-    // What is over in its line has nothing to come back to.
-    if !page.in_front && page.is_over() {
+    // What is over in its line has nothing to come back to. Nor has what ended where a
+    // stream has the room there is: nobody would read on its frame what a notice said
+    // long ago.
+    if page.is_over() && !view.on_canvas().page {
         view.activities.pages.put_away();
     }
+}
+
+/// The menu in the bar of the page closes with the last of the bar that is drawn: it
+/// does not come back open with it.
+fn menu_upkeep(view: &mut ViewState, sources: &Sources) {
+    let open = view.activities.pages.open();
+    let of = open.map(|page| (page.number(), page.of.session));
+    let drawn = of.filter(|(_, session)| is_drawn(view, sources, *session));
+    let drawn = drawn.map(|(number, _)| number);
+    let menu = &mut view.activities.page_menu;
+    menu.take_if(|number| Some(*number) != drawn);
 }
 
 /// The voice channel the user is in, or goes back to as soon as the connection

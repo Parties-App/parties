@@ -1,0 +1,65 @@
+[plugin]
+id = "app.parties.poker"
+version = "1.0.0"
+api = "1.0"
+name = "plugin-name"
+summary = "plugin-summary"
+publisher = "Parties"
+
+[activity]
+channels = ["voice", "text"]
+opens = "page"
+
+[[setting]]
+key = "stack"
+kind = "number"
+label = "setting-stack"
+hint = "setting-stack-hint"
+least = 200
+most = 1000000
+step = 100
+default = 2000
+
+[[setting]]
+key = "blinds"
+kind = "choice"
+label = "setting-blinds"
+hint = "setting-blinds-hint"
+choices = [
+    { value = "200", label = "blinds-200" },
+    { value = "100", label = "blinds-100" },
+    { value = "50", label = "blinds-50" },
+    { value = "20", label = "blinds-20" },
+]
+default = "100"
+
+[[setting]]
+key = "blinds-grow"
+kind = "choice"
+label = "setting-blinds-grow"
+hint = "setting-blinds-grow-hint"
+choices = [
+    { value = "off", label = "grow-off" },
+    { value = "10", label = "grow-10" },
+    { value = "15", label = "grow-15" },
+    { value = "20", label = "grow-20" },
+    { value = "30", label = "grow-30" },
+]
+default = "off"
+
+[[setting]]
+key = "time-to-act"
+kind = "number"
+label = "setting-time-to-act"
+hint = "setting-time-to-act-hint"
+least = 10
+most = 120
+step = 5
+default = 30
+
+[[setting]]
+key = "buy-in-again"
+kind = "toggle"
+label = "setting-buy-in-again"
+hint = "setting-buy-in-again-hint"
+default = true

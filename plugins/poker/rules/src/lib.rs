@@ -18,6 +18,9 @@
 //! says whose it is ([`Seen::viewer`]) and goes to nobody else. Printed, it
 //! leaves those cards out.
 //!
+//! With the feature `serde` everything in a [`Seen`] and an [`Action`] can be
+//! written and read. The three that hold secrets cannot, whatever is on.
+//!
 //! # Somebody who leaves
 //!
 //! A hand knows nobody who leaves. Who does so in the middle of one keeps the

@@ -1,0 +1,24 @@
+[package]
+name = "poker"
+description = "Texas hold'em for the people in a room: the table, its session and its time. The rules of a hand are in `rules/`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+parties-plugin = { path = "../sdk" }
+poker-rules = { path = "rules", features = ["serde"] }
+# What the parts say to each other, and the file of a session (MIT OR Apache-2.0).
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# How long a message is, as the SDK writes it (MIT OR Apache-2.0).
+postcard = { version = "1.2", default-features = false, features = ["alloc"] }

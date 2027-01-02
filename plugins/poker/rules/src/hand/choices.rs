@@ -8,6 +8,7 @@ use crate::seat::Seat;
 
 /// What somebody does when they are next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Action {
     Fold,
     Check,
@@ -20,6 +21,7 @@ pub enum Action {
 
 /// Who is next, and what they may do. They may always fold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Choices {
     pub seat: Seat,
     /// The chips a call puts in; 0 when it is a check. Less than what was bet
@@ -30,6 +32,7 @@ pub struct Choices {
 
 /// Whether and how far somebody may raise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Raise {
     /// Not at all.
     No,

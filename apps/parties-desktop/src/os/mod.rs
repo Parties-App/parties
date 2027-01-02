@@ -59,6 +59,8 @@ pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
 mod main_window;
+#[cfg(unix)]
+pub mod signals;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod tray;
 #[cfg(target_os = "linux")]

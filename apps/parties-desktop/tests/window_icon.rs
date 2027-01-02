@@ -404,7 +404,8 @@ mod on_windows {
     /// Whether the window of the client, as `main` starts it, has the icon:
     /// everything above asks for it by itself.
     fn the_client_has_it() -> bool {
-        let client = Client::start_on(&leave_the_users_desktop());
+        let data = tempfile::tempdir().expect("a directory");
+        let client = Client::start_on(&leave_the_users_desktop(), data.path());
         let started = Instant::now();
         let window = loop {
             if let Some(window) = client.window() {

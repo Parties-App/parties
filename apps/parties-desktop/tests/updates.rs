@@ -52,13 +52,10 @@ async fn an_update_is_fetched_and_waits_for_the_user() {
     assert!(!fakes.window.has_quit());
 
     // The user says when. The installer gets the update and a log, and
-    // the client ends for it.
+    // the client ends for it, whatever the window's thread is doing.
+    shell.window_started(Arc::new(|| {}));
     model.dispatch(Command::RestartToUpdate);
-    until("the client ends", || {
-        shell.run_ui();
-        fakes.window.has_quit()
-    })
-    .await;
+    until("the client ends", || fakes.window.has_quit()).await;
     let started = fakes.installer.started();
     let [(program, args)] = &started[..] else {
         panic!("one installer: {started:?}");
@@ -400,9 +397,9 @@ async fn an_installer_asks_a_client_outside_a_call_to_close() {
     let data = tempfile::tempdir().expect("a directory");
     let fakes = Fakes::new();
     let shell = start(setup(data.path(), false), &fakes).await;
+    // Its window's thread is busy.
     shell.window_started(Arc::new(|| {}));
     assert_eq!(shell.handover(Handover::Close), Answer::Taken);
-    shell.run_ui();
     assert!(fakes.window.has_quit());
     soon(shell.stop()).await;
 }

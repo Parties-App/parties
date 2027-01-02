@@ -25,6 +25,7 @@
 //! | [`instance`] | One client per data directory; a second start hands its link over |
 //! | [`crash_reports`] | Whether and where crashes are reported |
 //! | [`failed_start`] | What the user is told when the client could not start |
+//! | [`window_panic`] | What a panic of the window's thread does to the rest of the client: nothing |
 //!
 //! What a phone's shell needs as well is in `parties-shell`: what the shell
 //! follows of the engine and when that is a cue or a notification, the
@@ -66,8 +67,9 @@
 //! window of a popped-out stream while it is resized; and, in the modules
 //! below it, the passkeys and security keys of the system
 //! ([`os::windows::win32::webauthn`]), who signed an executable
-//! ([`os::windows::win32::authenticode`]) and the window that fills its
-//! monitor in full screen ([`os::windows::win32::full_screen`]). On Linux
+//! ([`os::windows::win32::authenticode`]), the window that fills its
+//! monitor in full screen ([`os::windows::win32::full_screen`]) and the one
+//! that hears that the session ends ([`os::windows::win32::session_end`]). On Linux
 //! one block of `os::linux::display` takes two variables out of the
 //! environment. Every other module is checked to hold none
 //! (`unsafe_code = "deny"` in the crate's lint table).
@@ -92,3 +94,4 @@ pub mod services;
 pub mod share_sound;
 pub mod shell;
 pub mod updates;
+pub mod window_panic;

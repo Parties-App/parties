@@ -5381,6 +5381,62 @@ check of a `parties://` link and its wait for the end of the first run
   refused: a link is text of a web page. On Linux the entry and the handler
   are two desktop files of the user
   ([19](19-linux-client.md) section 2.2).
+- **An end somebody wants is one end, whoever wants it.** "Quit" in the
+  tray, an installer, an update and the system all do the same
+  (`src/shell/ending.rs`): the engine is told (`Engine::will_close`), the
+  window closes, and then the client stops in the order that the module
+  `shell` describes. The word to the engine comes first and waits for
+  nothing, not for the window's thread either, for the system may end the
+  process before the rest is done. What hangs on it are the notes about the
+  pages of plugins ([21](21-plugins.md) section 4.4).
+
+  Once the engine has been told, the client ends: the word cannot be taken
+  back. So an installer that is told "no" because of a call, and an update
+  that does not start, say nothing to it. And a wish that comes while the
+  client starts is kept until the window is there, which then closes as it
+  opens. Before the shell has started, the system ends the process by
+  itself, and an installer waits in the pipe. One that has given up by then
+  is heard all the same, but not on macOS, which by its sources no longer
+  says whose a message is once the sender has gone (not tried on a Mac).
+
+  A second start that comes once the end is wanted is told so. That start
+  waits until the first client has let its pipe go, and then runs itself. If
+  that has not happened after fifteen seconds (`TAKEOVER_TIMEOUT`), it ends with
+  an error. An installer that asks a client which ends already is told the
+  same, and takes it for a "yes".
+
+  A window that is closed without a tray ends the client as well, and the
+  engine hears of it after the window is gone, as the first thing of the
+  stop. The same goes for "Quit" and the end of the session on macOS, which
+  come as a window that closes. How the system says it:
+  - *Windows* sends `WM_QUERYENDSESSION` and `WM_ENDSESSION` to windows: at
+    log-off, shutdown and restart, and when an installer has the Restart
+    Manager close the client. They go to a window for that alone, never
+    shown, on a thread of its own (`src/os/windows/win32/session_end.rs`), so
+    the state and the number of the others do not matter. The question is
+    answered with "yes" and is no end yet, nor is the word that another
+    program said "no". At "it ends" the client ends, and the system is kept
+    waiting until it has stopped, three seconds at most (`SYSTEM_WAITS`);
+    Windows gives five, by its documentation. Measured with a client without
+    a party in a debug build: 0.1 s.
+  - *macOS* has the window close for "Quit" in the menu and in the Dock and
+    for the end of the session. `SIGTERM`, `SIGHUP` and `SIGINT` mean the same
+    (`src/os/signals.rs`).
+  - *Linux* has those signals alone: [19](19-linux-client.md) section 2.5.
+  - A second signal within those three seconds says nothing new, for some
+    systems send two at once. One after that ends the process at once, so a
+    client that hangs can still be ended by it.
+
+  **Tried** on Windows: the messages, sent by a test to windows of its own and
+  to a client it started, whose window was open, minimised, hidden or not
+  there yet (`tests/session_end.rs`); and an installer that asks such a
+  client. **Not tried**: a real log-off, shutdown or restart, the Restart
+  Manager itself, a client that started into the tray and was never shown, and
+  more windows than the main one.
+  **Written and not run** where it was written: the signals and their tests,
+  which GitHub runs on macOS and Linux. Read in the code and not tried: that
+  "Quit" in the Dock and the end of the session on macOS come that way; the
+  latter has the limit named below.
 - **What macOS does in its own way.**
   - *A bundle.* The microphone, the notifications and the links belong to
     `Parties.app`, by the identifier and the `Info.plist` of it

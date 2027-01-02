@@ -126,15 +126,19 @@ impl Shell {
             TrayEvent::Open => self.inner.window.show(true),
             TrayEvent::ToggleMute => self.model().dispatch(Command::ToggleMute),
             TrayEvent::ToggleDeafen => self.model().dispatch(Command::ToggleDeafen),
-            TrayEvent::Quit => self.inner.window.quit(),
+            TrayEvent::Quit => self.inner.quit(),
             TrayEvent::Gone => self.inner.tray.gone(&*self.inner.window),
             TrayEvent::There => self.inner.tray.returned(&*self.inner.window),
         }
     }
 
     /// [`Shell::tray_event`] from any thread. While there is no window yet
-    /// it is done before this returns.
+    /// it is done before this returns. The end of the client never waits for
+    /// that thread, which may be busy or have too many jobs already.
     pub fn post_tray_event(&self, event: TrayEvent) {
+        if event == TrayEvent::Quit {
+            return self.inner.quit();
+        }
         let shell = self.clone();
         self.inner.ui.post(move || shell.tray_event(event));
     }

@@ -5,7 +5,7 @@ use poker_rules::{Action, Stage, Viewer};
 
 use super::support::{Game, deal_next, deck, in_the_hand, number, seat};
 use crate::session::MAX_PEOPLE;
-use crate::table::PAUSE_MS;
+use crate::table::{PAUSE_MS, SEAT_KEPT_MS};
 use crate::talk::{Act, Next};
 
 #[test]
@@ -332,4 +332,143 @@ fn a_hand_ends_with_all_chips_where_they_belong() {
     };
     let chips: u64 = state.seats.iter().map(|sitting| sitting.chips).sum();
     assert_eq!(chips, 8_000);
+}
+
+/// Three at the table, of whom the first lost everything to the second in the
+/// first hand.
+fn first_is_out(settings: &[(&str, Value)]) -> Game {
+    // From the left of the dealer: the seats 1, 2 and 0.
+    let own = ["As Ah", "3c 4d", "7c 2d"];
+    deal_next([deck(&own, "Ks Kh Kd 9c 4s")], 5);
+    let mut game = Game::dealt(3, settings);
+    assert_eq!(game.next(), Some(1));
+    game.raise(2_000);
+    game.call();
+    game.fold();
+    assert_eq!((game.chips(1), game.chips(2)), (0, 4_020));
+    game
+}
+
+/// Hands that are over at once, for so long.
+fn play_for(game: &mut Game, ms: u64) {
+    let end = game.now() + ms;
+    while game.now() < end {
+        game.all_fold();
+        game.pass(PAUSE_MS.min(end - game.now()));
+    }
+}
+
+#[test]
+fn who_has_no_chips_watches_after_five_minutes_of_play() {
+    for again in [true, false] {
+        let mut game = first_is_out(&[("buy-in-again", Value::Toggle(again))]);
+        let out = game.sitting(1).expect("they sit").out.expect("no chips");
+        assert_eq!(out.end_ms, game.now() + SEAT_KEPT_MS);
+        play_for(&mut game, 2 * 60_000);
+
+        // Nobody can play for a while, and that does not count.
+        game.all_fold();
+        game.close(3);
+        let out = game.sitting(1).expect("they sit").out.expect("no chips");
+        assert_eq!(out.paused_at_ms, Some(game.now()));
+        let left = out.end_ms - game.now();
+        game.pass(4 * 60_000);
+        game.open(3);
+        let out = game.sitting(1).expect("they sit").out.expect("no chips");
+        assert_eq!((out.paused_at_ms, out.end_ms), (None, game.now() + left));
+
+        play_for(&mut game, left - 1);
+        assert!(game.sitting(1).is_some());
+        game.pass(1);
+        assert_eq!(game.sitting(1), None, "a page that is open holds no seat");
+        // With a second buy-in they can come back, and without one watch.
+        assert_eq!(game.page(1).last().you.sit_down, again);
+        game.sit(1, 0);
+        assert_eq!(game.sitting(1).is_some(), again);
+    }
+}
+
+#[test]
+fn who_buys_in_has_the_seat_again_for_as_long_as_they_are_there() {
+    let mut game = first_is_out(&[]);
+    play_for(&mut game, SEAT_KEPT_MS - 1);
+    game.press(1, Act::BuyIn);
+    assert_eq!(game.sitting(1).expect("they sit").out, None);
+    play_for(&mut game, 60_000);
+    assert!(game.sitting(1).is_some());
+
+    // And who loses those chips too has five minutes again.
+    for _ in 0..200 {
+        game.all_fold();
+        game.rest();
+        game.all_in();
+        if game.chips(1) == 0 {
+            let out = game.sitting(1).expect("they sit").out.expect("no chips");
+            assert_eq!(out.end_ms - out.start_ms, SEAT_KEPT_MS);
+            let now = out.paused_at_ms.unwrap_or(game.now());
+            assert_eq!(out.start_ms, now);
+            return;
+        }
+        for member in [2, 3] {
+            game.press(member, Act::BuyIn);
+        }
+    }
+    panic!("they never lose");
+}
+
+/// They wait for somebody to press it, however long that takes.
+#[test]
+fn nobody_loses_the_seat_while_play_again_is_waited_for() {
+    let mut game = about_to_lose(&[("buy-in-again", Value::Toggle(false))]);
+    lose_everything(&mut game);
+    assert_eq!(game.state().next, Next::Game);
+    game.pass(24 * 60 * 60_000);
+    assert!(game.sitting(1).is_some());
+    game.press(1, Act::PlayAgain);
+    assert_eq!(game.chips(1), 2_000);
+}
+
+/// Somebody who left has chips too. They do not keep the others from a new
+/// game, and begin it as everybody does when they come back.
+#[test]
+fn play_again_begins_a_new_game_for_the_whole_session() {
+    let mut game = first_is_out(&[("buy-in-again", Value::Toggle(false))]);
+    game.close(2);
+    game.pass(SEAT_KEPT_MS);
+    assert_eq!(game.sitting(2), None);
+    assert_eq!(game.state().next, Next::Game);
+    game.press(1, Act::PlayAgain);
+    assert_eq!((game.chips(1), game.chips(3)), (2_000, 2_000));
+    assert_eq!(game.balance(2), 2_020);
+
+    game.sit(2, 7);
+    assert_eq!(game.chips(2), 2_000, "what they won is put aside");
+    let balances = [1, 2, 3].map(|member| game.balance(member));
+    assert_eq!(balances, [-2_000, 2_020, -20]);
+    let people = game.state().session.people;
+    let buy_ins: Vec<_> = people.iter().map(|one| one.buy_ins).collect();
+    assert_eq!(buy_ins, [2, 2, 2]);
+    // It was their first of this game, and there is no second.
+    assert!(!game.state_of(2).you.buy_in);
+    game.next_hand();
+    assert_eq!(game.state().players(), [1, 3, 2]);
+}
+
+#[test]
+fn who_played_no_hand_with_a_stack_keeps_it_in_a_new_game() {
+    for stack in [2_000, 500] {
+        let mut game = about_to_lose(&[("buy-in-again", Value::Toggle(false))]);
+        lose_everything(&mut game);
+        game.press(2, Act::Leave);
+        game.sit(3, 4);
+        assert_eq!(game.state().next, Next::Game);
+        game.set(&[("stack", number(stack))]);
+        game.press(1, Act::PlayAgain);
+        assert_eq!((game.chips(1), game.chips(3)), (stack, stack));
+        let people = game.state().session.people;
+        let third = people.iter().find(|one| one.member == 3).expect("they sit");
+        // Another stack than that of the others is none to begin with.
+        let buy_ins = if stack == 2_000 { 1 } else { 2 };
+        assert_eq!((third.chips, third.buy_ins), (0, buy_ins));
+    }
 }

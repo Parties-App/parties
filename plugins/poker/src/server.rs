@@ -204,7 +204,7 @@ impl Room {
         if !is_due && asked.is_none() {
             return Ok(());
         }
-        let telling = self.table.telling(now);
+        let telling = self.table.telling();
         let mut told = Ok(());
         for (page, member) in self.table.pages() {
             if !is_due && asked != Some(page) {

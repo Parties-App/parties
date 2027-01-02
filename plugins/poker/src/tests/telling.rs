@@ -7,7 +7,7 @@ use parties_plugin::server::Value;
 use poker_rules::{Called, Ending, Event, MOST_CHIPS, Rank, Stage, Viewer};
 
 use super::support::{Game, Random, choice, deal_next, deck, seat};
-use crate::session::{MAX_PEOPLE, Person, Place, Session};
+use crate::session::{MAX_PEOPLE, Person, Place, Session, Stake};
 use crate::settings::Settings;
 use crate::table::{PAUSE_MS, SEAT_KEPT_MS, TELL_EACH_MS, Table};
 use crate::talk::{Act, HandState, MAX_WATCHERS_NAMED, Next, State};
@@ -346,6 +346,9 @@ fn every_state_of_the_design_can_be_made_of_what_is_told() {
     let state = game.page(2).last().clone();
     assert!(state.you.buy_in);
     assert_eq!(state.seats[1].chips, 0);
+    // And for how long the seat is kept for that.
+    let out = state.seats[1].out.expect("they have no chips");
+    assert_eq!(out.end_ms, game.now() + SEAT_KEPT_MS);
 
     // The session: since when, how many hands, who won and lost what, and how
     // often they bought in.
@@ -355,9 +358,12 @@ fn every_state_of_the_design_can_be_made_of_what_is_told() {
     let people: Vec<_> = session
         .people
         .iter()
-        .map(|one| (one.chips, one.buy_ins))
+        .map(|one| (one.chips, one.buy_ins, one.bought_in))
         .collect();
-    assert_eq!(people[..3], [(2_020, 1), (-2_000, 2), (-20, 1)]);
+    assert_eq!(
+        people[..3],
+        [(2_020, 1, 2_000), (-2_000, 2, 4_000), (-20, 1, 2_000)]
+    );
     assert_eq!(game.page(2).last().watchers.members, [7, 8][1..]);
 }
 
@@ -374,6 +380,7 @@ fn the_longest_state_there_can_be_is_far_from_the_limit() {
             aside: 0,
             bought_in: chips,
             buy_ins: u32::MAX,
+            stake: Stake::Played,
             place: seat,
             ..Person::new(large(place))
         }
@@ -403,8 +410,8 @@ fn the_longest_state_there_can_be_is_far_from_the_limit() {
         .expect("a hand");
     table.told(now + PAUSE_MS);
     let mut longest = 0;
-    while let Some(next) = table.telling(now).to(0).hand.and_then(|hand| hand.next()) {
-        let turn = table.telling(now).to(next);
+    while let Some(next) = table.telling().to(0).hand.and_then(|hand| hand.next()) {
+        let turn = table.telling().to(next);
         let hand = turn.hand.expect("a hand").seen.table;
         let Stage::Next(choices) = hand.stage else {
             break;
@@ -420,7 +427,7 @@ fn the_longest_state_there_can_be_is_far_from_the_limit() {
             act: Act::Play(action),
         };
         table.press(next, press, now + PAUSE_MS);
-        let state = table.telling(now + PAUSE_MS).to(large(0));
+        let state = table.telling().to(large(0));
         longest = longest.max(postcard::to_allocvec(&state).expect("written").len());
         if state.is_over() {
             let Some(hand) = &state.hand else { break };

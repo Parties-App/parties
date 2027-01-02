@@ -16,7 +16,7 @@ use super::support::{Game, Random, deal_next, dealt, number, seat};
 use crate::talk::{Act, State};
 
 /// Sessions, each played again for everybody in it.
-const SESSIONS: u64 = if cfg!(debug_assertions) { 8 } else { 200 };
+const SESSIONS: u64 = if cfg!(debug_assertions) { 6 } else { 200 };
 /// Watches all the time.
 const WATCHER: MemberId = 99;
 

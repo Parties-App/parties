@@ -1,17 +1,24 @@
 //! The blinds and how they grow.
 
 use parties_plugin::server::Value;
-use poker_rules::{Action, Raise, Stage};
+use poker_rules::{Deck, Stage};
 
-use super::support::{Game, choice, number};
+use super::support::{Game, Random, choice, number, seat};
+use crate::session::{Person, Place, Session};
 use crate::settings::{LAST_LEVEL, Settings};
-use crate::table::PAUSE_MS;
-use crate::talk::{Act, Blinds, Next};
+use crate::table::{PAUSE_MS, TELL_EACH_MS, Table};
+use crate::talk::{Act, Blinds, Next, Press};
 
 const MINUTE_MS: u64 = 60_000;
 
 fn big(game: &Game) -> u64 {
     game.state().terms.blinds.big
+}
+
+/// When they grow next.
+fn moment(game: &Game) -> u64 {
+    let growth = game.state().terms.growth.expect("they grow");
+    growth.time.end_ms
 }
 
 /// Plays hands until so much time has passed, each of them `long`. Who has
@@ -190,15 +197,7 @@ fn a_new_game_begins_with_the_blinds_of_the_settings() {
     assert!(big(&game) > 20);
     // All of it each time, until one has everything.
     while game.state().next != Next::Game {
-        if !game.runs() {
-            game.next_hand();
-        }
-        while let Some(Stage::Next(choices)) = game.state().hand.map(|hand| hand.seen.table.stage) {
-            game.play(match choices.raise {
-                Raise::Between { most: to, .. } | Raise::AllIn { to } => Action::RaiseTo(to),
-                Raise::No => Action::Call,
-            });
-        }
+        game.all_in();
         game.rest();
     }
     game.press(1, Act::PlayAgain);
@@ -213,6 +212,7 @@ fn a_new_game_begins_with_the_blinds_of_the_settings() {
 fn a_hand_that_lasts_over_two_steps_makes_one() {
     let long = [("blinds-grow", choice("10")), ("time-to-act", number(120))];
     let mut game = Game::dealt(3, &long);
+    let began = game.now() - PAUSE_MS;
     while game.runs() {
         game.pass(119_000);
         match game.state().hand.map(|hand| hand.seen.table.stage) {
@@ -220,13 +220,154 @@ fn a_hand_that_lasts_over_two_steps_makes_one() {
             _ => game.call(),
         }
     }
-    let growth = game.state().terms.growth.expect("they grow");
-    let hand_ms = 12 * 119_000;
-    assert!(hand_ms > 20 * MINUTE_MS);
-    assert_eq!(growth.time.end_ms, game.now(), "it is over");
+    assert!(game.now() > began + 20 * MINUTE_MS);
+    // And the time of the third began when the second would have been over.
+    let end_ms = began + 30 * MINUTE_MS;
+    assert_eq!(moment(&game), end_ms);
     game.next_hand();
+    assert_eq!(moment(&game), end_ms);
     assert_eq!(big(&game), 40);
     game.all_fold();
     game.next_hand();
     assert_eq!(big(&game), 40);
+}
+
+/// States are told when somebody came or went, when a message was none, and
+/// when a disk took its time. All of them name the same moment.
+#[test]
+fn every_state_of_a_hand_names_the_same_moment() {
+    let mut game = Game::dealt(2, &[("blinds-grow", choice("10"))]);
+    let end_ms = game.now() - PAUSE_MS + 10 * MINUTE_MS;
+    game.pass(100);
+    for member in 3..6 {
+        game.open(member);
+        game.pass(400);
+    }
+    game.pass(TELL_EACH_MS);
+    game.pass(20_000);
+    let page = game.pages_of(1)[0];
+    game.server.say_bytes(page, &[0xFF; 9]);
+    let told = game.server.told(page);
+    assert_eq!(told.len(), 1);
+    let all = game.pages.values().flat_map(|page| &page.told);
+    let all: Vec<_> = all
+        .chain(&told)
+        .filter(|state| state.hand.is_some())
+        .collect();
+    assert!(all.len() > 8, "{}", all.len());
+    for state in all {
+        let growth = state.terms.growth.as_ref().expect("they grow");
+        assert_eq!(growth.time.end_ms, end_ms);
+    }
+}
+
+/// The server part hears of something, keeps it, and then tells it: on a slow
+/// disk that is later.
+#[test]
+fn a_slow_disk_moves_no_moment() {
+    let now = 1_790_000_000_000;
+    let settings = Settings {
+        growth_ms: Some(10 * MINUTE_MS),
+        ..Settings::default()
+    };
+    let mut table = Table::new(Session::new(now), settings, now);
+    for member in [1, 2, 3] {
+        table.opened(member, member, now);
+        let press = Press {
+            seen: table.telling().to(member).turn,
+            stack: 2_000,
+            act: Act::SitDown(seat(member as u8)),
+        };
+        table.press(member, press, now);
+    }
+    table.take_unsaved().expect("they sat down");
+    let late = now + 3_000;
+    assert!(table.is_news_due(late));
+    let end = |table: &Table| {
+        let growth = table.telling().to(1).terms.growth;
+        growth.expect("they grow").time.end_ms
+    };
+    assert_eq!(end(&table), now + 10 * MINUTE_MS);
+    table.told(late);
+    // Nor does an alarm in which nothing happened but that it was told.
+    table
+        .wake(late, || unreachable!("no hand yet"))
+        .expect("nothing is dealt");
+    assert_eq!(end(&table), now + 10 * MINUTE_MS);
+}
+
+/// Between two hands the page shows what the next one costs.
+#[test]
+fn between_two_hands_the_blinds_are_those_of_the_next() {
+    let mut game = Game::dealt(2, &[("blinds-grow", choice("10"))]);
+    let began = game.now() - PAUSE_MS;
+    // It is over three seconds into the pause.
+    let end = began + 10 * MINUTE_MS - 3_000;
+    while game.now() < end {
+        if game.runs() {
+            game.pass((end - game.now()).min(20_000));
+            game.fold();
+        } else if end - game.now() > PAUSE_MS {
+            game.next_hand();
+        } else {
+            game.pass(1_000);
+        }
+    }
+    assert!(!game.runs());
+    let told = game.page(1).last().terms.clone();
+    assert_eq!(told.blinds, Blinds { small: 20, big: 40 });
+    let growth = told.growth.expect("they grow");
+    assert_eq!(growth.to.big, 60);
+    assert_eq!(growth.time.end_ms, began + 20 * MINUTE_MS);
+    game.next_hand();
+    assert_eq!(game.page(1).last().terms.blinds.big, 40);
+    assert_eq!(game.state().hand.expect("a hand").seen.table.big_blind, 40);
+    assert_eq!(moment(&game), began + 20 * MINUTE_MS);
+}
+
+/// An alarm comes a little later than it was asked for. That is no reason for
+/// other blinds than those the pages were told.
+#[test]
+fn a_hand_that_is_dealt_late_has_the_blinds_that_were_told() {
+    let now = 1_790_000_000_000;
+    let mut session = Session::new(now);
+    for member in [1, 2] {
+        let mut person = Person::new(member);
+        person.buy_in(2_000);
+        person.place = Some(Place::new(seat(member as u8)));
+        session.people.push(person);
+    }
+    // A tenth of a second more is missing when the hand should start.
+    session.level_ms = 10 * MINUTE_MS - PAUSE_MS - 100;
+    let settings = Settings {
+        growth_ms: Some(10 * MINUTE_MS),
+        ..Settings::default()
+    };
+    let mut table = Table::new(session, settings, now);
+    for member in [1, 2] {
+        table.opened(member, member, now);
+    }
+    let told = table.telling().to(1).terms;
+    assert_eq!(told.blinds.big, 20);
+    let deck = || Ok(Deck::in_order(Random(1).cards()).expect("every card once"));
+    table.wake(now + PAUSE_MS + 700, deck).expect("a hand");
+    let dealt = table.telling().to(1);
+    assert!(dealt.hand.is_some());
+    assert_eq!(dealt.terms, told);
+}
+
+/// Somebody changes another setting while a long hand has used up the time.
+#[test]
+fn another_setting_does_not_move_the_moment() {
+    let long = [("blinds-grow", choice("10")), ("time-to-act", number(120))];
+    let mut game = Game::dealt(9, &long);
+    while game.now() < 1_790_000_000_000 + 12 * MINUTE_MS {
+        game.pass(110_000);
+        game.call();
+    }
+    assert!(game.runs());
+    let before = moment(&game);
+    assert!(before < game.now());
+    game.set(&[("stack", number(3_000))]);
+    assert_eq!(moment(&game), before);
 }

@@ -12,7 +12,14 @@
 //! Who has no page open any more, or let two turns pass in a row, is away. They
 //! are dealt no new hand and keep the seat for five minutes. In a hand that
 //! runs they have the time to act like everybody. A page that is opened, or
-//! anything they press, brings them back.
+//! anything they press, brings them back. The turns they let pass are forgotten
+//! only when they act in one: who comes back and lets one more pass is away.
+//!
+//! # Somebody who has no chips
+//!
+//! They keep the seat for five minutes in which others can play, to buy in, and
+//! then they watch. While nobody can play the time stands still, so those who
+//! wait for somebody to press "Play again" wait at the table.
 
 mod blinds;
 mod playing;
@@ -40,7 +47,7 @@ pub const EACH_POT_MS: u64 = 1_500;
 /// And for each time cards came on the table with nobody left to bet, which a
 /// page is told all at once.
 pub const EACH_STREET_MS: u64 = 1_000;
-/// For how long the seat of somebody who is away is kept.
+/// For how long the seat of somebody who is away or has no chips is kept.
 pub const SEAT_KEPT_MS: u64 = 5 * 60_000;
 /// So many turns in a row that somebody let pass, and they are away.
 pub const MISSED_TURNS: u32 = 2;
@@ -61,10 +68,20 @@ pub struct Table {
     turns: u32,
     /// When the next hand starts.
     next_hand: Option<Timed>,
-    /// Up to when the time of the blinds is counted, while it runs.
-    counted_to: Option<u64>,
+    clock: Clock,
     news: News,
     is_unsaved: bool,
+}
+
+/// The time in which there is play: a hand runs, or is about to start.
+///
+/// Everything that is counted in it ([`Session::level_ms`],
+/// [`Place::out_ms`](crate::session::Place)) is counted up to `at`. So a moment
+/// that follows from it is reckoned from there, and not from the present, which
+/// may be later: states are also told when nothing happened.
+struct Clock {
+    at: u64,
+    runs: bool,
 }
 
 /// What the pages do not know yet.
@@ -96,7 +113,10 @@ impl Table {
             hand: now,
             turns: 0,
             next_hand: None,
-            counted_to: None,
+            clock: Clock {
+                at: now,
+                runs: false,
+            },
             news: News {
                 happened: Happened::nothing(),
                 hand: false,
@@ -113,7 +133,9 @@ impl Table {
             return;
         }
         self.change(now, |table| {
-            if let Some(growth_ms) = settings.growth_ms {
+            if let Some(growth_ms) = settings.growth_ms
+                && settings.growth_ms != table.settings.growth_ms
+            {
                 // Of a longer time of before no more is over than one step.
                 let level_ms = &mut table.session.level_ms;
                 *level_ms = growth_ms.min(*level_ms);
@@ -162,16 +184,15 @@ impl Table {
                 Act::SitDown(seat) if is_as_shown => table.sit_down(member, seat),
                 Act::BuyIn if is_as_shown => table.buy_in(member),
                 Act::PlayAgain if is_as_shown => table.play_again(member),
-                Act::Play(action) if press.seen == seen => table.play(member, action, now),
+                Act::Play(action) if press.seen == seen => table.act(member, action, now),
                 Act::Leave => table.leave(member, now),
                 Act::SitDown(_) | Act::BuyIn | Act::PlayAgain | Act::Play(_) | Act::Back => {}
             }
         });
     }
 
-    /// Everything that happens to a table goes through here: the time of the
-    /// blinds is counted up to now, and afterwards it is looked at whether the
-    /// next hand can come.
+    /// Everything that happens to a table goes through here: the time is counted
+    /// up to now, and afterwards it is looked at whether the next hand can come.
     fn change<T>(&mut self, now: u64, act: impl FnOnce(&mut Self) -> T) -> T {
         self.count_time(now);
         let done = act(self);

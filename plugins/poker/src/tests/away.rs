@@ -184,3 +184,45 @@ fn a_hand_that_waits_to_start_is_called_off_when_only_one_is_there() {
     game.pass(1);
     assert!(game.runs());
 }
+
+/// Else somebody who only ever says that they are here would have everybody
+/// wait for the whole of their time in every hand.
+#[test]
+fn who_comes_back_and_lets_one_more_turn_pass_is_away_again() {
+    for by_a_page in [false, true] {
+        let mut game = Game::dealt(2, &[]);
+        game.pass(ACT_MS);
+        game.next_hand();
+        game.call();
+        game.pass(ACT_MS);
+        assert!(is_away(&game, 1));
+        match by_a_page {
+            true => drop(game.open(1)),
+            false => game.press(1, Act::Back),
+        }
+        assert!(!is_away(&game, 1));
+        game.pass(ACT_MS);
+        assert!(is_away(&game, 1), "one is enough now");
+
+        // A turn of their own, and it takes two again.
+        game.press(1, Act::Back);
+        game.check();
+        game.fold();
+        game.next_hand();
+        game.pass(ACT_MS);
+        assert!(!is_away(&game, 1));
+    }
+}
+
+/// What is not allowed is no turn they took.
+#[test]
+fn a_wrong_action_in_ones_turn_does_not_count_as_one() {
+    let mut game = Game::dealt(2, &[]);
+    game.pass(ACT_MS);
+    game.next_hand();
+    game.call();
+    assert_eq!(game.next(), Some(1));
+    game.play(poker_rules::Action::RaiseTo(1));
+    game.pass(ACT_MS);
+    assert!(is_away(&game, 1));
+}

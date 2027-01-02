@@ -44,19 +44,35 @@ pub struct Person {
     pub aside: u64,
     pub bought_in: u64,
     pub buy_ins: u32,
+    /// The buy-in of the game that is played.
+    pub stake: Stake,
     pub place: Option<Place>,
+}
+
+/// What became of the last buy-in. Each game begins with one of everybody who
+/// plays it, which is never the second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stake {
+    /// They have not bought in since this game began.
+    None,
+    /// They have played no hand since.
+    Unplayed,
+    Played,
 }
 
 /// Where somebody sits. All but the seat is of this run alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Place {
     pub seat: Seat,
-    /// How many turns in a row they let pass.
+    /// How many turns they let pass since they last acted in one.
     #[serde(skip)]
     pub missed: u32,
     /// Since when they are away.
     #[serde(skip)]
     pub away_since: Option<u64>,
+    /// How long they have sat here without chips while others could play.
+    #[serde(skip)]
+    pub out_ms: u64,
     /// They left in the middle of a hand: until it is over the seat is theirs.
     #[serde(skip)]
     pub leaves: bool,
@@ -123,6 +139,7 @@ impl Session {
             && seats.len() == self.sitting().count()
             && sum(|person| person.chips) + sum(|person| person.aside) == bought_in
             && bought_in <= u128::from(MOST_CHIPS)
+            && self.people.iter().all(Person::has_what_they_staked)
             && self.level <= LAST_LEVEL
     }
 }
@@ -135,7 +152,16 @@ impl Person {
             aside: 0,
             bought_in: 0,
             buy_ins: 0,
+            stake: Stake::None,
             place: None,
+        }
+    }
+
+    fn has_what_they_staked(&self) -> bool {
+        match self.stake {
+            Stake::None => self.chips == 0,
+            Stake::Unplayed => self.chips > 0,
+            Stake::Played => true,
         }
     }
 
@@ -144,6 +170,10 @@ impl Person {
         self.chips += stack;
         self.bought_in += stack;
         self.buy_ins += 1;
+        self.stake = Stake::Unplayed;
+        if let Some(place) = &mut self.place {
+            place.out_ms = 0;
+        }
     }
 
     /// Won or lost, without a hand that runs. No sum of chips is near the end
@@ -166,6 +196,7 @@ impl Place {
             seat,
             missed: 0,
             away_since: None,
+            out_ms: 0,
             leaves: false,
         }
     }

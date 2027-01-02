@@ -15,10 +15,10 @@ use poker_rules::{Action, Raise, SEATS, Stage};
 use super::support::{Game, Random, choice, deal_next, in_the_hand, number, seat};
 use super::telling::Follower;
 use crate::table::{SEAT_KEPT_MS, TELL_EACH_MS};
-use crate::talk::{Act, Next, Press, State, Turn};
+use crate::talk::{Act, Next, Press, Sitting, State, Turn};
 use model::Model;
 
-const SESSIONS: u64 = if cfg!(debug_assertions) { 30 } else { 1_000 };
+const SESSIONS: u64 = if cfg!(debug_assertions) { 22 } else { 1_000 };
 const STEPS: u64 = if cfg!(debug_assertions) { 250 } else { 600 };
 
 /// How often something happened in all sessions.
@@ -29,6 +29,8 @@ struct Seen {
     refused: u32,
     timeouts: u32,
     lost_seats: u32,
+    out_too_long: u32,
+    blinds_grew: u32,
     bought_in: u32,
     played_again: u32,
     restarts: u32,
@@ -43,6 +45,10 @@ struct Walk {
     /// The turns of before, for presses that come too late.
     old: Vec<Turn>,
     people: u64,
+    /// The file as it was broken last.
+    broken: Vec<u8>,
+    /// The big blind of the last hand.
+    big: u64,
     seen: Seen,
 }
 
@@ -65,6 +71,8 @@ fn whatever_everybody_does_the_game_goes_on_and_the_chips_add_up() {
         refused,
         timeouts,
         lost_seats,
+        out_too_long,
+        blinds_grew,
         bought_in,
         played_again,
         restarts,
@@ -76,6 +84,8 @@ fn whatever_everybody_does_the_game_goes_on_and_the_chips_add_up() {
         refused,
         timeouts,
         lost_seats,
+        out_too_long,
+        blinds_grew,
         bought_in,
         played_again,
         restarts,
@@ -97,10 +107,12 @@ impl Walk {
             ("blinds", choice("20")),
             ("buy-in-again", Value::Toggle(again)),
             ("time-to-act", number(random.between(10, 40))),
+            ("blinds-grow", choice("10")),
         ];
         let mut game = Game::with(&settings);
         game.open(people);
-        let model = Model::new(200, again, &game);
+        let mut model = Model::new(200, again, &game);
+        model.grows_every(Some(600_000));
         let mut walk = Self {
             game,
             model,
@@ -108,6 +120,8 @@ impl Walk {
             followers: BTreeMap::new(),
             old: Vec::new(),
             people,
+            broken: Vec::new(),
+            big: u64::MAX,
             seen,
         };
         walk.model.opens(people);
@@ -225,7 +239,8 @@ impl Walk {
         let (member, act) = (self.game.pages[&page].member, press.act);
         let before = self.game.state();
         self.game.press_for(page, press);
-        let is_heard = self.model.presses(member, press, &before);
+        let did_act = self.game.state().turn != before.turn;
+        let is_heard = self.model.presses(member, press, &before, did_act);
         let after = self.follows(&before);
         self.seen.refused += u32::from(after.seats == before.seats && after.turn == before.turn);
         self.seen.bought_in += u32::from(act == Act::BuyIn && after.session != before.session);
@@ -264,11 +279,25 @@ impl Walk {
             if before.turn.hand != after.turn.hand {
                 self.seen.hands += 1;
                 self.seen.full_tables += u32::from(after.players().len() == SEATS);
-                // All who could play do.
+                // All who could play do, and for the blinds that were told.
                 assert_eq!(after.players(), self.model.could_play);
+                let table = &after.hand.as_ref().expect("it was dealt").seen.table;
+                let told = before.terms.blinds;
+                assert_eq!((table.small_blind, table.big_blind), (told.small, told.big));
+                // Blinds that took all somebody had can have ended it at once,
+                // and then the state is already about the hand after it.
+                if !after.is_over() {
+                    assert_eq!(after.terms, before.terms);
+                }
+                self.seen.blinds_grew += u32::from(told.big > self.big);
+                self.big = told.big;
             }
             if before.seats.len() > after.seats.len() {
                 self.seen.lost_seats += 1;
+                let is_out = |one: &&Sitting| one.out.is_some() && one.away.is_none();
+                let out = before.seats.iter().filter(is_out);
+                let gone = out.filter(|one| after.seats.iter().all(|now| now.seat != one.seat));
+                self.seen.out_too_long += gone.count() as u32;
             }
             if moment == end {
                 return;
@@ -294,10 +323,16 @@ impl Walk {
                 "blinds",
                 choice(["200", "100", "50", "20"][self.random.between(0, 3) as usize]),
             ),
-            _ => (
-                "blinds-grow",
-                choice(["off", "10", "30"][self.random.between(0, 2) as usize]),
-            ),
+            _ => {
+                let minutes = [0, 10, 30][self.random.between(0, 2) as usize];
+                let growth_ms = (minutes > 0).then_some(minutes * 60_000);
+                self.model.grows_every(growth_ms);
+                let minutes = match minutes {
+                    0 => "off".to_owned(),
+                    _ => minutes.to_string(),
+                };
+                ("blinds-grow", choice(&minutes))
+            }
         };
         self.game.set(&[(key, value)]);
         self.follows(&before);
@@ -317,10 +352,7 @@ impl Walk {
         let is_broken = self.random.once_in(4) && self.game.kept().exists();
         if is_broken {
             self.seen.broken += 1;
-            let mut file = std::fs::read(self.game.kept()).expect("it is kept");
-            let at = self.random.between(0, file.len() as u64 - 1) as usize;
-            file[at] ^= 1 << self.random.between(0, 7);
-            std::fs::write(self.game.kept(), file).expect("written");
+            self.breaks_the_file();
         }
         let pages = std::mem::take(&mut self.game.pages);
         if is_broken || self.random.once_in(2) {
@@ -329,7 +361,8 @@ impl Walk {
             self.game.server.restart();
         }
         self.followers.clear();
-        self.model.restarts(self.game.now(), is_broken);
+        let kept = self.game.session();
+        self.model.restarts(self.game.now(), is_broken, &kept);
         // Most of them come back.
         for page in pages.into_values() {
             if !self.random.once_in(4) {
@@ -339,6 +372,19 @@ impl Walk {
         if self.game.pages.is_empty() {
             self.opens(self.people);
         }
+    }
+
+    /// One bit of it. What was broken before, and not written anew since, stays
+    /// as it is: the same bit once more would mend it.
+    fn breaks_the_file(&mut self) {
+        let mut file = std::fs::read(self.game.kept()).expect("it is kept");
+        if file == self.broken {
+            return;
+        }
+        let at = self.random.between(0, file.len() as u64 - 1) as usize;
+        file[at] ^= 1 << self.random.between(0, 7);
+        std::fs::write(self.game.kept(), &file).expect("written");
+        self.broken = file;
     }
 
     fn says_nonsense(&mut self, member: MemberId) {
@@ -353,27 +399,35 @@ impl Walk {
         self.model.is_heard(member);
         let after = self.game.state();
         assert_eq!((&after.seats, &after.hand), (&before.seats, &before.hand));
+        for told in self.game.server.told(page) {
+            assert_eq!(told.terms, before.terms);
+        }
     }
 
-    /// Every page reads what it was told, and the model hears how the hand
-    /// stands.
+    /// Every page reads what it was told, which is how it is now, and the model
+    /// hears how the hand stands.
     fn follows(&mut self, before: &State) -> State {
-        for (id, page) in &mut self.game.pages {
-            let follower = self.followers.entry(*id).or_default();
-            let last = page.told.pop();
-            for state in page.told.drain(..).chain(last.clone()) {
-                follower.follow(&state);
-            }
-            page.told.extend(last.map(without_events));
-        }
         let after = self.game.state();
+        for (id, page) in &mut self.game.pages {
+            // The first is the one it knew already.
+            let known = usize::from(self.followers.contains_key(id));
+            let follower = self.followers.entry(*id).or_default();
+            let last = page.told.last().cloned();
+            for state in page.told.drain(..).skip(known) {
+                follower.follow(&state);
+                assert_eq!(state.terms, after.terms);
+                assert_eq!(state.seats, after.seats);
+                assert_eq!((&state.session, &state.next), (&after.session, &after.next));
+            }
+            page.told.extend(last);
+        }
         self.model.hand_went_on(before, &after);
+        self.model.agrees(&after);
         after
     }
 
     fn holds(&mut self) {
         let state = self.game.state();
-        self.model.agrees(&state);
 
         // No chip appears but by a buy-in, and what somebody wins another
         // loses.
@@ -406,6 +460,10 @@ impl Walk {
                     assert!(ends_by_itself || (one.leaves && state.next == Next::Turn));
                 }
                 None => assert!(is_there || one.leaves, "{one:?}"),
+            }
+            // Nor who is there and has nothing, as long as others play.
+            if let Some(out) = one.out.filter(|out| out.paused_at_ms.is_none()) {
+                assert!(out.end_ms > now && out.end_ms <= now + SEAT_KEPT_MS);
             }
         }
         let room = self.game.server.part().room(self.game.activity);
@@ -454,12 +512,4 @@ impl Walk {
             );
         }
     }
-}
-
-/// What was followed already is not followed again.
-fn without_events(mut state: State) -> State {
-    if let Some(hand) = &mut state.hand {
-        hand.seen.events.clear();
-    }
-    state
 }

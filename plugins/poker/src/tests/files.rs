@@ -9,7 +9,7 @@ use parties_plugin::testing::{TestParty, TestServer};
 
 use super::support::{Game, Poker, deal_next, deck, number, seat};
 use crate::server::{CLEANED_AFTER_MS, name};
-use crate::session::{Person, Session};
+use crate::session::{Person, Session, Stake};
 use crate::table::{PAUSE_MS, SEAT_KEPT_MS};
 use crate::talk::{Act, Next, PokerTalk, Press};
 
@@ -142,6 +142,7 @@ fn a_session_that_cannot_be_read_begins_anew_and_the_log_says_so() {
         unsound(|session| session.people[1].member = 1),
         unsound(|session| session.people[1].place = session.people[0].place.clone()),
         unsound(|session| session.level = 99),
+        unsound(|session| session.people[0].stake = Stake::None),
         unsound(|session| {
             let person = |member| {
                 let mut person = Person::new(member);

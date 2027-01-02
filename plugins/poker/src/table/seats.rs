@@ -4,12 +4,13 @@ use parties_plugin::MemberId;
 use poker_rules::Seat;
 
 use super::Table;
-use crate::session::{MAX_PEOPLE, Person, Place};
+use crate::session::{MAX_PEOPLE, Person, Place, Stake};
+use crate::settings::Settings;
 
 impl Table {
     /// Takes a free seat. Who has chips from before has those, and who has none
-    /// buys in, for the first time or if one may again. Without chips they sit
-    /// there until somebody presses "Play again".
+    /// buys in, for the first time in this game or if one may again. Without
+    /// chips they sit there until somebody presses "Play again".
     pub(super) fn sit_down(&mut self, member: MemberId, seat: Seat) {
         if !self.may_sit_down(member) || self.session.at(seat).is_some() {
             return;
@@ -23,8 +24,7 @@ impl Table {
         let Some(person) = session.person_mut(member) else {
             return;
         };
-        let is_new = person.buy_ins == 0;
-        if person.chips == 0 && (is_new || settings.buy_in_again) {
+        if person.chips == 0 && may_get_chips(person, settings) {
             person.buy_in(settings.stack);
         }
         person.place = Some(Place::new(seat));
@@ -61,17 +61,26 @@ impl Table {
         }
     }
 
-    /// Everybody who sits begins anew with the same stack. What is left of the
-    /// game before, which one of them has won, is put aside and counts. The blinds
-    /// begin anew too: those that ended the last game would end this one at once.
+    /// A new game for the whole session. What everybody has, at the table or
+    /// kept, is put aside and counts for the balance. Who sits buys in, and who
+    /// comes later does so then, whether one may buy in a second time or not: it
+    /// is the first time in this game. Who has just that, a stack of now with
+    /// which they played no hand, keeps it.
+    ///
+    /// The blinds begin anew too: those that ended the last game would end this
+    /// one at once.
     pub(super) fn play_again(&mut self, member: MemberId) {
         if !self.may_play_again(member) {
             return;
         }
         let stack = self.settings.stack;
         for person in &mut self.session.people {
+            if person.stake == Stake::Unplayed && person.chips == stack {
+                continue;
+            }
+            person.aside += std::mem::take(&mut person.chips);
+            person.stake = Stake::None;
             if person.place.is_some() {
-                person.aside += std::mem::take(&mut person.chips);
                 person.buy_in(stack);
             }
         }
@@ -80,13 +89,12 @@ impl Table {
         self.seats_changed();
     }
 
-    /// They opened a page or pressed something.
+    /// They opened a page or pressed something. That is no turn they took.
     pub(super) fn is_here(&mut self, member: MemberId) {
         let person = self.session.person_mut(member);
         let Some(place) = person.and_then(|person| person.place.as_mut()) else {
             return;
         };
-        place.missed = 0;
         if place.away_since.take().is_some() {
             self.news.other = true;
         }
@@ -101,9 +109,15 @@ impl Table {
         }
     }
 
+    /// Who would sit there without chips may do so only while nobody can play,
+    /// to begin a new game. Else the five minutes of their seat would never be
+    /// over: they could take it again and again.
     pub(super) fn may_sit_down(&self, member: MemberId) -> bool {
         let may_come = match self.session.person(member) {
-            Some(person) => person.place.is_none(),
+            Some(person) => {
+                let has_chips = person.chips > 0 || may_get_chips(person, &self.settings);
+                person.place.is_none() && (has_chips || !self.clock.runs)
+            }
             None => self.session.people.len() < MAX_PEOPLE,
         };
         may_come && self.session.sitting().count() < poker_rules::SEATS
@@ -123,6 +137,9 @@ impl Table {
     }
 
     /// Nobody can buy in a second time, and of those who sit no two have chips.
+    /// Chips of somebody who left do not count: they may never come back, and the
+    /// table would stand still.
+    ///
     /// Somebody new may still sit down and play on. It is never so in a hand that
     /// runs: two at least have chips from before it, and sit until it is over.
     pub(super) fn is_game_over(&self) -> bool {
@@ -138,4 +155,9 @@ impl Table {
         self.news.other = true;
         self.is_unsaved = true;
     }
+}
+
+/// Whether somebody who has no chips gets some when they sit down.
+fn may_get_chips(person: &Person, settings: &Settings) -> bool {
+    person.stake == Stake::None || settings.buy_in_again
 }

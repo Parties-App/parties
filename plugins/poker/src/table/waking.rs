@@ -3,10 +3,11 @@
 use std::fmt;
 
 use parties_plugin::MemberId;
-use parties_plugin::text::timed;
+use parties_plugin::text::{Timed, timed};
 use poker_rules::{BadRandomness, Deck, SetupError};
 
-use super::{PAUSE_MS, SEAT_KEPT_MS, TELL_EACH_MS, Table};
+use super::{Clock, PAUSE_MS, SEAT_KEPT_MS, TELL_EACH_MS, Table};
+use crate::session::{Person, Place};
 
 /// Why a hand did not start. It is tried again after [`PAUSE_MS`].
 #[derive(Debug)]
@@ -33,7 +34,7 @@ enum Due {
     Turn,
     /// The end of a hand was shown.
     Shown,
-    /// Somebody was away for too long.
+    /// Somebody was away or without chips for too long.
     Seat(MemberId),
     /// The next hand starts.
     Hand,
@@ -58,11 +59,11 @@ impl Table {
                 }
                 Due::Seat(member) => table.leave(member, now),
                 Due::Hand => {
-                    table.next_hand = None;
                     let dealt = match shuffle() {
                         Ok(deck) => table.deal(&deck, now).map_err(NotDealt::Setup),
                         Err(error) => Err(NotDealt::Deck(error)),
                     };
+                    table.next_hand = None;
                     if let Err(error) = dealt {
                         done = Err(error);
                     }
@@ -98,16 +99,45 @@ impl Table {
         starts.then_some(Due::Hand)
     }
 
-    /// Who is away, and until when their seat is kept.
+    /// Whose seat is kept, and until when: who is away, and who has no chips.
     fn seats_kept(&self) -> impl Iterator<Item = (MemberId, u64)> {
-        self.session
-            .sitting()
-            .filter(|(_, place)| !place.leaves)
-            .filter_map(|(person, place)| Some((person.member, place.away_since? + SEAT_KEPT_MS)))
+        let sitting = self.session.sitting();
+        let sitting = sitting.filter(|(_, place)| !place.leaves);
+        sitting.filter_map(|(person, place)| {
+            let away = place.away_since.map(|since| since + SEAT_KEPT_MS);
+            // One that stands still can be over already.
+            let out = self.out(person, place);
+            let out = out.filter(|time| self.clock.runs || time.end_ms <= self.clock.at);
+            let until = away.into_iter().chain(out.map(|time| time.end_ms)).min()?;
+            Some((person.member, until))
+        })
+    }
+
+    /// For how long the seat of somebody without chips is kept. None when they
+    /// have some. What they bet in a hand that runs is theirs until it is over.
+    pub(super) fn out(&self, person: &Person, place: &Place) -> Option<Timed> {
+        let start = self.clock.at.saturating_sub(place.out_ms);
+        let time = timed(start, start + SEAT_KEPT_MS);
+        (person.chips == 0).then(|| self.clock.reckon(time))
+    }
+
+    /// Counts the time up to now, if it runs.
+    pub(super) fn count_time(&mut self, now: u64) {
+        let passed = now.saturating_sub(self.clock.at);
+        self.clock.at += passed;
+        if !self.clock.runs {
+            return;
+        }
+        self.session.level_ms += passed;
+        for person in &mut self.session.people {
+            if let Some(place) = person.place.as_mut().filter(|_| person.chips == 0) {
+                place.out_ms += passed;
+            }
+        }
     }
 
     /// Two who can play have a hand before them, and fewer have none. The time
-    /// of the blinds runs with it.
+    /// runs with it.
     pub(super) fn plan(&mut self, now: u64) {
         let can_play = self
             .session
@@ -123,7 +153,17 @@ impl Table {
             self.next_hand = Some(timed(now, start));
             self.news.other = true;
         }
-        let runs = self.hand_runs() || self.next_hand.is_some();
-        self.counted_to = runs.then_some(now);
+        self.clock.runs = self.hand_runs() || self.next_hand.is_some();
+    }
+}
+
+impl Clock {
+    /// A time that was reckoned from `at` stands still with this one.
+    pub(super) fn reckon(&self, time: Timed) -> Timed {
+        if self.runs {
+            time
+        } else {
+            time.paused_at(self.at)
+        }
     }
 }

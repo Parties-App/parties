@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 use parties_plugin::server::Value;
 use parties_plugin::testing::{TestParty, TestServer};
 use parties_plugin::{ActivityId, MemberId, ViewId};
-use poker_rules::{Action, BadRandomness, Card, Deck, Event, Rank, Seat, Stage, Suit};
+use poker_rules::{Action, BadRandomness, Card, Deck, Event, Raise, Rank, Seat, Stage, Suit};
 
 use crate::server::{Dealer, PRESSES_MS, Server, name};
 use crate::session::Session;
@@ -290,6 +290,19 @@ impl Game {
         }
     }
 
+    /// Everybody bets all they have in this hand or the next, or calls it.
+    pub fn all_in(&mut self) {
+        if !self.runs() {
+            self.next_hand();
+        }
+        while let Some(Stage::Next(choices)) = self.state().hand.map(|hand| hand.seen.table.stage) {
+            self.play(match choices.raise {
+                Raise::Between { most: to, .. } | Raise::AllIn { to } => Action::RaiseTo(to),
+                Raise::No => Action::Call,
+            });
+        }
+    }
+
     pub fn pass(&mut self, ms: u64) {
         self.server.pass(ms);
         self.listen();
@@ -325,7 +338,7 @@ impl Game {
     /// What somebody is told who knows nothing: as it is at this moment.
     pub fn state_of(&self, member: MemberId) -> State {
         let room = self.server.part().room(self.activity).expect("the table");
-        room.table.telling(self.now()).to(member)
+        room.table.telling().to(member)
     }
 
     /// As a stranger sees it.

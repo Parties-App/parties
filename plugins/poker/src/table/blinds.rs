@@ -7,64 +7,81 @@
 
 use parties_plugin::text::timed;
 
-use super::Table;
+use super::{PAUSE_MS, Table};
 use crate::settings::LAST_LEVEL;
 use crate::talk::{Blinds, Growth};
 
-impl Table {
-    /// Counts the time up to now, if it runs.
-    pub(super) fn count_time(&mut self, now: u64) {
-        if let Some(from) = self.counted_to {
-            self.session.level_ms += now.saturating_sub(from);
-            self.counted_to = Some(now);
-        }
-    }
+/// Where the blinds are.
+struct Step {
+    level: u32,
+    /// How much of [`Session::level_ms`](crate::session::Session) belongs to
+    /// the steps before this one.
+    passed_ms: u64,
+}
 
-    /// Before a hand is dealt.
+impl Table {
+    /// Before a hand is dealt whose time has come.
     pub(super) fn grow_blinds(&mut self) {
-        let Some(growth_ms) = self.settings.growth_ms else {
-            self.session.level = 0;
-            self.session.level_ms = 0;
-            return;
-        };
-        if self.session.level_ms >= growth_ms && self.session.level < LAST_LEVEL {
-            self.session.level += 1;
-            self.session.level_ms %= growth_ms;
-        }
+        let Step { level, passed_ms } = self.next_step();
+        let session = &mut self.session;
+        session.level = level;
+        session.level_ms = session.level_ms.saturating_sub(passed_ms);
     }
 
     /// Those of the hand that runs, or else of the next one.
     pub(super) fn blinds(&self) -> Blinds {
         let playing = self.playing.as_ref().filter(|_| self.hand_runs());
         playing.map_or_else(
-            || self.settings.blinds(self.level()),
+            || self.settings.blinds(self.next_step().level),
             |playing| playing.blinds,
         )
     }
 
-    pub(super) fn growth(&self, now: u64) -> Option<Growth> {
+    /// When those grow that [`Self::blinds`] gives.
+    pub(super) fn growth(&self) -> Option<Growth> {
         let growth_ms = self.settings.growth_ms?;
-        if self.session.level >= LAST_LEVEL {
+        let Step { level, passed_ms } = if self.hand_runs() {
+            let level = self.session.level;
+            Step {
+                level,
+                passed_ms: 0,
+            }
+        } else {
+            self.next_step()
+        };
+        if level >= LAST_LEVEL {
             return None;
         }
-        // When it was longer than that, it is over: the next hand has them.
-        let played = self.session.level_ms.min(growth_ms);
-        let start = now.saturating_sub(played);
-        let time = timed(start, start + growth_ms);
+        let start = (self.clock.at + passed_ms).saturating_sub(self.session.level_ms);
         Some(Growth {
-            to: self.settings.blinds(self.session.level + 1),
-            time: match self.counted_to {
-                Some(_) => time,
-                None => time.paused_at(now),
-            },
+            to: self.settings.blinds(level + 1),
+            time: self.clock.reckon(timed(start, start + growth_ms)),
         })
     }
 
-    /// Blinds that do not grow any more are those of the settings.
-    fn level(&self) -> u32 {
-        match self.settings.growth_ms {
-            Some(_) => self.session.level,
-            None => 0,
+    /// Where the next hand will be.
+    fn next_step(&self) -> Step {
+        let Some(growth_ms) = self.settings.growth_ms else {
+            return Step {
+                level: 0,
+                passed_ms: self.session.level_ms,
+            };
+        };
+        // Counted to the moment for which it was planned, also when it is dealt
+        // a little later: pages were told its blinds by then.
+        let start = self.next_hand.map(|time| time.end_ms);
+        let start = start.unwrap_or(self.clock.at + PAUSE_MS);
+        let played = (self.session.level_ms + start).saturating_sub(self.clock.at);
+        let level = self.session.level;
+        if played < growth_ms || level >= LAST_LEVEL {
+            return Step {
+                level,
+                passed_ms: 0,
+            };
+        }
+        Step {
+            level: level + 1,
+            passed_ms: played - played % growth_ms,
         }
     }
 }

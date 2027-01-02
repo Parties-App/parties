@@ -61,12 +61,13 @@ impl Table {
     /// hand since everybody was told. That never waits for anything
     /// ([`Self::is_news_due`]), so a page that was opened just now is not told of
     /// what it did not see.
-    pub fn telling(&self, now: u64) -> Telling<'_> {
+    /// It says the same whenever it is asked, until something happens.
+    pub fn telling(&self) -> Telling<'_> {
         let happened = &self.news.happened;
         Telling {
             table: self,
             happened: happened.clone(),
-            to_a_watcher: self.state(happened, now),
+            to_a_watcher: self.state(happened),
         }
     }
 
@@ -77,7 +78,7 @@ impl Table {
     }
 
     /// For somebody who watches, and may press nothing.
-    fn state(&self, happened: &Happened, now: u64) -> State {
+    fn state(&self, happened: &Happened) -> State {
         State {
             turn: self.turn(),
             seats: self.seats(),
@@ -91,7 +92,7 @@ impl Table {
                 stack: self.settings.stack,
                 buy_in_again: self.settings.buy_in_again,
                 blinds: self.blinds(),
-                growth: self.growth(now),
+                growth: self.growth(),
             },
             session: SessionState {
                 since_ms: self.session.since_ms,
@@ -116,6 +117,7 @@ impl Table {
                 kept: timed(since, since + SEAT_KEPT_MS),
                 has_page: self.pages.values().any(|member| *member == person.member),
             }),
+            out: self.out(person, place),
             leaves: place.leaves,
         };
         let mut seats: Vec<_> = self.session.sitting().map(sitting).collect();
@@ -159,5 +161,6 @@ fn balance(person: &Person) -> Balance {
         member: person.member,
         chips: person.balance(),
         buy_ins: person.buy_ins,
+        bought_in: person.bought_in,
     }
 }

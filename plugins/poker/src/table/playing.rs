@@ -5,7 +5,7 @@ use parties_plugin::text::{Timed, timed};
 use poker_rules::{Action, Deck, Event, Hand, Happened, Seat, Setup, SetupError, Viewer};
 
 use super::{EACH_POT_MS, EACH_STREET_MS, MISSED_TURNS, PAUSE_MS, Table};
-use crate::session::Session;
+use crate::session::{Session, Stake};
 use crate::talk::{Blinds, Player, Turn};
 
 /// A hand, until its end was shown. Secret, as the [`Hand`] in it.
@@ -97,19 +97,33 @@ impl Table {
         Ok(())
     }
 
-    /// Somebody acts. What is not allowed changes nothing.
-    pub(super) fn play(&mut self, member: MemberId, action: Action, now: u64) {
+    /// Somebody acts in their turn. What they let pass before is forgotten, if
+    /// they may do this.
+    pub(super) fn act(&mut self, member: MemberId, action: Action, now: u64) {
+        if self.play(member, action, now)
+            && let Some(person) = self.session.person_mut(member)
+            && let Some(place) = &mut person.place
+        {
+            place.missed = 0;
+        }
+    }
+
+    /// Does this for somebody, and says whether it was allowed. What is not
+    /// changes nothing.
+    fn play(&mut self, member: MemberId, action: Action, now: u64) -> bool {
         let Some(playing) = &mut self.playing else {
-            return;
+            return false;
         };
         let Viewer::Seat(seat) = playing.viewer(member) else {
-            return;
+            return false;
         };
-        if let Ok(happened) = playing.hand.act(seat, action) {
-            self.turns += 1;
-            self.goes_on(happened, now);
-            self.fold_for_who_left(now);
-        }
+        let Ok(happened) = playing.hand.act(seat, action) else {
+            return false;
+        };
+        self.turns += 1;
+        self.goes_on(happened, now);
+        self.fold_for_who_left(now);
+        true
     }
 
     /// The time of whoever is next is over.
@@ -192,6 +206,7 @@ fn settle(session: &mut Session, playing: &Playing) {
         let person = member.and_then(|member| session.person_mut(member));
         if let Some(person) = person {
             person.chips = chips;
+            person.stake = Stake::Played;
             person.place.take_if(|place| place.leaves);
         }
     }

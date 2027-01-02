@@ -209,3 +209,106 @@ fn who_presses_all_the_time_is_not_listened_to() {
     game.press(4, Act::SitDown(seat(7)));
     assert!(game.sitting(4).is_some());
 }
+
+/// Ten pages are one person, and so are two tables.
+#[test]
+fn who_presses_on_many_pages_is_heard_as_often_as_on_one() {
+    let mut game = Game::of(2, &[]);
+    let _ = game.server.party().clone().channel(2, "Kitchen", true);
+    let second = game.server.start_activity(2, 1).expect("another channel");
+    let tables = [game.activity, second];
+    let pages: Vec<_> = (0..10)
+        .map(|page| game.server.open(tables[page % 2], 7))
+        .collect();
+    let answers = |game: &mut Game| -> usize {
+        let told = pages.iter().map(|page| game.server.told(*page).len());
+        told.sum()
+    };
+    answers(&mut game);
+    for round in 0..5 {
+        for page in &pages {
+            let seen = Turn {
+                hand: round,
+                number: 0,
+            };
+            let press = Press {
+                seen,
+                stack: 0,
+                act: Act::Back,
+            };
+            game.server.say(*page, &press);
+        }
+    }
+    assert_eq!(answers(&mut game), MAX_PRESSES as usize);
+    // The others are heard all the while.
+    let page = game.open(8);
+    let before = game.pages[&page].told.len();
+    game.press(8, Act::Back);
+    assert_eq!(game.pages[&page].told.len(), before + 1);
+}
+
+#[test]
+fn what_is_no_message_counts_as_a_press() {
+    let mut game = Game::dealt(2, &[]);
+    // They sat down with one.
+    game.pass(PRESSES_MS);
+    let page = game.pages_of(1)[0];
+    for _ in 0..3 * MAX_PRESSES {
+        game.server.say_bytes(page, &[0xFF; 9]);
+    }
+    assert_eq!(game.server.told(page).len(), MAX_PRESSES as usize);
+    // They used up all they have, and not even this is heard.
+    game.press(1, Act::Play(Action::Fold));
+    assert!(game.runs());
+    game.pass(PRESSES_MS);
+    game.press(1, Act::Play(Action::Fold));
+    assert!(!game.runs());
+}
+
+/// What the page showed was a game that is over, and this is the same one.
+#[test]
+fn play_again_counts_only_for_the_game_the_page_showed() {
+    let mut game = Game::dealt(2, &[("buy-in-again", Value::Toggle(false))]);
+    let out = loop {
+        game.rest();
+        let old = game.state().turn;
+        game.raise(2_000);
+        game.call();
+        if let Some(out) = [1, 2].into_iter().find(|member| game.chips(*member) == 0) {
+            let earlier = Turn {
+                hand: old.hand - 1,
+                ..old
+            };
+            is_ignored(&mut game, out, earlier, Act::PlayAgain);
+            break out;
+        }
+        game.next_hand();
+    };
+    let (page, seen) = (game.pages_of(out)[0], game.state().turn);
+    let before = game.state();
+    let act = Act::PlayAgain;
+    game.press_for(
+        page,
+        Press {
+            seen,
+            stack: 500,
+            act,
+        },
+    );
+    assert_eq!(game.state(), before);
+
+    // Nobody begins a game alone.
+    game.press(3 - out, Act::Leave);
+    assert!(!game.state_of(out).you.play_again);
+    is_ignored(&mut game, out, seen, act);
+    game.sit(3 - out, 5);
+    game.press_for(
+        page,
+        Press {
+            seen,
+            stack: 2_000,
+            act,
+        },
+    );
+    assert_eq!(game.chips(out), 2_000);
+}

@@ -83,6 +83,9 @@ pub struct Sitting {
     pub chips: u64,
     /// None for who is there.
     pub away: Option<Away>,
+    /// For whoever has no chips: how long the seat is kept for them. It stands
+    /// still while nobody can play.
+    pub out: Option<Timed>,
     /// Gets up when the hand lets them.
     pub leaves: bool,
 }
@@ -130,13 +133,14 @@ pub enum Next {
     Game,
 }
 
-/// For what one plays.
+/// For what one plays. It counts for whoever buys in from now on: those who
+/// did before may have got another number of chips ([`Balance::bought_in`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terms {
     /// What a buy-in brings.
     pub stack: u64,
     pub buy_in_again: bool,
-    /// Of the hand that runs, or else of the next one.
+    /// Of the hand that runs, and between two hands of the next one.
     pub blinds: Blinds,
     /// None when they do not grow, or not any more.
     pub growth: Option<Growth>,
@@ -148,8 +152,8 @@ pub struct Blinds {
     pub big: u64,
 }
 
-/// The first hand after this time has these blinds. The time stands still
-/// while nobody can play.
+/// The first hand that is dealt after this time has these blinds: one that runs
+/// longer than that keeps its own. The time stands still while nobody can play.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Growth {
     pub to: Blinds,
@@ -173,6 +177,8 @@ pub struct Balance {
     pub chips: i64,
     /// How often they bought in.
     pub buy_ins: u32,
+    /// How many chips they got for it, all together.
+    pub bought_in: u64,
 }
 
 /// Who has the page open and does not sit.

@@ -1,0 +1,30 @@
+[package]
+name = "parties-pack"
+description = "Makes the package of a plugin: compiles both parts, makes a component of the client part, collects the licences of what is in them, and packs it all with the texts and the pictures (docs/architecture/21-plugins.md, sections 3 and 9)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The package, its rules and the manifest.
+parties-plugin-api = { path = "../../crates/parties-plugin-api" }
+# The licences of what is compiled in, found as those of our own programs.
+parties-release = { path = "../parties-release" }
+# What cargo says it built (MIT OR Apache-2.0).
+serde_json = { version = "1", default-features = false, features = ["std"] }
+# Typed errors (MIT OR Apache-2.0).
+thiserror = { version = "2", default-features = false, features = ["std"] }
+# Makes a component of the module the compiler gives for the client part (MIT,
+# one of three licences to choose from), in the version line of wasmtime 48.
+wit-component = { version = "0.254", default-features = false }
+
+[dev-dependencies]
+# Reads the licences out of a package (MIT OR Apache-2.0).
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# A folder per test.
+tempfile = "3"

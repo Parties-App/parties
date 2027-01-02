@@ -1,0 +1,7 @@
+/// Of the random numbers of WASI 0.3, the one function the SDK calls.
+package wasi:random@0.3.0;
+
+interface random {
+  /// At most so many bytes, and one at least, of the random numbers of the system.
+  get-random-bytes: func(max-len: u64) -> list<u8>;
+}

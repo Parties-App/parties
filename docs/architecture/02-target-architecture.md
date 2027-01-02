@@ -72,7 +72,7 @@ crates/
   parties-resources-build/ for build scripts: version and icon of a Windows executable
   parties-crash/           crash reports: what is caught, what a report holds, sending it
   parties-update/          signed releases: manifest, channels, download, installer package
-  parties-plugin-api/      plugins without running them: their interface, manifest, package and parts; `parties-pack`, which makes a package
+  parties-plugin-api/      plugins without running them: their interface, manifest, package and parts
   parties-plugin-host/     runs plugins in their sandbox; the only crate that names wasmtime
   parties-server/          server library: admission, world state, SFU, storage, audit
   parties-testkit/         headless bot client, impairment socket, fixtures
@@ -81,6 +81,7 @@ apps/
   parties-desktop/         Windows and macOS executable; a beta for Linux
   parties-setup/           Windows installer and uninstaller of the client
   parties-release/         release command: installer build, release key, update manifests, licence notices
+  parties-pack/            compiles a plugin and makes its package
   parties-ios/             the iOS executable, and the scripts that build it, bundle it, sign it and archive it; no Xcode project
   parties-android/         library for Android plus the Gradle host project; a workspace of its own (document 20, section 4)
   parties-serverd/         server executable (`parties-server`)
@@ -115,6 +116,7 @@ xtask/                     packaging of the other products, iOS archive, schema 
 | `parties-update` | ed25519-dalek, sha2, flate2, semver; `ureq` behind the feature `https`; rustix on Linux | Forbidden | What a release is, shared by the client, its installer, the release command and Depot, the service the updates come from, which has a repository of its own ([17](17-depot.md)). Depends on no workspace crate. Decision D-17 |
 | `parties-plugin-api` | `parties-proto`; toml and its toml_parser, fluent-syntax, intl_pluralrules, unic-langid, semver, flate2, sha2, wasmparser | Forbidden | What a package of a plugin may be, for the server that installs it and the client that fetches parts of it, how its texts are put together, and what a page may be and how two of them differ; no runtime and no network. Used by `parties-server`, by `parties-core` and, for what a plugin asks for in words, by `partiesctl`. Decision D-56, [21](21-plugins.md) sections 3 and 16 |
 | `parties-plugin-host` | `parties-plugin-api`, `parties-proto`; wasmtime, wasmtime-wasi and wasmtime-wasi-http 48, tokio, fs4, async-trait, bytes, futures-util, thread-priority; for the network of a plugin hyper with http, http-body and http-body-util, rustls with tokio-rustls and rustls-native-certs, socket2, if-addrs | Forbidden | Feature `server`, the server part of a plugin: compiling to machine code, its run, its folder, its network and its limits ([21](21-plugins.md) section 4). It runs inside `parties-server`. What the server knows and does is behind the trait `World`. Feature `client`, the client part: compiling, an instance for each page, and its pages, checked and compared (section 5); it needs `parties-plugin-api`, `parties-proto`, wasmtime, tokio and thread-priority of these. Used by `parties-server` and `parties-core`; the tests of `parties-crash` run a plugin with it, to see which of the two hears of a fault |
+| `parties-pack` | `parties-plugin-api`, `parties-release`; wit-component 0.254, serde_json | Forbidden | For whoever writes a plugin: compiles it, makes its package and the licences in it. Not shipped; the tests of `parties-plugin-host` build a plugin with it. [21](21-plugins.md) section 9 |
 | `parties-crash` | crash-handler, ureq, rustls, serde_json, windows-sys, libc, mach2 | Allowed (the handler of a crash, the walk over the stack, what the system says of its modules) | What went wrong and what of it is sent. Used by `parties-video`, `parties-ui`, `parties-desktop` and `parties-serverd`; depends on no workspace crate but in its tests, and knows no window. Decision D-48, [11](11-quality-and-release.md) section 8 |
 | `parties-server` | transport, proto, perm, identity, media, `parties-plugin-api`, `parties-plugin-host` (feature `server`), rusqlite | Forbidden | |
 | `parties-testkit` | core, server, transport, media; quinn and rustls for the transport spike | Forbidden | Names the QUIC library next to `parties-transport` to choose the congestion controller and read the connection's statistics, until that crate exposes both (decision D-02) |

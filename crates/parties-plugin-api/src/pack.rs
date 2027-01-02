@@ -1,6 +1,8 @@
 //! A package out of a folder: for whoever writes a plugin, and for the tests
 //! of what reads one.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,6 +32,9 @@ pub enum PackError {
     /// There are more files than a package can have.
     #[error("the folder has more than {MAX_PACKAGE_FILES} files")]
     TooManyFiles,
+    /// The folder has a file that was given beside it, too.
+    #[error("the folder has {0} already")]
+    Twice(String),
     /// The files are larger together than those of any package.
     #[error("the folder has more than {MAX_UNPACKED_LEN} bytes in its files")]
     TooLarge,
@@ -46,20 +51,42 @@ pub enum PackError {
 ///
 /// A [`PackError`] with the first thing that is wrong.
 pub fn pack(folder: &Path) -> Result<(Vec<u8>, Package), PackError> {
-    let mut files = Vec::new();
-    collect(folder, "", &mut files)?;
-    files.sort_unstable();
+    pack_with(folder, &[])
+}
+
+/// The same with files that are `given` beside the folder, by their names in
+/// the package: what a program made a moment ago.
+///
+/// # Errors
+///
+/// A [`PackError`] with the first thing that is wrong.
+pub fn pack_with(folder: &Path, given: &[(&str, &[u8])]) -> Result<(Vec<u8>, Package), PackError> {
+    let mut names = Vec::new();
+    collect(folder, "", &mut names)?;
+    let mut files: BTreeMap<&str, Option<&[u8]>> =
+        names.iter().map(|name| (name.as_str(), None)).collect();
+    for (name, contents) in given {
+        if files.insert(name, Some(contents)).is_some() {
+            return Err(PackError::Twice((*name).to_owned()));
+        }
+    }
     let mut writer = Writer::default();
     let mut left = MAX_UNPACKED_LEN as u64;
-    for name in &files {
+    for (name, given) in files {
         let path = folder.join(name);
         let unread = |error| PackError::Read {
             path: path.clone(),
             error,
         };
-        let len = fs::metadata(&path).map_err(unread)?.len();
+        let len = match given {
+            Some(contents) => contents.len() as u64,
+            None => fs::metadata(&path).map_err(unread)?.len(),
+        };
         left = left.checked_sub(len).ok_or(PackError::TooLarge)?;
-        let contents = fs::read(&path).map_err(unread)?;
+        let contents = match given {
+            Some(contents) => Cow::Borrowed(contents),
+            None => Cow::Owned(fs::read(&path).map_err(unread)?),
+        };
         writer.compress(name, &contents).map_err(unread)?;
     }
     let bytes = writer.finish();

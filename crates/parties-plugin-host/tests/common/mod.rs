@@ -209,7 +209,8 @@ impl Escape {
                 () = tokio::time::sleep(FOREVER) => panic!("no answer"),
             };
             match next {
-                Done::Sent { views, text } => {
+                Done::Sent { views, data } => {
+                    let text = String::from_utf8(data).expect("the plugin writes text");
                     for view in views {
                         self.answers.entry(view).or_default().push(text.clone());
                     }

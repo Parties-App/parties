@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use parties_proto::limits::{
-    MAX_ACTIVITY_STATUS_CHARS, MAX_PAGE_PICTURE_NAME, MAX_PLUGIN_TEXT_ARGUMENTS,
-    MAX_PLUGIN_TEXT_KEY_CHARS,
+    MAX_ACTIVITY_STATUS_CHARS, MAX_PAGE_PICTURE_LEN, MAX_PAGE_PICTURE_NAME, MAX_PAGE_PICTURE_SIDE,
+    MAX_PLUGIN_TEXT_ARGUMENTS, MAX_PLUGIN_TEXT_KEY_CHARS,
 };
 use parties_proto::plugins::check_status;
 use parties_proto::v2::plugin_argument::Value;
@@ -243,7 +243,7 @@ fn what_is_no_picture_is_refused() {
     let refused = [
         ("a", b"GIF89a".to_vec()),
         ("a", b"\x89PNG\r\n\x1a\n".to_vec()),
-        ("a", png(MAX_PICTURE_SIDE + 1, 100)),
+        ("a", png(MAX_PAGE_PICTURE_SIDE + 1, 100)),
         ("a", png(0, 100)),
         ("a", png(8, MAX_PAGE_PICTURE_LEN + 1)),
         ("", png(8, 100)),

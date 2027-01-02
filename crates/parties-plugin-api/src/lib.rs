@@ -11,7 +11,8 @@
 //! - [`Texts`] are the languages of a plugin, and put its messages together;
 //! - [`page`] is a page as a client draws it, with the rules it is held to and
 //!   what differs from the one before;
-//! - [`pack`] makes a package of a folder, for the program `parties-pack`.
+//! - [`pack`] makes a package of a folder, for the program
+//!   `parties-pack` (`apps/parties-pack`).
 //!
 //! The server installs with this crate and the client reads parts with it, so
 //! no rule is written twice. It runs nothing, connects to nothing and, except
@@ -23,7 +24,6 @@
 mod archive;
 mod component;
 mod cost;
-mod device;
 mod fault;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;

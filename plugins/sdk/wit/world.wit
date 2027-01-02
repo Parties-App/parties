@@ -1,0 +1,9 @@
+package parties:sdk;
+
+/// A server part with what the SDK needs of WASI 0.3. What a plugin does not use of it is not imported.
+world server {
+  include parties:plugin/server-part@1.0.0;
+
+  import wasi:clocks/monotonic-clock@0.3.0;
+  import wasi:random/random@0.3.0;
+}

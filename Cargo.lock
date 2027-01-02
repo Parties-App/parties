@@ -4859,6 +4859,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "parties-pack"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "parties-plugin-api",
+ "parties-release",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "wit-component",
+]
+
+[[package]]
 name = "parties-perm"
 version = "0.0.0"
 dependencies = [
@@ -4921,6 +4934,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "if-addrs",
+ "parties-pack",
  "parties-plugin-api",
  "parties-proto",
  "proptest",

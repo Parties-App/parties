@@ -243,8 +243,13 @@ jobs:
         id: rules
         run: |
           {
-            cargo clippy --manifest-path plugins/Cargo.toml -p poker-rules --all-targets --locked -- -D warnings
-            cargo test --manifest-path plugins/Cargo.toml -p poker-rules --locked --no-fail-fast
+            ours=(--manifest-path plugins/Cargo.toml --locked -p poker-rules -p parties-plugin -p bell)
+            cargo clippy "${ours[@]}" --all-targets -- -D warnings
+            # What is compiled for the sandbox alone.
+            for target in wasm32-wasip2 wasm32-unknown-unknown; do
+              cargo clippy "${ours[@]}" --target "$target" -- -D warnings
+            done
+            cargo test "${ours[@]}" --no-fail-fast
           } 2>&1 | tee -a "$RUNNER_TEMP/test.log"
       - name: Room after the tests
         if: ${{ !cancelled() }}

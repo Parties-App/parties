@@ -52,6 +52,12 @@ pub const PAGE_PICTURE_PART_LEN: usize = 16 * 1024;
 /// The largest picture of an activity, in bytes.
 pub const MAX_PAGE_PICTURE_LEN: usize = 512 * 1024;
 
+/// The most pixels on a side of it.
+pub const MAX_PAGE_PICTURE_SIDE: u32 = 1024;
+
+/// The most bytes of the pictures of all activities of a plugin.
+pub const MAX_PAGE_PICTURES_LEN: usize = 32 * 1024 * 1024;
+
 /// The most characters of its name.
 pub const MAX_PAGE_PICTURE_NAME: usize = 128;
 

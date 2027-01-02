@@ -6,14 +6,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parties_plugin_api::limits::MAX_ACTIVITIES;
-use parties_proto::picture;
-use parties_proto::plugins::page::check_picture_name;
+use parties_proto::plugins::page::{check_picture_name, is_picture};
 use parties_proto::prost::Message as _;
 
 use crate::bucket::Bucket;
 use crate::limits::{
-    MAX_PAGE_PICTURE_LEN, MAX_PAGE_PICTURES, MAX_PICTURE_SIDE, MAX_PICTURES_LEN, PICTURES_A_SECOND,
-    PICTURES_AT_ONCE, STATUS_EVERY, STATUS_LEN_A_SECOND, STATUS_LEN_AT_ONCE, STATUS_OVERHEAD,
+    MAX_PAGE_PICTURES, MAX_PAGE_PICTURES_LEN, PICTURES_A_SECOND, PICTURES_AT_ONCE, STATUS_EVERY,
+    STATUS_LEN_A_SECOND, STATUS_LEN_AT_ONCE, STATUS_OVERHEAD,
 };
 use crate::memory::Memory;
 use crate::world::{ActivityId, ActivityStatus, ViewId};
@@ -206,16 +205,13 @@ impl Stage {
             self.release(before.unwrap_or(0));
             return Ok(());
         }
-        if check_picture_name(name).is_err()
-            || data.len() > MAX_PAGE_PICTURE_LEN
-            || !has_allowed_size(data)
-        {
+        if check_picture_name(name).is_err() || !is_picture(data) {
             return Err(PictureRefused::Invalid);
         }
         let is_new = before.is_none();
         let after = self.pictures - before.unwrap_or(0) + data.len();
         let too_many = is_new && activity.pictures.len() >= MAX_PAGE_PICTURES;
-        if too_many || after > MAX_PICTURES_LEN {
+        if too_many || after > MAX_PAGE_PICTURES_LEN {
             return Err(PictureRefused::TooMany);
         }
         if !self.memory.take(data.len()) {
@@ -245,14 +241,6 @@ fn cost(waiting: &Waiting) -> f64 {
     let len = line.map_or(0, ActivityStatus::encoded_len);
     let len = u32::try_from(len).unwrap_or(u32::MAX);
     f64::from(len) + f64::from(STATUS_OVERHEAD)
-}
-
-fn has_allowed_size(data: &[u8]) -> bool {
-    let size = picture::png_size(data)
-        .or_else(|| picture::webp_size(data))
-        .or_else(|| picture::jpeg_size(data));
-    let allowed = 1..=MAX_PICTURE_SIDE;
-    size.is_some_and(|(width, height)| allowed.contains(&width) && allowed.contains(&height))
 }
 
 #[cfg(test)]

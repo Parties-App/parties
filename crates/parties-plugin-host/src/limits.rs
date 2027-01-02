@@ -5,12 +5,13 @@
 use std::time::Duration;
 
 use parties_plugin_api::limits::MAX_CONNECTIONS;
-pub use parties_plugin_api::limits::MAX_PAGE_MEMORY_MB;
+pub use parties_plugin_api::limits::{ANSWERING, MAX_PAGE_MEMORY_MB};
 // The clients hold these as well: messages of a page to its plugin and back,
 // and pictures.
 pub use parties_proto::limits::{
     MAX_PAGE_LEN, MAX_PAGE_MESSAGE_LEN, MAX_PAGE_MESSAGES, MAX_PAGE_PICTURE_LEN,
-    MAX_PAGE_PICTURE_NAME, MAX_PAGE_PICTURES, MAX_PAGE_REQUEST_LEN,
+    MAX_PAGE_PICTURE_NAME, MAX_PAGE_PICTURE_SIDE, MAX_PAGE_PICTURES, MAX_PAGE_PICTURES_LEN,
+    MAX_PAGE_REQUEST_LEN,
 };
 
 const KIB: usize = 1024;
@@ -306,10 +307,6 @@ pub const STATUS_OVERHEAD: u32 = 64;
 pub const MAX_STARTS: usize = 10;
 /// See [`MAX_STARTS`].
 pub const STARTS_IN: Duration = Duration::from_secs(10);
-/// The most pixels on a side of one.
-pub const MAX_PICTURE_SIDE: u32 = 1024;
-/// The most bytes of the pictures of a plugin. They count to its memory.
-pub const MAX_PICTURES_LEN: usize = 32 * MIB;
 /// How many pictures a second a plugin may give.
 pub const PICTURES_A_SECOND: u32 = 4;
 /// How many it may give at once.
@@ -326,8 +323,6 @@ pub const WAITING_FOR_COMPILER: usize = 1;
 
 // Sections 4.3 and 6.4: commands, chat and sound.
 
-/// How long a plugin has to answer a command.
-pub const ANSWERING: Duration = Duration::from_secs(10);
 /// The most commands that wait for an answer: as many as events may.
 pub const MAX_OPEN_COMMANDS: usize = MAX_EVENTS;
 /// The most messages a plugin posts or deletes in [`POSTS_IN`].

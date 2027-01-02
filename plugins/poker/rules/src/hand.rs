@@ -18,6 +18,7 @@ use crate::view::Ending;
 
 /// The parts of a hand between which cards come on the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Street {
     BeforeFlop,
     Flop,

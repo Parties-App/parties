@@ -2,6 +2,8 @@
 //! docs/architecture/21-plugins.md it comes from. What a message of the
 //! protocol is held to as well has its number there.
 
+use std::time::Duration;
+
 use parties_proto::limits as wire;
 
 const KIB: usize = 1024;
@@ -50,6 +52,8 @@ pub const DEFAULT_CONNECTIONS: u32 = 32;
 /// The most activities on a server, and so the most of one plugin in one
 /// channel.
 pub const MAX_ACTIVITIES: u32 = wire::MAX_ACTIVITIES as u32;
+/// How long a plugin has to answer a command.
+pub const ANSWERING: Duration = Duration::from_secs(10);
 
 // Section 4.3: what a part, of a server or a client, may cost to compile and to
 // keep. The numbers beside them are those of a component of 8.8 MB with

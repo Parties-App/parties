@@ -1,0 +1,7 @@
+/// Of the clocks of WASI 0.3, the one function the SDK calls.
+package wasi:clocks@0.3.0;
+
+interface monotonic-clock {
+  /// Waits for so many nanoseconds.
+  wait-for: async func(how-long: u64);
+}

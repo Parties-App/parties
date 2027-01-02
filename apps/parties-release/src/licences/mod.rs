@@ -9,6 +9,7 @@
 //! | [`collect`] | Finds the texts of every one of them, or says which has none |
 //! | [`java`], [`ndk`] | What the package for Android has that is no crate |
 //! | [`notices`] | Writes `THIRD-PARTY-NOTICES.txt`, and the same for the page of a client for phones |
+//! | [`plugin`] | The same text for the package of a plugin |
 //! | [`sbom`] | Writes the bill of materials, CycloneDX in JSON |
 //!
 //! Nothing here depends on the clock, on the machine or on the order in
@@ -22,6 +23,7 @@ pub mod java;
 pub mod known;
 pub mod ndk;
 pub mod notices;
+pub mod plugin;
 pub mod sbom;
 
 use std::fs;
@@ -30,7 +32,7 @@ use std::process::Command;
 
 use parties_update::release_files::bill_name;
 
-use crate::{ReleaseError, file, source_root};
+use crate::{ReleaseError, file, rustc, source_root};
 use collect::Part;
 use graph::Linked;
 
@@ -227,15 +229,22 @@ fn beside_the_android_library() -> Result<Vec<Part>, ReleaseError> {
     Ok(parts)
 }
 
+/// The folders of our own crates in the repository. Everything else in it is a
+/// crate of others with a correction of ours (`vendor/`), and has to have the
+/// text of its licence.
+const OURS: [&str; 2] = ["apps", "crates"];
+
 /// The papers of a product that has these things `beside` its crates.
 fn papers_with(product: Product, target: &str, beside: &[Part]) -> Result<Papers, ReleaseError> {
     let root = source_root()?;
+    let ours = OURS.map(|folder| root.join(folder));
+    let workspace = root.join(product.workspace());
     let toolchain = Toolchain::of(&root)?;
     let mut everything = Linked::default();
     let mut boms = Vec::new();
     for programs in product.builds(target) {
         let packages: Vec<_> = programs.iter().map(|program| program.package).collect();
-        let linked = graph::read(&root, product.workspace(), &packages, target)?;
+        let linked = graph::read(&workspace, &ours, &packages, target)?;
         for program in *programs {
             let of_program = linked.of_program(program.package)?;
             let parts = collect::parts(&of_program, &toolchain, beside)?;
@@ -306,8 +315,7 @@ impl Toolchain {
     /// The toolchain that builds the workspace at `root`.
     fn of(root: &Path) -> Result<Self, ReleaseError> {
         let version = version_line(root, "release: ")?;
-        let system = output(rustc(root).args(["--print", "sysroot"]))?;
-        let folder = Path::new(system.trim()).join("share/doc/rust");
+        let folder = sysroot(root)?.join("share/doc/rust");
         let read = |path: PathBuf| fs::read_to_string(&path).map_err(file(&path));
         Ok(Self {
             version,
@@ -320,24 +328,33 @@ impl Toolchain {
     }
 }
 
+/// The folder of the toolchain that builds the workspace at `root`.
+///
+/// # Errors
+///
+/// A [`ReleaseError`] when `rustc` does not say it.
+pub fn sysroot(root: &Path) -> Result<PathBuf, ReleaseError> {
+    let folder = output(rustc(root).args(["--print", "sysroot"]))?;
+    Ok(PathBuf::from(folder.trim()))
+}
+
 /// The target of this machine.
 fn host() -> Result<String, ReleaseError> {
     version_line(&source_root()?, "host: ")
 }
 
-/// The rest of the line of `rustc -vV` that starts with `start`.
-fn version_line(root: &Path, start: &str) -> Result<String, ReleaseError> {
+/// The rest of the line of `rustc -vV` that starts with `start`, for the
+/// toolchain that builds the workspace at `root`.
+///
+/// # Errors
+///
+/// A [`ReleaseError`] when there is none.
+pub fn version_line(root: &Path, start: &str) -> Result<String, ReleaseError> {
     output(rustc(root).arg("-vV"))?
         .lines()
         .find_map(|line| line.strip_prefix(start))
         .map(|rest| rest.trim().to_owned())
         .ok_or_else(|| ReleaseError::refused(format!("rustc -vV says no \"{start}\"")))
-}
-
-fn rustc(root: &Path) -> Command {
-    let mut command = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
-    command.current_dir(root);
-    command
 }
 
 /// Runs a program to its end, and returns what it printed.

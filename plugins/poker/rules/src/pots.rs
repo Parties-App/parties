@@ -5,6 +5,7 @@ use crate::seat::Seat;
 /// Chips that some of the players can win. The first of several is the main
 /// pot; each after it has fewer who can win it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Pot {
     pub chips: u64,
     /// Who can win it, from the left of the dealer.

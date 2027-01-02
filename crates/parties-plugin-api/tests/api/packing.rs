@@ -1,10 +1,9 @@
-//! `parties-pack`: a folder becomes a package, or its author reads why not.
+//! A folder becomes a package, or its author reads why not.
 
 use std::path::Path;
-use std::process::{Command, Output};
 
 use parties_plugin_api::limits::{MAX_ASSETS_UNPACKED_LEN, MAX_UNPACKED_LEN};
-use parties_plugin_api::pack::{PackError, pack};
+use parties_plugin_api::pack::{PackError, pack, pack_with};
 use parties_plugin_api::{Package, PackageError};
 
 use crate::made::{Plugin, long_texts, png};
@@ -23,13 +22,6 @@ fn folder(plugin: &Plugin) -> tempfile::TempDir {
     folder
 }
 
-fn parties_pack(arguments: &[&Path]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_parties-pack"))
-        .args(arguments)
-        .output()
-        .expect("parties-pack")
-}
-
 #[test]
 fn a_folder_becomes_a_package() {
     let folder = folder(&Plugin::music());
@@ -39,6 +31,22 @@ fn a_folder_becomes_a_package() {
     assert_eq!(package.server(), direct.server());
     assert_eq!(Package::read(&bytes).as_ref(), Ok(&package));
     assert_eq!(pack(folder.path()).expect("again").0, bytes);
+}
+
+#[test]
+fn files_given_beside_the_folder_are_as_if_they_were_in_it() {
+    let (whole, _) = pack(folder(&Plugin::music()).path()).expect("a package");
+    let server = &Plugin::music().files["server.wasm"];
+    let without = folder(&Plugin::music().without("server.wasm"));
+    let (bytes, _) = pack_with(without.path(), &[("server.wasm", server)]).expect("a package");
+    assert_eq!(bytes, whole);
+
+    let both = folder(&Plugin::music());
+    let error = pack_with(both.path(), &[("server.wasm", server)]).expect_err("there twice");
+    assert!(matches!(error, PackError::Twice(name) if name == "server.wasm"));
+    let long = vec![0; MAX_UNPACKED_LEN];
+    let error = pack_with(without.path(), &[("server.wasm", &long)]).expect_err("too long");
+    assert!(matches!(error, PackError::TooLarge));
 }
 
 /// What a package may not pass is its size as it is packed.
@@ -92,44 +100,4 @@ fn a_link_is_not_followed() {
     let link = folder.path().join("LICENSES.txt");
     std::os::unix::fs::symlink("/etc/hostname", &link).expect("a link");
     assert!(matches!(pack(folder.path()), Err(PackError::Link(path)) if path == link));
-}
-
-#[test]
-fn the_program_writes_a_package_and_says_what_it_asks_for() {
-    let folder = folder(&Plugin::music());
-    let target = tempfile::tempdir().expect("a folder");
-    let file = target.path().join("music.pplug");
-    let output = parties_pack(&[folder.path(), &file]);
-    let said = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert!(output.status.success(), "{said}");
-    for word in [
-        "app.parties.music 1.0.0",
-        "voice-play",
-        "network *.soundcloud.com",
-    ] {
-        assert!(said.contains(word), "{said}");
-    }
-    let package = Package::open(&file).expect("the package");
-    assert_eq!(
-        package.manifest(),
-        Plugin::music().read().expect("a package").manifest()
-    );
-}
-
-#[test]
-fn the_program_says_what_is_wrong_and_writes_nothing() {
-    let folder = folder(&Plugin::music().manifest("voice-play = true", "voice-play = false"));
-    let target = tempfile::tempdir().expect("a folder");
-    let file = target.path().join("music.pplug");
-    let output = parties_pack(&[folder.path(), &file]);
-    let said = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(
-        said.contains("plugin.toml: capabilities.voice-play is true or left out"),
-        "{said}"
-    );
-    assert!(!file.exists());
-    let output = parties_pack(&[folder.path()]);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).starts_with("Usage: "));
 }

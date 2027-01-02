@@ -1039,7 +1039,7 @@ Places in the scene, as the left upper corner in the page; seats are 116 by 108,
 | Out of chips | You are out of chips. Buy in again for 2,000. The balance of the session counts it. | Leave the table, Buy in for 2,000 |
 | Out, no second buy-in | You are out of chips. At this table nobody buys in a second time. You can stay and watch. | Leave the table |
 
-**Session:** "This session" Title, "Since 20:14, 42 hands" Caption; one row for each player (24, name Label, won or lost in `poker/won` or `poker/lost` with its sign), "Bought in twice" as a second line; "Won and lost so far, without this hand. Everybody sat down with 2,000."; the blinds and when they grow; who watches; "Leave the table". The numbers add up to nothing. Whoever left stays in the list, `text_muted`. More than nine rows scroll.
+**Session:** "This session" Title, "Since 20:14, 42 hands" Caption; one row for each player (24, name Label, won or lost in `poker/won` or `poker/lost` with its sign), "Bought in twice" as a second line; "Won and lost so far, without this hand. Whoever buys in next gets 2,000."; the blinds and when they grow; who watches; "Leave the table". The numbers add up to nothing. Whoever left stays in the list, `text_muted`. More than nine rows scroll.
 
 ### Structure, upright and small
 

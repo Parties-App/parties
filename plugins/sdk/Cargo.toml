@@ -1,0 +1,37 @@
+[package]
+name = "parties-plugin"
+description = "What a plugin of Parties is written with: typed messages between its two parts, the life of each, a page made of builders, and tests without Parties."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+# The rules for an address, a picture, a time and the name of a file, which the
+# server and the client hold a plugin to as well.
+parties-proto = { path = "../../crates/parties-proto" }
+# What the code that build.rs makes of the interface stands on (MIT, one of
+# three licences to choose from), in the version that makes it.
+wit-bindgen = { version = "=0.64.1", default-features = false, features = ["async", "bitflags", "inter-task-wakeup", "realloc", "std"] }
+# The messages between the parts and the files of a plugin are values of Rust
+# (MIT OR Apache-2.0).
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+# What they are written as (MIT OR Apache-2.0): short, and made for programs
+# that are to stay small.
+postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+
+[build-dependencies]
+# Makes that code. build.rs says why it is not left to a macro (the same
+# licences).
+wit-bindgen-core = "=0.64.1"
+wit-bindgen-rust = { version = "=0.64.1", default-features = false }
+
+# For the tests of a plugin, which run on the computer of its author and in no
+# sandbox: the rules a client holds a page to.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+parties-plugin-api = { path = "../../crates/parties-plugin-api" }

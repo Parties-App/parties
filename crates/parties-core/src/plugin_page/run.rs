@@ -14,6 +14,7 @@ mod instance;
 mod notes;
 mod parts;
 mod rounds;
+mod sounds;
 mod standing;
 
 use std::collections::BTreeMap;
@@ -28,6 +29,7 @@ use tokio::sync::watch;
 use self::code::Codes;
 use self::driver::Driver;
 use self::given::{GivenRoom, GivenShare};
+use self::sounds::SoundRoom;
 use super::board::Board;
 use super::{PageHand, PluginPage, RunPage, RunPageError};
 use crate::engine::SessionId;
@@ -45,6 +47,7 @@ const _: () = assert!(MAX_PLUGIN_PAGES <= MAX_HOST_PAGES);
 pub(crate) struct PluginPages {
     codes: Arc<Codes>,
     given: GivenRoom,
+    sounds: SoundRoom,
     parties: Mutex<BTreeMap<SessionId, Party>>,
     /// How many there are in all parties.
     open: watch::Sender<usize>,
@@ -67,6 +70,7 @@ struct Place {
     session: SessionId,
     sending: Sending,
     given: GivenShare,
+    sounds: SoundRoom,
 }
 
 impl PluginPages {
@@ -79,6 +83,7 @@ impl PluginPages {
         Self {
             codes: Arc::new(codes),
             given: GivenRoom::default(),
+            sounds: SoundRoom::default(),
             parties: Mutex::default(),
             open: watch::Sender::new(0),
         }
@@ -131,6 +136,7 @@ impl PluginPages {
             session,
             sending: party.sending.clone(),
             given: party.given.clone(),
+            sounds: self.sounds.clone(),
         })
     }
 }

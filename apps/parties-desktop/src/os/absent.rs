@@ -2,11 +2,11 @@
 
 use std::path::Path;
 
-use parties_audio::sounds::Cue;
+use parties_audio::sounds::{Cue, PluginSound};
 
 use crate::policy::Awake;
 use crate::services::{
-    Autostart, CueSink, LinkHandler, Notification, Notifier, ServiceError, Wakefulness,
+    Autostart, CueSink, LinkHandler, Notification, Notifier, ServiceError, StillWanted, Wakefulness,
 };
 use crate::updates::{Installer, MayEnd, StartError, Update};
 
@@ -16,6 +16,8 @@ pub struct NoCues;
 
 impl CueSink for NoCues {
     fn play(&self, _cue: Cue, _volume: f32) {}
+
+    fn play_plugin(&self, _sound: PluginSound, _volume: f32, _wanted: StillWanted) {}
 }
 
 /// Notifications that are not shown: `--no-notifications`.

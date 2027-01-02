@@ -7,13 +7,15 @@
 //! - [`Difference`] is what makes one page of another, by the keys of the
 //!   nodes;
 //! - [`Names`] is what a page uses and somebody has to bring;
-//! - [`Action`] is what a person did on it.
+//! - [`Action`] is what a person did on it;
+//! - [`Cues`] is how many of its sounds are heard.
 //!
 //! Nothing here knows what a page comes from. It is made of plain values, for
 //! a client that runs no plugins gets it from its server.
 
 mod action;
 mod check;
+mod cues;
 mod difference;
 mod style;
 mod words;
@@ -30,6 +32,7 @@ pub use parties_proto::v2::PluginTimed as Timed;
 
 pub use self::action::Action;
 pub use self::check::{NodeFault, PageFault};
+pub use self::cues::Cues;
 pub use self::difference::{Changed, Difference, Moved, New, Spot};
 pub use self::style::{
     Align, Color, Curve, Entrance, Fill, Justify, Length, Motion, Placement, Shadow, Sides, Style,

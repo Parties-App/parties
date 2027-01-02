@@ -37,9 +37,14 @@ struct State {
     answer: String,
     /// What it heard since it was last asked, a word for each.
     heard: Vec<String>,
+    /// Nobody sees it, and it did not say so to the others yet.
+    is_unseen: bool,
     drawing: Drawing,
     /// How long it takes for each Enter.
     slow_ms: u64,
+    /// How long it works each time it is woken, again and again, and the sound
+    /// it asks for then.
+    rings: Option<(u64, String)>,
 }
 
 thread_local! {
@@ -68,12 +73,26 @@ impl State {
                     return false;
                 }
                 strain::obey(&context.language);
-                "context".to_owned()
+                self.is_unseen = !context.seen;
+                if context.seen {
+                    "context".to_owned()
+                } else {
+                    "context:unseen".to_owned()
+                }
             }
             Input::Message(data) => {
                 return self.obey(&String::from_utf8(data).expect("a text"));
             }
             Input::Members(members) => format!("members:{}", members.len()),
+            Input::Tick if let Some((ms, sound)) = &self.rings => {
+                client::wake_after(0);
+                strain::work(*ms);
+                let at = time::now();
+                let is_taken = client::cue(sound);
+                let said = is_taken.then(|| format!("rang {at}"));
+                client::send(said.as_deref().unwrap_or("quiet").as_bytes());
+                return false;
+            }
             Input::Tick => {
                 self.answer = "awake".to_owned();
                 self.heard.push("tick".to_owned());
@@ -101,7 +120,7 @@ impl State {
                 return true;
             }
         };
-        let is_first = self.heard.is_empty() && heard == "context";
+        let is_first = self.heard.is_empty() && heard.starts_with("context");
         self.heard.push(heard);
         is_first
     }
@@ -126,7 +145,14 @@ impl State {
                 client::send(heard.as_bytes());
                 return false;
             }
-            // The same, on the page.
+            // A page nobody sees says so to all the others, once.
+            "unseen" => {
+                if std::mem::take(&mut self.is_unseen) {
+                    client::send(b"pressed unseen");
+                }
+                return false;
+            }
+            // What it heard, on the page.
             "show" => self.answer = std::mem::take(&mut self.heard).join(" "),
             // So many messages of so many bytes, and how many were sent.
             "send" => {
@@ -143,9 +169,15 @@ impl State {
             }
             "cue" => {
                 let (count, name) = how.split_once(' ').expect("a name");
-                for _ in 0..count.parse::<usize>().expect("a number") {
-                    client::cue(name);
-                }
+                let count = count.parse::<usize>().expect("a number");
+                let taken = (0..count).filter(|_| client::cue(name)).count();
+                self.heard.push(format!("cued:{taken}"));
+                return false;
+            }
+            "ring" => {
+                let (ms, sound) = how.split_once(' ').expect("a name");
+                self.rings = Some((ms.parse().expect("a number"), sound.to_owned()));
+                client::wake_after(0);
                 return false;
             }
             // It takes so long for each Enter from now on.

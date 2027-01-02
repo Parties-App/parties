@@ -16,6 +16,7 @@ mod room;
 mod scene;
 mod secrets;
 mod session;
+mod sounds;
 mod states;
 mod turn;
 mod untold;

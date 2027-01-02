@@ -1,8 +1,11 @@
 //! What waits between a page and its client, each at its bound and beyond.
 
+use std::time::Duration;
+
 use parties_proto::limits::{MAX_PAGE_MESSAGE_LEN, MAX_PAGE_REQUEST_LEN, PAGE_TAKEN_AT_LEAST};
 
-use parties_plugin_api::page::{Axis, Element, Node, Scroll, Style};
+use parties_plugin_api::limits::UNSEEN_SOUND_EVERY;
+use parties_plugin_api::page::{Axis, Cues, Element, Node, Scroll, Style};
 
 use super::*;
 
@@ -16,6 +19,7 @@ pub(in crate::client) fn context(language: &str) -> Context {
         touch: false,
         dark: false,
         still: false,
+        seen: true,
         language: language.to_owned(),
     }
 }
@@ -336,11 +340,93 @@ fn a_server_that_takes_what_it_was_not_sent_makes_nothing_grow() {
     assert!(desk.send(&[0], || true));
 }
 
+/// Whoever plays them is to say so once; it is no news by itself.
+#[test]
+fn a_name_that_is_of_no_sound_is_remembered_and_not_said() {
+    let mut desk = desk();
+    let long = format!("{}.wav", "a".repeat(5_000));
+    for name in ["deal.ogg", "../deal.wav", "", &long] {
+        assert!(!desk.cue(name));
+        assert!(!desk.has_news());
+        // Nor is it there for whoever asks without being woken.
+        assert_eq!(desk.news(), (News::default(), None));
+    }
+    assert!(desk.cue("deal.wav"));
+    let (news, _) = desk.news();
+    assert_eq!(news.sounds, ["deal.wav"]);
+    assert!(news.no_sound);
+    assert_eq!(desk.news(), (News::default(), None));
+    // A page is news as well.
+    desk.cue("deal.ogg");
+    desk.publish(Page::default());
+    assert!(desk.news().0.no_sound);
+}
+
+/// A page that puts off hearing that nobody sees it gains nothing by that.
+#[test]
+fn a_sound_is_of_a_page_that_is_seen_and_knows_it() {
+    let mut desk = desk();
+    let is_seen = |desk: &Desk| {
+        let mut answer = None;
+        desk.may_cue(|is_seen| {
+            answer = Some(is_seen);
+            true
+        });
+        answer.expect("there is room")
+    };
+    assert!(is_seen(&desk));
+    for seen in [false, true] {
+        desk.context(seen_or_not(seen));
+        assert!(!is_seen(&desk), "{seen}");
+        assert!(desk.next().is_some());
+        assert_eq!(is_seen(&desk), seen);
+    }
+}
+
+fn seen_or_not(seen: bool) -> Context {
+    Context {
+        seen,
+        ..context("en")
+    }
+}
+
+/// Whatever happens in whatever order: of a page nobody sees two sounds are ten
+/// seconds apart. A change of its context is no new beginning, and neither is a
+/// new run of its code.
+#[test]
+fn no_order_of_things_gives_an_unseen_page_a_second_sound() {
+    const STEPS: u32 = 6;
+    const KINDS: u32 = 6;
+    for order in 0..KINDS.pow(STEPS) {
+        let (mut desk, mut cues) = (desk(), Cues::default());
+        let (mut now, mut seen, mut last) = (Duration::ZERO, true, None);
+        for step in 0..STEPS {
+            match order / KINDS.pow(step) % KINDS {
+                kind @ 0..=1 => {
+                    seen = kind == 1;
+                    desk.context(seen_or_not(seen));
+                }
+                2 => drop(desk.next()),
+                3 => now += Duration::from_secs(4),
+                4 => desk = Desk::new(seen_or_not(seen)),
+                _ if desk.may_cue(|is_seen| cues.takes(now, is_seen)) && !seen => {
+                    let is_apart = last.is_none_or(|last| now - last >= UNSEEN_SOUND_EVERY);
+                    assert!(is_apart, "order {order}, step {step}");
+                    last = Some(now);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 #[test]
 fn of_sounds_and_pages_nobody_takes_few_wait() {
     let mut desk = desk();
     for _ in 0..100 {
-        desk.cue("deal.wav");
+        if desk.may_cue(|_| true) {
+            desk.cue("deal.wav");
+        }
         desk.publish(Page::default());
         desk.fault(PageFault::Empty);
         desk.fault(PageFault::TooDeep);

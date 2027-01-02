@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 
 use super::desk::{Context, Desk, Input, Member, News};
 use super::life::Life;
-use super::{PageCode, PageHost, PartyTime, Sending};
+use super::{PageCode, PageHost, PartyTime, Sending, Sounding};
 use crate::compiler::behind_voices;
 use crate::limits::{MAX_PAGE_FAULTS, MAX_PAGE_MEMORY_MB, PAGE_PROCESSOR_PERCENT};
 use crate::memory::Memory;
@@ -27,6 +27,8 @@ pub struct PageStart {
     pub now: PartyTime,
     /// What all pages of this party send, which goes on when one is closed.
     pub sending: Sending,
+    /// The sounds this page has had, which goes on when its code runs anew.
+    pub sounding: Sounding,
 }
 
 /// Why a page is not opened.
@@ -182,6 +184,7 @@ impl PageHost {
             code: start.code,
             now: start.now,
             sending: start.sending,
+            sounding: start.sounding,
             share,
             memory: Arc::clone(&memory),
             shared: Arc::clone(&shared),

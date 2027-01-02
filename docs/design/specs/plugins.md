@@ -1199,13 +1199,21 @@ The disc is moved into the scene where it would be over its edge. **A row** stan
 
 Sounds (`cue`), each under a second: a card, chips, "your turn". No music, no fanfare.
 
+| File below `assets/` | What it is | When |
+|---|---|---|
+| `sounds/card.wav` | 95 ms of soft noise | Once for each round that is dealt, and once when cards come on the table |
+| `sounds/chips.wav` | 205 ms, three short clicks | Somebody bets, calls or raises; the pots are paid. Once for what happens at once. Not for the blinds |
+| `sounds/turn.wav` | 430 ms, two soft notes that rise, G and D | Once when the turn of the user begins, also when the page is not seen, where it can wait up to ten seconds after the one before. Of such a page nothing else is heard |
+
+Each begins with the motion it belongs to, and with less motion with the result. They are quieter than the sounds of the client, and the D is in none of those.
+
 ### Texts
 
 Hands: High card, A pair of queens, Two pairs, queens and nines, Three queens, Straight to the king, Flush, Full house, queens and nines, Four queens, Straight flush. Play chips have no sign of a currency anywhere.
 
 ### Assets of the package
 
-60 pictures, all PNG: 59 in `plugins/poker/package/assets/`, and `plugins/poker/package/icon.png`. A page names one by its path below `assets/`, such as `cards/qc.png`. All are clear outside of what they show, but for the icon, which fills its square.
+The three sounds above, and 60 pictures, all PNG: 59 in `plugins/poker/package/assets/`, and `plugins/poker/package/icon.png`. A page names one by its path below `assets/`, such as `cards/qc.png`. All are clear outside of what they show, but for the icon, which fills its square.
 
 | File | Pixels | Shown at, in the scene | For |
 |---|---|---|---|

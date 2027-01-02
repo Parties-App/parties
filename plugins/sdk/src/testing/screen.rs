@@ -2,8 +2,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
-use parties_plugin_api::page::{Action, Page, is_packed_sound};
+use parties_plugin_api::page::{Action, Cues, Page, is_packed_sound};
 
 use super::node::checked;
 use super::{Clock, MAX_ROUNDS, TestParty, read};
@@ -24,6 +25,10 @@ pub(crate) struct Outside {
     takes_nothing: Cell<bool>,
     sent: RefCell<Vec<Vec<u8>>>,
     wake_at: Cell<Option<u64>>,
+    /// What it takes of sounds, by the rule of a client.
+    takes: RefCell<Cues>,
+    /// The page was told last that it is seen.
+    is_seen: Cell<bool>,
     cues: RefCell<Vec<String>>,
 }
 
@@ -44,12 +49,17 @@ impl Outside {
         self.wake_at.set(Some(self.now() + u64::from(ms)));
     }
 
-    pub(crate) fn cue(&self, sound: &str) {
+    pub(crate) fn cue(&self, sound: &str) -> bool {
         assert!(
             is_packed_sound(sound),
             "no client plays a sound of the name {sound:?}: it is the path of a .wav below assets/"
         );
-        self.cues.borrow_mut().push(sound.to_owned());
+        let now = Duration::from_millis(self.now());
+        let takes = self.takes.borrow_mut().takes(now, self.is_seen.get());
+        if takes {
+            self.cues.borrow_mut().push(sound.to_owned());
+        }
+        takes
     }
 }
 
@@ -91,6 +101,7 @@ impl<C: ClientPart> TestPage<C> {
             touch: false,
             dark: true,
             still: false,
+            seen: true,
             language: "en".to_owned(),
         };
         let mut page = Self {
@@ -106,6 +117,9 @@ impl<C: ClientPart> TestPage<C> {
     }
 
     fn update(&mut self, input: Input) {
+        if let Input::Context(context) = &input {
+            self.outside.is_seen.set(context.seen);
+        }
         if self.stage.update(input) {
             self.nodes_before = std::mem::replace(&mut self.nodes, self.stage.page());
             let page = checked(self.nodes.clone());
@@ -345,7 +359,9 @@ impl<C: ClientPart> TestPage<C> {
         self.outside.takes_nothing.set(takes_nothing);
     }
 
-    /// The sounds that were played since this was asked last.
+    /// The sounds the client took since this was asked last. It takes what a
+    /// client does: four a second, and one in ten seconds of a page that is not
+    /// seen.
     #[must_use]
     pub fn cues(&mut self) -> Vec<String> {
         self.outside.cues.take()

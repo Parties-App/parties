@@ -5,7 +5,8 @@
 //! - [`PageCode`] is a compiled client part, which its pages share;
 //! - [`OpenPage`] is one page: it is told what happens, and gives what changed
 //!   on it;
-//! - [`Sending`] counts what all pages of one party send.
+//! - [`Sending`] counts what all pages of one party send, and [`Sounding`] the
+//!   sounds of one page.
 //!
 //! Nothing here knows a window or a connection. What a page looks like is in
 //! [`parties_plugin_api::page`].
@@ -38,7 +39,7 @@ use crate::pool::{Pool, Reservation};
 use crate::processor::half_of_the_machine;
 use crate::words;
 
-pub use self::calls::{PartyTime, Sending};
+pub use self::calls::{PartyTime, Sending, Sounding};
 pub use self::desk::{Context, Member, News};
 pub use self::open::{Hand, Next, OpenError, OpenPage, PageEnd, PageStart, PageUsage};
 

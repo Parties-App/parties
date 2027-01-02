@@ -1,17 +1,18 @@
 //! What a page may take of the processor, of its server part and of whoever
 //! looks at it, each at its number and beyond.
 
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use parties_plugin_api::limits::{MAX_PAGE_NODES, MAX_PAGE_TEXT_LEN};
+use parties_plugin_api::limits::{MAX_PAGE_NODES, MAX_PAGE_TEXT_LEN, PAGE_SOUNDS_A_SECOND};
 use parties_plugin_api::page::{Page, PageFault};
-use parties_plugin_host::client::{OpenError, PageEnd};
-use parties_plugin_host::limits::{MAX_HOST_PAGES, MAX_PAGE_FAULTS, PAGE_SOUNDS_A_SECOND};
+use parties_plugin_host::client::{Context, OpenError, PageEnd, PageStart};
+use parties_plugin_host::limits::{MAX_HOST_PAGES, MAX_PAGE_FAULTS};
 use parties_proto::limits::{
     MAX_PAGE_MESSAGES, MAX_PAGE_REQUEST_LEN, PAGE_MESSAGES_A_SECOND, PAGE_MESSAGES_AT_ONCE,
 };
 
-use crate::sketch::{Sketch, load, new_host, start, text};
+use crate::sketch::{NOW, Sketch, context, load, new_host, start, text};
 
 #[tokio::test]
 async fn a_page_that_breaks_a_rule_leaves_the_one_before() {
@@ -142,6 +143,8 @@ async fn four_sounds_a_second_and_only_sounds() {
     sketch.settled().await;
     let count = sketch.sounds.len();
     assert_eq!(sketch.sounds, vec!["deal.wav"; count]);
+    // The page knows which were taken.
+    assert_eq!(sketch.ask("heard").await, format!("context cued:{count}"));
     let four = PAGE_SOUNDS_A_SECOND as f64;
     let most = four + start.elapsed().as_secs_f64() * four;
     assert!(
@@ -154,6 +157,110 @@ async fn four_sounds_a_second_and_only_sounds() {
     }
     other.settled().await;
     assert_eq!(other.sounds, ["cards/deal.wav"]);
+    assert_eq!(other.ask("heard").await, "context cued:0 cued:0 cued:1");
+}
+
+/// One in ten seconds, whether its code runs anew or not.
+#[tokio::test]
+async fn a_page_nobody_sees_has_one_sound_and_knows_it() {
+    let host = new_host();
+    let first = start(load(&host).await, "en");
+    let (code, sounding) = (first.code.clone(), first.sounding.clone());
+    let mut sketch = Sketch::with(host.open(first).expect("a page"));
+    let unseen = unseen();
+    sketch.page.context(unseen.clone());
+    assert_eq!(sketch.ask("heard").await, "context:unseen");
+    sketch.tell("cue 3 deal.wav");
+    assert_eq!(sketch.ask("heard").await, "cued:1");
+    assert_eq!(sketch.sounds, ["deal.wav"]);
+    sketch.close().await;
+    let again = PageStart {
+        context: unseen,
+        sounding,
+        ..start(code, "en")
+    };
+    let mut sketch = Sketch::with(host.open(again).expect("a page"));
+    sketch.tell("cue 3 deal.wav");
+    assert_eq!(sketch.ask("heard").await, "context:unseen cued:0");
+    // Whoever comes back hears the rest of it.
+    sketch.page.context(context("en"));
+    sketch.tell("cue 1 deal.wav");
+    assert_eq!(sketch.ask("heard").await, "context cued:1");
+}
+
+fn unseen() -> Context {
+    Context {
+        seen: false,
+        ..context("en")
+    }
+}
+
+/// A tick comes before what waits, so a page that is always woken again while it
+/// works never hears that nobody sees it.
+#[tokio::test]
+async fn a_page_that_never_hears_it_is_unseen_has_one_sound() {
+    let host = new_host();
+    let begun = Instant::now();
+    let mut with_clock = start(load(&host).await, "en");
+    with_clock.now = Arc::new(move || begun.elapsed().as_millis() as u64);
+    let mut sketch = Sketch::with(host.open(with_clock).expect("a page"));
+    // Longer than the 33 ms after which it is woken again.
+    sketch.tell("ring 40 deal.wav");
+    assert!(sketch.message().await.starts_with("rang "));
+    sketch.page.context(unseen());
+    let hidden = begun.elapsed();
+    let mut taken = 0;
+    // A page that is seen has one in six of these at least.
+    for _ in 0..40 {
+        let said = sketch.message().await;
+        let at = said.strip_prefix("rang ").map(|at| at.parse::<u128>());
+        let at = at.map(|at| at.expect("a moment"));
+        taken += u64::from(at.is_some_and(|at| at > hidden.as_millis()));
+    }
+    let most = 1 + (begun.elapsed() - hidden).as_secs() / 10;
+    assert!(taken <= most, "{taken} sounds, {most} at most");
+}
+
+/// What its server part says before that is heard before that.
+#[tokio::test]
+async fn a_page_that_hears_late_that_it_is_unseen_has_one_sound() {
+    let host = new_host();
+    let (go, goes) = mpsc::channel::<()>();
+    let goes = Mutex::new(goes);
+    let mut held = start(load(&host).await, "en");
+    // The page stands where it asks for the time until all of it waits.
+    held.now = Arc::new(move || {
+        let _ = goes.lock().expect("the gate").recv();
+        NOW
+    });
+    let mut sketch = Sketch::with(host.open(held).expect("a page"));
+    // It has heard of its place, or the next one would come in that stead.
+    sketch.news().await;
+    sketch.tell("time");
+    for _ in 0..3 {
+        sketch.tell("cue 1 deal.wav");
+    }
+    sketch.page.context(unseen());
+    sketch.tell("heard");
+    drop(go);
+    assert_eq!(sketch.message().await, NOW.to_string());
+    let heard = sketch.message().await;
+    assert_eq!(heard, "context cued:1 cued:0 cued:0 context:unseen");
+    assert_eq!(sketch.sounds, ["deal.wav"]);
+}
+
+/// A page that is not seen runs on, and is told so.
+#[tokio::test]
+async fn a_page_knows_whether_it_is_seen() {
+    let mut sketch = Sketch::open().await;
+    assert_eq!(sketch.ask("heard").await, "context");
+    for (seen, heard) in [(false, "context:unseen"), (true, "context")] {
+        sketch.page.context(Context {
+            seen,
+            ..context("en")
+        });
+        assert_eq!(sketch.ask("heard").await, heard);
+    }
 }
 
 #[tokio::test]

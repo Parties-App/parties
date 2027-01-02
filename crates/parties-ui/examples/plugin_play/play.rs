@@ -14,7 +14,7 @@ use parties_plugin_api::{
 };
 use parties_plugin_host::{
     HostOptions, Line, Log, PluginHost, Run, Start,
-    client::{Context, Member, PageCode, PageHost, PageHostOptions, PageStart, Sending},
+    client::{Context, Member, PageCode, PageHost, PageHostOptions, PageStart, Sending, Sounding},
     world::{Activity, Value, View},
 };
 use parties_proto::bytes::Bytes;
@@ -319,10 +319,12 @@ impl Play {
                 touch: self.stage.touch,
                 dark: true,
                 still: self.stage.still,
+                seen: true,
                 language: LANGUAGE.to_owned(),
             },
             now: Arc::new(move || clock.now()),
             sending: Sending::default(),
+            sounding: Sounding::default(),
         };
         let page = self.pages.open(start).map_err(told)?;
         if let Some(place) = &place {

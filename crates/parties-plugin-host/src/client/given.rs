@@ -38,6 +38,7 @@ fn context(context: Context) -> wit::Context {
         touch: context.touch,
         dark: context.dark,
         still: context.still,
+        seen: context.seen,
         language: context.language,
     }
 }

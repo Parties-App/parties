@@ -13,6 +13,7 @@ fn context() -> PageContext {
         touch: false,
         dark: false,
         still: false,
+        seen: true,
         language: "en".to_owned(),
     }
 }
@@ -220,11 +221,11 @@ async fn whoever_draws_hears_what_became_of_pictures_and_members() {
 #[tokio::test]
 async fn so_many_sounds_wait_and_one_more_is_left_out() {
     let (mut page, board) = page();
-    let file = Bytes::from_static(b"wav");
     let sounds = |count: usize| {
         board.say(|plain| {
             for index in 0..count {
-                plain.sound(&index.to_string(), &file);
+                let sound = PluginSound::from_pcm(&[1, 0]);
+                plain.sound(&index.to_string(), sound, &board);
             }
         });
     };
@@ -238,6 +239,48 @@ async fn so_many_sounds_wait_and_one_more_is_left_out() {
     sounds(1);
     board.say(Plain::halts);
     nothing(&mut page).await;
+}
+
+/// One that was taken and did not begin yet is over with the run that asked for it,
+/// however that ends.
+#[tokio::test]
+async fn a_sound_is_wanted_for_as_long_as_its_page_runs() {
+    type Ends = fn(PluginPage, &Arc<Board>) -> Option<PluginPage>;
+    let ends: [(&str, Ends); 4] = [
+        ("the connection is lost", |page, board| {
+            board.say(Plain::halts);
+            Some(page)
+        }),
+        ("the activity is over", |page, board| {
+            board.end(PluginPageEnd::ActivityEnded);
+            Some(page)
+        }),
+        ("the page is closed", |page, _| {
+            drop(page);
+            None
+        }),
+        ("nothing of it is left", |_, _| None),
+    ];
+    for (why, end) in ends {
+        let (mut page, board) = page();
+        let sounds = || {
+            let sound = PluginSound::from_pcm(&[1, 0]);
+            board.say(|plain| plain.sound("deal.wav", sound, &board));
+        };
+        sounds();
+        let heard = news(&mut page).await.sounds.remove(0);
+        assert!(heard.is_wanted());
+        let page = end(page, &board);
+        assert!(!heard.is_wanted(), "{why}");
+        // The next run is heard, and the one before is not again.
+        if let Some(mut page) = page.filter(|_| why.contains("connection")) {
+            sounds();
+            let next = news(&mut page).await.sounds.remove(0);
+            assert!(next.is_wanted() && !heard.is_wanted());
+        }
+        drop(board);
+        assert!(!heard.is_wanted(), "{why}");
+    }
 }
 
 /// Pictures of the plugin are kept for as long as the newest page names them.

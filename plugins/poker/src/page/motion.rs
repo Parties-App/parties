@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 
 use poker_rules::{Ending, Event, PotWon, Seat, Stage, Table, Why};
 
+use super::sounds::{Note, Notes};
 use crate::talk::{HandState, State};
 
 /// A card on its way from the deck to a seat.
@@ -115,6 +116,8 @@ pub struct Film {
     /// Those to come, the one that is shown in front, each with its end.
     frames: VecDeque<(u64, Look)>,
     rest: Look,
+    /// What is heard with those to come.
+    notes: Notes,
     /// Piles of this page so far.
     piles: u32,
 }
@@ -133,6 +136,16 @@ impl Film {
         self.frames.front().map(|(end, _)| *end)
     }
 
+    /// When there is something to hear.
+    pub fn next_note(&self) -> Option<u64> {
+        self.notes.next()
+    }
+
+    /// What is to be heard by now.
+    pub fn take_notes(&mut self, now_ms: u64) -> Vec<Note> {
+        self.notes.take(now_ms)
+    }
+
     /// When everything is where it belongs.
     #[cfg(test)]
     pub fn ends_at(&self) -> Option<u64> {
@@ -147,8 +160,9 @@ impl Film {
     }
 
     /// Everything is where it belongs, at once.
-    pub fn rests(&mut self) {
+    pub fn rests(&mut self, now_ms: u64) {
         self.frames.clear();
+        self.notes.all_now(now_ms);
     }
 
     /// The server part said this. `is_still` is for who wants nothing to move.
@@ -156,6 +170,7 @@ impl Film {
         let hand = state.turn.hand;
         let Some(now) = &state.hand else {
             self.frames.clear();
+            self.notes.clear();
             self.rest = Look {
                 hand,
                 ..Look::default()
@@ -168,6 +183,7 @@ impl Film {
             had
         } else {
             self.frames.clear();
+            self.notes.clear();
             Look {
                 hand,
                 ..Look::default()
@@ -183,28 +199,37 @@ impl Film {
         let mut reel = Reel::new(had.clone(), &mut self.piles);
         if joins && !is_still {
             reel.joins(now);
-        } else if is_news && !is_still {
+        } else if is_news {
             reel.takes(now);
         }
-        let frames = reel.frames;
+        let mut frames = reel.frames;
+        if is_still {
+            self.rests(now_ms);
+            for frame in frames.drain(..) {
+                self.notes.of(&frame.look, now_ms, now_ms);
+            }
+            self.notes.all_now(now_ms);
+        }
         let last = frames.last().map_or(&had, |frame| &frame.look);
         self.rest = at_rest(&now.seen.table, last, &mut self.piles);
-        if is_news || is_still || joins {
+        if (is_news || joins) && !is_still {
             let began_ms = if joins { now.time.start_ms } else { now_ms };
-            self.plays(frames, began_ms, most_ms(now, began_ms));
+            self.plays(frames, (began_ms, now_ms), most_ms(now, began_ms));
             self.goes_on(now_ms);
         }
     }
 
     /// One after the other from then on, the newest of them if it is too much.
-    fn plays(&mut self, frames: Vec<Frame>, began_ms: u64, most_ms: u64) {
+    fn plays(&mut self, frames: Vec<Frame>, (began_ms, now_ms): (u64, u64), most_ms: u64) {
         let mut left: u64 = frames.iter().map(|frame| frame.ms).sum();
         let mut end = began_ms;
         self.frames.clear();
+        self.notes.clear();
         for frame in frames {
             let is_too_much = left > most_ms;
             left -= frame.ms;
             if !is_too_much {
+                self.notes.of(&frame.look, end, now_ms);
                 end += frame.ms;
                 self.frames.push_back((end, frame.look));
             }

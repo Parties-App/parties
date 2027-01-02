@@ -131,6 +131,11 @@ pub const MAX_PAGE_KEY_LEN: usize = 128;
 pub const MAX_PAGE_TEXT_CHARS: usize = wire::MAX_PLUGIN_ANSWER_CHARS;
 /// The most characters somebody may write into a text field.
 pub const MAX_FIELD_CHARS: u16 = 1_024;
+/// How many sounds a page has a second, and how many at once. No more of them
+/// wait for the client either: one that is late is not worth hearing.
+pub const PAGE_SOUNDS_A_SECOND: usize = 4;
+/// A page that nobody sees has one sound in this time.
+pub const UNSEEN_SOUND_EVERY: Duration = Duration::from_secs(10);
 /// The most bytes of the address of a link.
 pub const MAX_PAGE_LINK_LEN: usize = 2_048;
 /// How far from 0 the ends of a slider are at most.
@@ -192,6 +197,9 @@ pub const MAX_TEXT_CHARS: usize = 4096;
 pub const MAX_TEXT_SOURCE_LEN: usize = 4 * MAX_MESSAGE_LEN;
 /// How long a sound lasts at most.
 pub const MAX_SOUND_SECONDS: u32 = 3;
+/// The largest file of a sound: three seconds of 16-bit mono at 48 kHz are
+/// 288,000 bytes, and the rest is for what an editor writes beside them.
+pub const MAX_SOUND_LEN: usize = 288_000 + 64 * KIB;
 /// The most files of a package: the texts, the assets and the five others.
 pub const MAX_PACKAGE_FILES: usize = MAX_LANGUAGES + MAX_ASSET_FILES + 5;
 

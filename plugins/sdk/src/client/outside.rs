@@ -19,7 +19,7 @@ impl Outside {
         client::wake_after(ms);
     }
 
-    pub(crate) fn cue(&self, sound: &str) {
-        client::cue(sound);
+    pub(crate) fn cue(&self, sound: &str) -> bool {
+        client::cue(sound)
     }
 }

@@ -3,6 +3,8 @@ use parties_audio::device::virtual_device::VirtualBackend;
 
 use super::*;
 
+mod plugins;
+
 fn output(backend: &VirtualBackend) -> CueOutput {
     let devices = backend.clone();
     CueOutput::start(Box::new(move || {

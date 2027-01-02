@@ -315,8 +315,13 @@ interface client {
     /// `update` is called with `tick` after this long, once; a later call replaces an earlier one. At least 33 ms.
     wake-after: func(ms: u32);
     /// A sound of the package, by its path below `assets/`, at most three seconds long, at the volume of the client's
-    /// own sounds. Four a second; one more is not heard.
-    cue: func(name: string);
+    /// own sounds and no louder than they are. False when it was not taken and nobody hears it: no sound can have that
+    /// name; or it is one too much. A page has four at once and four a second, and one in ten seconds while nobody sees
+    /// it, those included that it had before its connection was lost. It is not seen from when its next context says so
+    /// (`seen`), also while that waits to be heard, until it has heard one that says it is. One too much counts for
+    /// nothing: try again a little later (`wake-after`). A file that is not in the package, or that no client can play,
+    /// is taken and not heard.
+    cue: func(name: string) -> bool;
 }
 
 /// The client part: no files, no network, no random numbers, no clock but the time of the party.
@@ -336,6 +341,9 @@ world client-part {
         dark: bool,
         /// The user asked for less motion: entrances and motions are off, whatever the page says.
         still: bool,
+        /// The window is open and shows the page. One that is not seen runs on, and is to make a sound only for what the
+        /// user should come back for.
+        seen: bool,
         language: string,
     }
 

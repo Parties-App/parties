@@ -107,8 +107,31 @@ async fn two_members_play_on_the_page_of_one_activity() {
     member
         .until("a sound", |page| !page.sounds.is_empty())
         .await;
-    assert_eq!(member.sounds[0].name, "deal.wav");
-    assert_eq!(member.sounds[0].file, sound());
+    let heard = member.sounds.remove(0);
+    assert_eq!(
+        (&heard.name[..], heard.sound.samples()),
+        ("deal.wav", &[0.0][..])
+    );
+    assert!(heard.is_wanted());
+    // A page is told that nobody sees it, and makes one sound in ten seconds.
+    member.page.set_context(unseen()).expect("a language");
+    party.tells(party.activity, "show").await;
+    member
+        .until("that it is not seen", |page| {
+            page.texts()
+                .iter()
+                .any(|text| text.contains("context:unseen"))
+        })
+        .await;
+    for _ in 0..3 {
+        party.tells(party.activity, "cue 1 deal.wav").await;
+    }
+    party.tells(party.activity, "answer that was all").await;
+    member.shows("that was all").await;
+    assert_eq!(member.sounds.len(), 1);
+    owner
+        .until("its sounds", |page| page.sounds.len() == 4)
+        .await;
 
     // Another name is another member, for the page as well.
     let user_id = ids[0];

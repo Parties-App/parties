@@ -74,7 +74,12 @@ pub async fn member(
 
 /// Installs a plugin, or updates it, as its owner does from another place.
 pub async fn install(owner: &SessionHandle, plugin: &TestPlugin) {
-    let installed = soon(owner.install_plugin(plugin.pack().into())).await;
+    install_package(owner, plugin.pack()).await;
+}
+
+/// The same with the file of a finished package.
+pub async fn install_package(owner: &SessionHandle, package: Vec<u8>) {
+    let installed = soon(owner.install_plugin(package.into())).await;
     installed.expect("installed");
 }
 

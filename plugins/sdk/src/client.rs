@@ -80,7 +80,7 @@ pub mod build {
     pub use super::style::{linear, motion, place, radial, rgb, rgba, share};
     pub use crate::wit::client::parties::plugin::ui::{
         Align, Axis, Color, Curve, Fill, Justify, Length, Motion, Picture, Place, Shadow,
-        TextAlign, TextRole, ThemeColor,
+        TextAlign, TextRole, ThemeColor, Weight,
     };
 }
 

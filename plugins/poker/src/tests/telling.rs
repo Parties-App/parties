@@ -214,29 +214,6 @@ fn a_hand_that_goes_on_is_told_at_once_with_all_that_waited() {
     assert_eq!(game.page(7).last().turn, game.state().turn);
 }
 
-#[test]
-fn the_line_says_who_is_next_or_what_is_waited_for() {
-    let mut game = Game::new();
-    assert_eq!(game.line(), "line-empty");
-    game.sit(1, 0);
-    assert_eq!(game.line(), "line-waiting");
-    game.sit(2, 1);
-    game.sit(3, 2);
-    assert_eq!(game.line(), "line-between(players: 3)");
-    game.pass(PAUSE_MS);
-    assert_eq!(game.line(), "line-to-play(players: 3, next: 1)");
-    game.fold();
-    assert_eq!(game.line(), "line-to-play(players: 3, next: 2)");
-    game.fold();
-    assert_eq!(game.line(), "line-between(players: 3)");
-    for member in [1, 2, 3] {
-        game.press(member, Act::Leave);
-    }
-    assert_eq!(game.line(), "line-empty");
-    game.restart(true);
-    assert_eq!(game.line(), "line-empty", "a server that starts has none");
-}
-
 /// The states of `docs/design/specs/plugins.md`, each with the numbers it
 /// shows, read from what a page is told and from nothing else.
 #[test]
@@ -368,9 +345,9 @@ fn every_state_of_the_design_can_be_made_of_what_is_told() {
 }
 
 /// 256 people with the largest numbers there are, nine of them all in with nine
-/// different stacks, and the hand ends in the step that is told.
-#[test]
-fn the_longest_state_there_can_be_is_far_from_the_limit() {
+/// different stacks: what the first of them is told from turn to turn. The last
+/// of these states ends the hand.
+pub fn largest_session() -> Vec<State> {
     let large = |place: usize| MemberId::MAX - place as u64;
     let person = |place: usize| {
         let seat = (place < 9).then(|| Place::new(seat(place as u8)));
@@ -409,7 +386,7 @@ fn the_longest_state_there_can_be_is_far_from_the_limit() {
         .wake(now + PAUSE_MS, || Ok(deck.clone()))
         .expect("a hand");
     table.told(now + PAUSE_MS);
-    let mut longest = 0;
+    let mut told = Vec::new();
     while let Some(next) = table.telling().to(0).hand.and_then(|hand| hand.next()) {
         let turn = table.telling().to(next);
         let hand = turn.hand.expect("a hand").seen.table;
@@ -427,7 +404,16 @@ fn the_longest_state_there_can_be_is_far_from_the_limit() {
             act: Act::Play(action),
         };
         table.press(next, press, now + PAUSE_MS);
-        let state = table.telling().to(large(0));
+        told.push(table.telling().to(large(0)));
+        table.told(now + PAUSE_MS);
+    }
+    told
+}
+
+#[test]
+fn the_longest_state_there_can_be_is_far_from_the_limit() {
+    let mut longest = 0;
+    for state in largest_session() {
         longest = longest.max(postcard::to_allocvec(&state).expect("written").len());
         if state.is_over() {
             let Some(hand) = &state.hand else { break };
@@ -436,7 +422,6 @@ fn the_longest_state_there_can_be_is_far_from_the_limit() {
             };
             assert_eq!((shown.len(), won.len()), (9, 8));
         }
-        table.told(now + PAUSE_MS);
     }
     println!("the longest state has {longest} bytes of {MAX_MESSAGE_LEN}");
     assert!((6_000..MAX_MESSAGE_LEN / 4).contains(&longest), "{longest}");

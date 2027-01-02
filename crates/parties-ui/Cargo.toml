@@ -155,9 +155,17 @@ parties-encdec = { path = "../parties-encdec" }
 # and a narrow link between a client and the server, so that the numbers
 # they read are not all zero.
 parties-testkit = { path = "../parties-testkit" }
+# Makes the package of a plugin of `plugins/` as its author does, for the tests that
+# play on its pages.
+parties-pack = { path = "../../apps/parties-pack" }
 # A page of a plugin that runs: what a person does on it against what the plugin
 # draws. `parties-server` has the same engine in this build already.
 parties-core = { path = "../parties-core", features = ["run-plugins"] }
+# `examples/plugin_play.rs` runs both parts of a package itself: the party around
+# them is its own, and so is its clock.
+parties-plugin-host = { path = "../parties-plugin-host", default-features = false, features = ["client", "server"] }
+# The traits of that crate with async functions (MIT OR Apache-2.0).
+async-trait = "0.1"
 # The core module of a test plugin as a component (Apache-2.0 WITH LLVM-exception
 # OR Apache-2.0 OR MIT), as `parties-core` does it.
 wit-component = { version = "0.254", features = ["dummy-module"] }
@@ -177,6 +185,10 @@ cosmic-text = "0.19"
 [[example]]
 name = "glass_shell"
 required-features = ["window"]
+
+[[example]]
+name = "plugin_play"
+required-features = ["live", "window"]
 
 [[example]]
 name = "phone_shell"

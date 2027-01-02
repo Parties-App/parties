@@ -63,6 +63,8 @@ pub struct TestPage<C: ClientPart> {
     outside: Rc<Outside>,
     context: Context,
     nodes: Vec<Node>,
+    /// Those of the page before.
+    nodes_before: Vec<Node>,
     page: Option<Page>,
 }
 
@@ -96,6 +98,7 @@ impl<C: ClientPart> TestPage<C> {
             outside,
             context: context.clone(),
             nodes: Vec::new(),
+            nodes_before: Vec::new(),
             page: None,
         };
         page.update(Input::Context(context));
@@ -104,7 +107,7 @@ impl<C: ClientPart> TestPage<C> {
 
     fn update(&mut self, input: Input) {
         if self.stage.update(input) {
-            self.nodes = self.stage.page();
+            self.nodes_before = std::mem::replace(&mut self.nodes, self.stage.page());
             let page = checked(self.nodes.clone());
             self.page = Some(page.unwrap_or_else(|fault| {
                 panic!("no client shows this page: {fault}\n{:#?}", self.nodes)
@@ -165,12 +168,16 @@ impl<C: ClientPart> TestPage<C> {
 
     /// What is called so and is of this kind.
     fn find(&self, name: &str, is_kind: impl Fn(&Element) -> bool) -> String {
+        self.find_among(&self.nodes, name, is_kind)
+    }
+
+    fn find_among(&self, nodes: &[Node], name: &str, is_kind: impl Fn(&Element) -> bool) -> String {
         let is_called = |node: &&Node| {
             let label = label(&node.element);
             let is_label = |label: &str| label == name || label.split('(').next() == Some(name);
             node.key == name || label.as_deref().is_some_and(is_label)
         };
-        let of_kind = self.nodes.iter().filter(|node| is_kind(&node.element));
+        let of_kind = nodes.iter().filter(|node| is_kind(&node.element));
         let mut called = of_kind.filter(is_called);
         let found = called.next();
         let found = found.unwrap_or_else(|| {
@@ -198,13 +205,6 @@ impl<C: ClientPart> TestPage<C> {
         self.update(input);
     }
 
-    fn find_button(&self, button: &str) -> String {
-        self.find(
-            button,
-            |one| matches!(one, Element::Button(button) if button.enabled),
-        )
-    }
-
     /// Presses a button, like all of these as somebody who has looked at the
     /// page for long enough to mean what is there
     /// ([`PRESS_MEANT_BEFORE_MS`](crate::client::PRESS_MEANT_BEFORE_MS)).
@@ -213,14 +213,22 @@ impl<C: ClientPart> TestPage<C> {
     ///
     /// Like all of these, when there is none that is called so and can be used.
     pub fn press(&mut self, button: &str) {
-        let key = self.find_button(button);
+        let key = self.find(button, is_button);
         self.act(Input::Pressed(key.clone()), &Action::Pressed(key));
     }
 
     /// Presses a button in this moment, whether or not the page changed just
     /// now under the finger.
     pub fn press_at_once(&mut self, button: &str) {
-        let key = self.find_button(button);
+        let key = self.find(button, is_button);
+        self.update(Input::Pressed(key));
+    }
+
+    /// Presses a button of the page before this one in this moment, as a finger
+    /// does that comes down twice: the second press was on its way when the page
+    /// changed, and is heard for as long as nobody can have seen the new one.
+    pub fn press_what_was_there(&mut self, button: &str) {
+        let key = self.find_among(&self.nodes_before, button, is_button);
         self.update(Input::Pressed(key));
     }
 
@@ -373,6 +381,10 @@ impl<C: ClientPart> TestPage<C> {
         }
         panic!("the page asks to be woken now without an end");
     }
+}
+
+fn is_button(element: &Element) -> bool {
+    matches!(element, Element::Button(button) if button.enabled)
 }
 
 /// What a node says or is called.

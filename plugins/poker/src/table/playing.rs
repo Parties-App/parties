@@ -16,6 +16,8 @@ pub(super) struct Playing {
     pub(super) players: Vec<Player>,
     /// For whoever is next; for looking at the end when it is over.
     pub(super) time: Timed,
+    /// How many cards came on the table with the end.
+    pub(super) run_out: u8,
     pub(super) blinds: Blinds,
     /// How long one has to act, for as long as this hand runs.
     act_ms: u64,
@@ -90,6 +92,7 @@ impl Table {
             hand,
             players,
             time: timed(now, now),
+            run_out: 0,
             blinds,
             act_ms: self.settings.act_ms,
         });
@@ -170,6 +173,7 @@ impl Table {
             return;
         };
         let end = if playing.hand.is_over() {
+            playing.run_out = run_out(&playing.hand, &happened);
             now + shown_for(&playing.hand, &happened)
         } else {
             now + playing.act_ms
@@ -210,6 +214,17 @@ fn settle(session: &mut Session, playing: &Playing) {
             person.place.take_if(|place| place.leaves);
         }
     }
+}
+
+/// How many cards the last step brought on the table.
+fn run_out(hand: &Hand, last: &Happened) -> u8 {
+    let events = hand.seen_by(last, Viewer::Watcher).events.into_iter();
+    let cards = events.map(|event| match event {
+        Event::OnTheTable { cards, .. } => cards.len(),
+        _ => 0,
+    });
+    // There are five at most.
+    u8::try_from(cards.sum::<usize>()).unwrap_or(u8::MAX)
 }
 
 /// How long the end of a hand is shown, by what its last step brought.

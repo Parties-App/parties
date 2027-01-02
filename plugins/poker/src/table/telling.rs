@@ -71,10 +71,15 @@ impl Table {
         }
     }
 
-    /// The line under the channel.
+    /// The line under the channel. Everybody sees it, and beside the page too: as
+    /// long as the end of a hand is shown it does not say whether another one
+    /// follows, for that depends on who won. What it waits for it says when the
+    /// table is woken at the end of that time.
     pub fn line(&self) -> Message {
         let turn = self.playing.as_ref().and_then(Playing::next);
-        line(self.session.sitting().count(), turn, &self.next())
+        let shown = self.playing.as_ref().filter(|_| !self.hand_runs());
+        let next = shown.map_or_else(|| self.next(), |playing| Next::Hand(playing.time));
+        line(self.session.sitting().count(), turn, &next)
     }
 
     /// For somebody who watches, and may press nothing.
@@ -86,6 +91,7 @@ impl Table {
                 seen: playing.hand.seen_by(happened, Viewer::Watcher),
                 players: playing.players.clone(),
                 time: playing.time,
+                run_out: playing.run_out,
             }),
             next: self.next(),
             terms: Terms {

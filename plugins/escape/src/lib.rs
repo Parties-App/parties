@@ -53,6 +53,8 @@ struct State {
     stubborn: bool,
     /// It gives each activity a long line, ends it and starts the next.
     floods: bool,
+    /// It says something to each page as soon as it hears of it.
+    greets: bool,
     /// What it holds on to.
     held: strain::Held,
     /// What it has open.
@@ -86,6 +88,9 @@ impl bindings::Guest for Escape {
                 }
                 Event::ActivityStarted(activity) if state.floods => {
                     party::replace(&activity).await;
+                }
+                Event::ViewOpened(view) if state.greets => {
+                    let _ = views::send(view.id, b"hello");
                 }
                 Event::Configured => follow_orders(&mut state).await?,
                 Event::Command(command) if command.name == "obey" => {
@@ -139,6 +144,10 @@ async fn obey(state: &mut State, text: String) -> Result<String, String> {
         }
         ["flood"] => {
             state.floods = true;
+            "ok".to_owned()
+        }
+        ["greet"] => {
+            state.greets = true;
             "ok".to_owned()
         }
         ["party", words @ ..] => party::ask(words).await,

@@ -101,8 +101,13 @@ impl Seat {
 
     /// Starts the activity by the mouse.
     pub async fn starts(&mut self) {
+        self.starts_one(POKER).await;
+    }
+
+    /// The same of another plugin than the one of these tests.
+    pub async fn starts_one(&mut self, plugin: &str) {
         self.clicks("room-activities").await;
-        self.clicks("activity-row-org.example.poker-start").await;
+        self.clicks(&format!("activity-row-{plugin}-start")).await;
     }
 
     /// Presses the line of what runs.

@@ -367,9 +367,23 @@ letters of those that are pasted, 6 ms with the passes after it.
 | Two pages in the window, dark and light, wide and small | pass | `glass_shell --open page-music` and `page-poker`, looked at |
 | Movement at the refresh rate | not checked | Only the work of the window's thread was measured |
 | A field with words and its cross, a slider, switches on, off and turned off, and what is said of a recovery phrase | pass | Two pictures of a window, looked at, with keys and clicks the program made itself |
+| The window goes on while the page of the poker opens | pass | See below the table |
 | The writing of Chinese or Japanese with an input method of the system | not checked | Only what the toolkit makes of its events, in a test |
 | A finger, a phone, macOS, Linux | not checked | |
 | A screen reader | not checked | |
+
+**Opening the page of the poker** was measured on 2027-01-02 in the client on a real server, both on one PC, in a window off every screen, with lurq's times of each picture (`timings`) and a second program that asked the thread of the window all the time whether it answers. In release, three times at 1440 by 900 and once at 1020 by 640:
+
+| From the press | The first time | Opened again in the same run |
+|---|---|---|
+| The question is gone; it fades meanwhile | 228 to 234 ms | none is asked |
+| The page is open: fetched, compiled, connected | 465 to 500 ms | 382 to 513 ms; its code is compiled again |
+| The table is drawn | 526 to 546 ms | 444 to 572 ms |
+| The longest work of the window's thread for one picture | 3.5 ms | 1.7 ms |
+| The picture with the table: layout, its list, its letters; then the render thread | 2.3, 0.3 and 0.8 ms at most; 1.8 ms | 1.2, 0.3 and 0.1 ms at most; 1.6 ms |
+| The thread of the window held for more than 8 ms | never | never |
+
+A debug build, once, needed 789 and 638 ms, with 4.7 ms for the longest picture. With `LURQ_RENDER_THREAD=0`, where the window's thread draws too as it does on Linux, it was held for 15 ms at most. The window itself is another matter: for its first picture lurq makes the device of the graphics card and its shaders, 2.1 to 2.8 s in either build, and holds the window's thread for the first 2 s of that (`FIRST_FRAME_TIMEOUT`). What is pressed by a program in that time is seen only afterwards.
 
 Pictures: `docs/spikes/assets/025/scene.png`
 

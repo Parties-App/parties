@@ -20,7 +20,9 @@
 //! They keep the seat for five minutes in which others can play, to buy in, and
 //! then they watch. While nobody can play the time stands still, so those who
 //! wait for somebody to press "Play again" wait at the table. Only when all
-//! seats are taken does it run then too, or nobody new could ever come.
+//! seats are taken does it run then too, or nobody new could ever come. A time
+//! that is over while the end of a hand is shown takes the seat at the end of
+//! that: whether it runs on is a matter of who won.
 
 mod blinds;
 mod playing;

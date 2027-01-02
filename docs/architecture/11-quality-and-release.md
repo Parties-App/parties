@@ -259,7 +259,7 @@ and runs in every test run from then on.
 
 | Control | Detail |
 |---|---|
-| Pinned toolchain and lockfile | `rust-toolchain.toml` and `Cargo.lock` are committed; updates are deliberate changes |
+| Pinned toolchain and lockfile | `rust-toolchain.toml` and `Cargo.lock` are committed; updates are deliberate changes. What is built in a container does not follow that file and names the version itself: the job `linux` of `server-packages.yml`, `client-linux-packages.yml` and `packaging/server/Dockerfile`. The first and the last name the two targets for plugins too, because they build some |
 | Licence allow-list | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode; MPL-2.0 case by case. Copyleft and proprietary licences need an explicit, recorded exception (see D-18) |
 | Advisories | `cargo deny` on every change of the dependencies and once a day (`deny.toml`, `.github/workflows/supply-chain.yml`). Written 2026-12-22 and **not run yet**. GitHub runs a daily job for the default branch only, so it begins with the cutover. The lock file of the Android client is checked too, by the same `deny.toml` (since 2026-12-25, not run yet); a schedule against the lockfile of the last release is still to be added when there is one. A crate in `vendor/` is, as far as we know, compared with no advisory: look at those by hand while the copy is here |
 | Dependency review | New direct dependencies are justified in the change that adds them; prefer widely used crates; avoid build scripts that download |
@@ -303,6 +303,9 @@ One file, `Parties-<version>-windows-x86_64-setup.exe`
 **A release is started by hand on GitHub** and does the rest by itself, but for one click: section 5.7 has
 what it does, and what has to be set up once. It is **one release for the client and the server**: one version, one
 tag `v<version>`, one page, one approval.
+
+Before it, for each plugin that comes with the server (`plugins/poker`): was it changed since the last release? Then its
+`package/plugin.toml` has to have a higher version by now ([21](21-plugins.md), section 9). Nothing finds that out.
 
 1. **Press the button.** On the page of the repository: Actions → "Release" → "Run workflow". Leave the branch at `main`
    and type:
@@ -359,8 +362,8 @@ everywhere (`crates/parties-update/src/made_for.rs`).
 
 1. Put the version into the workspace, on every machine that builds:
    `python .github/scripts/set_version.py 2.0.1`. It changes the `version` in `Cargo.toml` and the ones of
-   our crates in `Cargo.lock`, the same two of the Android client, and the version and its number in the `build.gradle` of that
-   client. It is not committed.
+   our crates in `Cargo.lock`, the same two of the Android client and of the plugins, and the version and its number in the
+   `build.gradle` of the Android client. It is not committed. A plugin that comes with the server is built before it.
 2. On the Windows build machine, which never sees the release key:
 
    ```powershell
@@ -495,12 +498,26 @@ touch the server: one that is bad is followed by a higher version, or deleted by
 
 A push to `main` that changes how the packages are made runs the same file
 as a trial: with the made-up version 0.0.0-beta.1, without a secret, without a signature. A tag starts
-nothing.
+nothing. Of the plugins only a new version of one starts it (`plugin.toml`), not their code: of the 51 merges since
+2026-12-28, 23 changed what the poker is made of, and a run takes about a dozen machines for 12 to 21 minutes.
+A package that cannot be built is found before a release all the same: after each merge that changes the code `rust.yml` packs the
+poker with the tests of `parties-ui`, and a licence without a text fails on the pull request (`supply-chain.yml`).
 
 A pull request does not build the image. The image is built from the folders that
 `packaging/server/Dockerfile.dockerignore` lets in, and a test of the ordinary suite
-(`apps/parties-release/tests/server_image.rs`) fails when cargo needs one that is left out: a crate of the workspace,
-of `vendor/`, or of any `path` in their manifests.
+(`apps/parties-release/tests/server_image.rs`) fails when cargo needs one that is left out: a crate of the workspace
+or of the one of the plugins, of `vendor/`, or of any `path` in their manifests.
+
+**The plugins that come with the server** are in all of its packages, since 2027-01-02 and not run on GitHub yet: for now the
+poker, `app.parties.poker.pplug`.
+
+| | |
+|---|---|
+| The same bytes | The job `plugins` builds the file once, for WebAssembly, and every other job compares what it was handed with the digest of that job. The jobs that try a package compare the folder they find installed, in the image and in the zip with it too: this file and no other |
+| The version | It is the one in `plugin.toml`. The version of the release is not in it: that job does not run `set_version.py`, which would change the bytes of a plugin nobody changed |
+| The folder | `/usr/share/parties-server/plugins` in the `.deb`, the `.rpm` and the image, `included-plugins` beside the program in the zip. On Linux it belongs to root, and everybody reads it. It is no configuration: an update replaces the file, which is why its name has no version, and removing the package removes the folder |
+| The image | The `Dockerfile` builds the plugins itself, so `docker build` needs nothing before it. The workflow hands it those of the job in the place of that stage (`--build-context plugins=<folder>`). Were that forgotten, the image would have other bytes and the job would fail when it tries it |
+| Licences | In the notices beside the server, in the `LICENSES.txt` of the package itself, and one bill of materials for each of its two parts, on the page "Releases" (section 5.4). The file itself is not on that page |
 
 **State 2026-12-23: ran whole on GitHub, as a trial** (run 51328702043, green): the packages for Linux on both
 processors, the `.deb` under systemd, the `.rpm` in Fedora, both images, and the zip for Windows without a signature.
@@ -509,13 +526,14 @@ Not seen yet: the signing of its programs, writing into the registry of images, 
 | Job of `server-packages.yml` | What it does |
 |---|---|
 | `version` | Tries the scripts that publish. The tag was looked at by the release before |
+| `plugins` | Builds the packages of the plugins that come with the server, looks that each says the id and the version of its `plugin.toml`, and makes their bills of materials |
 | `linux` | On x86-64 and arm64, in a Debian 12 container (the oldest glibc the packages are for): tests, builds, the licence notices and bills of materials (section 5.4), `cargo-deb` and `cargo-generate-rpm` (pinned; their metadata is in `apps/parties-serverd/Cargo.toml`) |
-| `debian-package` | Installs the `.deb` on a machine with systemd, looks that a test version sorts below its version, runs the server under its unit, manages it with `partiesctl --local`, runs the offline commands as `root`, installs again, removes, purges |
-| `fedora-package` | The same look at the version, then installs and removes the `.rpm` for x86-64 in a Fedora container, without systemd. The one for arm64 is not tried |
-| `container` | On x86-64 and arm64: builds the image into a file, loads that file, runs it read-only and without capabilities until its health check passes, stops it, and hands over the same file |
+| `debian-package` | Installs the `.deb` on a machine with systemd, looks that a test version sorts below its version, looks at the plugins and that the account of the server reads them, runs the server under its unit, manages it with `partiesctl --local`, runs the offline commands as `root`, installs again, removes, purges |
+| `fedora-package` | The same look at the version, then installs the `.rpm` for x86-64 in a Fedora container, looks at the plugins, and removes it, without systemd. The one for arm64 is not tried |
+| `container` | On x86-64 and arm64: builds the image into a file, loads that file, runs it read-only and without capabilities until its health check passes, looks at the plugins in it, stops it, and hands over the same file |
 | `windows-programs` | Tests and builds with the C runtime linked in (no Visual C++ redistributable is needed) |
 | `windows-programs-signed` | For a release: has both programs signed (`sign-windows.ps1`), as the client's are. The one job with a secret that opens anything; it compiles nothing and starts nothing |
-| `windows` | Makes the zip, looks at the signatures of the two programs in it, starts them |
+| `windows` | Makes the zip, looks at the signatures of the two programs in it, starts them, looks at the plugins |
 | `packages` | Compares all with the digests of the jobs that made it, and puts it into one artifact |
 
 Two jobs of `client-packages.yml` bring it out, right after `publish` and beside each other: `github` puts the
@@ -583,7 +601,7 @@ by version as in the other workflows, not pinned by commit as section 4 asks.
 ### 5.4 Licence notices and bills of materials
 
 ```sh
-cargo run -p parties-release -- licences <client|server|android|ios> --out <folder> [--target <triple>]
+cargo run -p parties-release -- licences <client|server|plugins|android|ios> --out <folder> [--target <triple>]
 ```
 
 writes `THIRD-PARTY-NOTICES.txt` for the package and
@@ -594,7 +612,13 @@ call it. It needs cargo, the sources cargo has, and nothing else; for Android
 also the NDK and what Gradle wrote. Without `--target`, `client` and `server`
 are made for the machine the command runs on, `android` for
 `aarch64-linux-android` and `ios` for `aarch64-apple-ios`: the crates of the
-phones build for a computer too, without most of what a phone gets.
+phones build for a computer too, without most of what a phone gets. `plugins`
+are those that come with the server, and it has to be told which part:
+`wasm32-wasip2` is the one for the server, `wasm32-unknown-unknown` the one for
+the clients. The notices of `server` have both parts in them already, and those
+of `client` the second one: a client gets it from a server, without a text of its
+licences. That covers the poker of the same release and no other plugin. The
+bills of materials of the client do not name it.
 
 | Question | Answer |
 |---|---|
@@ -759,8 +783,8 @@ When a job of the first three columns fails or is cancelled, everything to its r
 jobs" goes on from there.
 
 **The version** is in no commit. The repository says 0.0.0, and each job that builds puts the typed
-one into `Cargo.toml` and `Cargo.lock` after its checkout (`set_version.py`), and into those and the
-`build.gradle` of the Android client, which no job of a release builds yet. Everything else stays
+one into `Cargo.toml` and `Cargo.lock` after its checkout (`set_version.py`), into the same two of the plugins, and into those and the
+`build.gradle` of the Android client, which no job of a release builds yet. The job that builds the plugins does not (section 5.3). Everything else stays
 as the commit has it: `--locked` goes on to refuse a lock file that does not fit.
 
 **The channel** is compiled into the client, from what was typed and after it was judged. A package
@@ -994,7 +1018,7 @@ them alone.
 | `sign-windows.ps1`: a good answer, one after two bad ones, an error, a refusal, a redirect, an empty answer, text, the executable as it was, one cut off, another signer, no answer, nobody there, an address without a scheme | With the `curl` of Git for Windows, which the releases of 1.x use, on Windows against a stand-in for the service on the same machine (`.github/scripts/test_sign_windows.py`, which the workflow runs too) |
 | `client-release.sh` | Variables that are missing or are not what they should be, and branches Depot does not take (`test-client-release.sh`, which the workflow runs too) |
 | What is typed: wrong versions and channels, with markup and the characters of a shell, numbers Windows does not take, a lower version, one that is out elsewhere, 0 for one that is not out | The release command and `depot.py` (`apps/parties-release/src/plan/tests.rs`, `test_depot.py`) |
-| `set_version.py`: only the versions of our own crates change, with either end of lines; `cargo --locked` takes the result, and refuses it without the change of the lock file; the number for Android rises with the version, a version that has none is written with 0, and the next good one replaces that | On Windows, with the files of the repository and with a small workspace beside one like the Android client's (`test_set_version.py`, which the workflow runs too) |
+| `set_version.py`: only the versions of our own crates change, with either end of lines; `cargo --locked` takes the result, and refuses it without the change of the lock file; the number for Android rises with the version, a version that has none is written with 0, and the next good one replaces that | On Windows, with the files of the repository and with a small workspace beside two like the Android client's and the plugins' (`test_set_version.py`, which the workflow runs too) |
 | `depot.py`, `sign-release.sh`: a release from its plan to the look back; more users, taking back, fetching; a job that ends half way, a server that fails now and then, a second try; one that ended between two channels; a red run that is tried again after the release was taken back, and a run for `stable` that waits while `beta` is taken back; a feature that was deleted since, and its name used again; a taking back that was planned between the two channels of another run; whether a version is still offered; another run that was quicker, by days or by seconds; a wrong key; a cache with the old manifest, also for ever; other bytes behind the manifest | On Windows, with Depot itself in the local runtime of Cloudflare, tokens that were made for the test and stand-ins for the packages (`test_depot.py`, which the job `depot` of `release-scripts.yml` runs too) |
 | `depot.py look-again`: a share that another run changed since, on both channels and on one; a version that was taken back, a higher one, other packages; a run that was started for its share | On Windows, with stand-ins for the feed and the release command (`test_look_again.py`, which the workflow and `release-scripts.yml` run too). The same is written for Depot itself in `test_depot.py` and was not run yet |
 | `github_release.py`: each kind of release with the files of client and server, those for Linux too, the text of the page, each package missing in turn, uploads that fail, a second and a third try, files of another build, a tag by hand, a refused tag, an older release after a higher one, and the look at the tag on `main` and on another branch | On Windows, with a stand-in for the API made after its documentation (`test_github_release.py`, which the workflow and `release-scripts.yml` run too) |

@@ -119,7 +119,20 @@ pub fn backup_now(dir: &DataDir, prefix: &str, now_ms: u64) -> Result<PathBuf, D
         path: target.clone(),
         source,
     })?;
+    #[cfg(unix)]
+    keep_names(&backups);
     Ok(target)
+}
+
+/// Has the system write down the names in `folder`. Without it a loss of power
+/// could take the final name of a copy back and leave the changed database, and
+/// the next start would remove the copy as an unfinished one. Some file systems
+/// cannot do it for a folder; the copy is as good as before then.
+#[cfg(unix)]
+fn keep_names(folder: &Path) {
+    if let Err(error) = fs::File::open(folder).and_then(|folder| folder.sync_all()) {
+        tracing::debug!(%error, "the names of the backups were not flushed");
+    }
 }
 
 /// Copies the database of `dir`, which has the schema `version`, into

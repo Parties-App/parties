@@ -589,9 +589,12 @@ To tell the right copy, start the older server once. It stops and says, for
 example, `the database has schema version 4, this build supports up to 3`. The
 last number is the one after the `v`: the copy is `parties-v3-….db`. If there are
 several of these, take the newest; the long number in the name is the time it was
-made. A file that ends in `.partial` is no copy: the server was stopped while it
-made one. Leave it, the server removes it at its next start and makes a whole
-copy.
+made. Leave out the zeros in front of it when you compare: older servers wrote
+none. A file that ends in `.partial` is no copy: what made it was stopped before
+it was done. `parties-v….db.partial` and `scheduled-….db.partial` go at the next
+start of the server, which makes a whole copy before it changes the database. A
+`manual-….db.partial` is left of a `parties-server backup`; delete it when none
+runs. It holds the key of the server like a whole copy.
 
 ## If you build from source
 

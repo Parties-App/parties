@@ -508,6 +508,9 @@ pub fn run_reporting(
         tracing::info!("stopped");
         Ok(())
     });
+    // Waits for a scheduled copy that is still being written: whoever takes the
+    // lock next removes unfinished ones.
+    drop(runtime);
     drop(lock);
     result
 }

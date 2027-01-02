@@ -153,6 +153,15 @@ async fn the_time_of_the_party_is_the_first_a_page_hears() {
         panic!("the time first");
     };
     assert!(before <= time && time <= now(&mut owner).await);
+    page.close().await;
+
+    // Also where the plugin has something to say as soon as there is a page.
+    assert_eq!(obeys(&mut owner, general, "greet").await, "ok");
+    for _ in 0..20 {
+        let mut page = Page::open(&bob, id).await;
+        assert_eq!(page.text().await, "hello");
+        page.close().await;
+    }
     soon(server.server.shutdown()).await.expect("stopped");
 }
 

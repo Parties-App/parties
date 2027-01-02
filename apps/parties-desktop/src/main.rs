@@ -29,9 +29,9 @@ use parties_desktop::os::{self, SystemOptions};
 use parties_desktop::paths::{self, DataDir};
 use parties_desktop::platform::{AudioChoice, KeystoreChoice, VideoChoice};
 use parties_desktop::policy::{self, Start};
-use parties_desktop::shell::{Setup, Shell};
+use parties_desktop::shell::{SYSTEM_WAITS, Setup, Shell};
 use parties_desktop::updates::UpdateSetup;
-use parties_desktop::{logging, services::TrayEvent};
+use parties_desktop::{logging, services::TrayEvent, window_panic};
 use parties_ui::window::{Host, StartOptions};
 
 /// How long the runtime gets to end its tasks after the client stopped.
@@ -145,6 +145,34 @@ fn follow_the_dock(host: &Host) {
             host.show(true);
         }
     });
+}
+
+/// Ends the client as its user would when the system ends the session or asks
+/// the process to end. macOS has the window close for "Quit" in the Dock and the
+/// end of the session, which leads to the same; what is left there is a signal.
+fn follow_the_system(shell: &Shell, runtime: &tokio::runtime::Handle) {
+    let shell = shell.clone();
+    #[cfg(windows)]
+    let followed = {
+        // The signals are a matter of the other systems.
+        let _ = runtime;
+        os::windows::win32::session_end::watch(Box::new(move || {
+            if !shell.quit_within(SYSTEM_WAITS) {
+                tracing::warn!("the system ends the client before it has stopped");
+            }
+        }))
+    };
+    #[cfg(unix)]
+    let followed = os::signals::watch(
+        runtime,
+        os::signals::Ends {
+            quit: move || shell.quit(),
+            patience: SYSTEM_WAITS,
+        },
+    );
+    if let Err(error) = followed {
+        tracing::warn!(%error, "an end of the session will look like a crash");
+    }
 }
 
 /// The data directory of this start: the one the command line names, made
@@ -275,6 +303,9 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         None => setup,
     };
     let shell = runtime.block_on(Shell::start(setup, services))?;
+    // Until here the system ends the process by itself, and no page of a plugin
+    // was open.
+    follow_the_system(&shell, runtime.handle());
 
     let serving = listener.map(|listener| {
         let shell = shell.clone();
@@ -441,7 +472,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         mcp,
         ..StartOptions::default()
     };
-    parties_ui::window::run_with(shell.model(), start);
+    window_panic::run_window(shell.model(), start);
 
     // The window is closed: everything else follows. The data directory
     // is let go first, so that a start that comes now does not wait for

@@ -129,12 +129,14 @@ impl Board {
 
     /// What lies in its scenes is laid out on this screen. What is too large to be faded
     /// as a whole is drawn without that.
-    pub fn weighs(&self, screen: Screen) {
+    pub fn weighs(self: &Arc<Self>, screen: Screen) {
         let now = self.turns.now();
         let air = self.turns.air();
-        let on = (screen, &self.place);
-        let pale = self.flights.weighs(on, self.number, now, air);
-        self.shown().wakes_all(pale.into_iter().collect());
+        let weighed = self.flights.weighs(screen, self.number, now, air);
+        self.shown().wakes_all(weighed.pale.into_iter().collect());
+        if weighed.asks {
+            self.asks_for_turn();
+        }
     }
 
     /// What the person left in the controls gives way to what `drawn` says, where
@@ -160,7 +162,6 @@ impl Board {
             is_seen,
             now,
             place,
-            frame: &self.place,
             air: self.turns.air(),
         };
         let was_there = |key: &str| before.spots.contains_key(key);

@@ -148,25 +148,29 @@ impl Stage {
         ]
     }
 
-    /// Whether something that is laid out there stays in its scene and in the page all
-    /// the way, with so much `beside` it: then nothing of it is cut.
-    pub fn holds(&self, way: &Way, sides: [f32; 4], beside: f32, page: &ElementRef) -> bool {
-        let Some(fit) = self.fit.get_untracked() else {
-            return true;
+    /// How far something that is laid out there gets beyond its scene on this way, or beyond
+    /// anything that cuts that: at its left and its upper side, its right and its lower.
+    /// Less than nothing is how far it stays within all of them.
+    pub fn beyond(&self, way: &Way, sides: [f32; 4]) -> [f32; 4] {
+        let mut most = [f32::NEG_INFINITY; 4];
+        let Some((fit, cuts)) = self.fit.get_untracked().zip(self.cuts()) else {
+            return most;
         };
-        let holders = [&self.place, page].map(sides_of);
         let drawn = way.ends().map(|pose| self.drawn(fit, pose, sides));
-        holders.iter().all(|holder| {
-            drawn.iter().all(|one| {
-                let is_after = one[0] - beside >= holder[0] && one[1] - beside >= holder[1];
-                is_after && one[2] + beside <= holder[2] && one[3] + beside <= holder[3]
-            })
-        })
+        for holder in cuts.all().chain([sides_of(&self.place)]) {
+            for one in drawn {
+                most[0] = most[0].max(holder[0] - one[0]);
+                most[1] = most[1].max(holder[1] - one[1]);
+                most[2] = most[2].max(one[2] - holder[2]);
+                most[3] = most[3].max(one[3] - holder[3]);
+            }
+        }
+        most
     }
 }
 
 /// The left and the upper side of something, its right and its lower.
-fn sides_of(place: &ElementRef) -> [f32; 4] {
+pub(super) fn sides_of(place: &ElementRef) -> [f32; 4] {
     let (x, y, width, height) = place.rect();
     [x, y, x + width, y + height]
 }

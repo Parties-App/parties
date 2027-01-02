@@ -1,5 +1,7 @@
 //! What scrolls in a scene is as the same anywhere else: with every padding, along both
-//! axes, whatever lies in it and however far it was scrolled, and so is its bar.
+//! axes, whatever lies in it, however far it was scrolled and with other sides than it
+//! had, and so is its bar. And with other sides it is as if it had had them from the
+//! beginning.
 
 use lurq::{
     app::events::ScrollPhase,
@@ -28,10 +30,13 @@ struct Scrolled {
     within: Vec<(f32, f32)>,
 }
 
+fn side(dice: &mut Dice) -> f32 {
+    20.0 * (3 + dice.next(8)) as f32
+}
+
 impl Scrolled {
     fn thrown(dice: &mut Dice) -> Self {
         let count = 1 + dice.next(4);
-        let side = |dice: &mut Dice| 20.0 * (3 + dice.next(8)) as f32;
         Self {
             axis: dice.one_of(&[Axis::Horizontal, Axis::Vertical]),
             sides: (side(dice), side(dice)),
@@ -76,17 +81,18 @@ impl Scrolled {
     }
 
     /// All there is in a place as large as the window, in its middle.
-    fn in_a_scene(&self) -> PageHarness {
+    fn in_a_scene(&self) -> Thing {
         let (x, y) = (WINDOW.0 / 2.0, WINDOW.1 / 2.0);
         let scene = Thing::scene("scene", WINDOW.0, WINDOW.1);
-        shows(scene.holding([self.thing().at(x, y)]))
+        scene.holding([self.thing().at(x, y)]).filling().reaching()
     }
 
-    fn outside(&self) -> PageHarness {
+    fn outside(&self) -> Thing {
         let root = Thing::stack("root").holding([self.thing()]);
-        shows(root.styled(|style| {
+        let root = root.styled(|style| {
             (style.align, style.justify) = (Align::Center, Justify::Center);
-        }))
+        });
+        root.filling().reaching()
     }
 }
 
@@ -95,7 +101,7 @@ fn shows(page: Thing) -> PageHarness {
         size: (WINDOW.0 as u32, WINDOW.1 as u32),
         ..Begins::default()
     };
-    PageHarness::with(page.filling().reaching(), begins)
+    PageHarness::with(page, begins)
 }
 
 /// The colour of something that is painted, and its sides as far as nothing cuts them.
@@ -125,9 +131,25 @@ fn seen(harness: &mut PageHarness) -> Vec<Painted> {
     all
 }
 
+/// The person turns the wheel over the middle.
+fn turns(harness: &mut PageHarness, by: (f32, f32)) {
+    let (x, y) = (WINDOW.0 / 2.0, WINDOW.1 / 2.0);
+    harness.tree.mouse_move(x, y);
+    harness.tree.scroll(x, y, by.0, by.1, ScrollPhase::Scroll);
+    harness.pass();
+}
+
+/// The same that had nothing before, scrolled as far as `scene` is.
+fn fresh(scrolled: &Scrolled, scene: &mut PageHarness) -> PageHarness {
+    let mut fresh = shows(scrolled.in_a_scene());
+    let (had, has) = (scene.bounds("one 0"), fresh.bounds("one 0"));
+    turns(&mut fresh, (had[0] - has[0], had[1] - has[1]));
+    fresh
+}
+
 /// Whether there is a bar.
-fn is_alike(told: &str, scene: &mut PageHarness, outside: &mut PageHarness) -> bool {
-    let (one, other) = (seen(scene), seen(outside));
+fn is_alike(told: &str, scene: &mut PageHarness, other: &mut PageHarness) -> bool {
+    let (one, other) = (seen(scene), seen(other));
     let is_near = |(one, other): (&Painted, &Painted)| {
         let sides = one.1.iter().zip(other.1);
         one.0 == other.0
@@ -136,10 +158,7 @@ fn is_alike(told: &str, scene: &mut PageHarness, outside: &mut PageHarness) -> b
                 .all(|(one, other)| (one - other).abs() < 0.1)
     };
     let is_same = one.len() == other.len() && one.iter().zip(&other).all(is_near);
-    assert!(
-        is_same,
-        "{told}:\n{one:?} in a scene, and outside\n{other:?}"
-    );
+    assert!(is_same, "{told}:\n{one:?} in a scene, and\n{other:?}");
     let paints = |(color, _): &&Painted| color[..3] == INK || color[..3] == [1, 2, 3];
     one.iter().any(|one| !paints(&one))
 }
@@ -149,8 +168,9 @@ fn what_scrolls_in_a_scene_is_as_it_is_anywhere_else() {
     let mut bars = 0;
     for seed in 1..=SEEDS {
         let mut dice = Dice::new(seed);
-        let scrolled = Scrolled::thrown(&mut dice);
-        let (mut scene, mut outside) = (scrolled.in_a_scene(), scrolled.outside());
+        let mut scrolled = Scrolled::thrown(&mut dice);
+        let mut scene = shows(scrolled.in_a_scene());
+        let mut outside = shows(scrolled.outside());
         let told = format!("seed {seed}, {:?} {:?}", scrolled.axis, scrolled.padding);
         bars += u32::from(is_alike(&told, &mut scene, &mut outside));
         for turn in 0..3 {
@@ -160,12 +180,22 @@ fn what_scrolls_in_a_scene_is_as_it_is_anywhere_else() {
                 Axis::Vertical => (0.0, by),
             };
             for harness in [&mut scene, &mut outside] {
-                let (x, y) = (WINDOW.0 / 2.0, WINDOW.1 / 2.0);
-                harness.tree.mouse_move(x, y);
-                harness.tree.scroll(x, y, by.0, by.1, ScrollPhase::Scroll);
-                harness.pass();
+                turns(harness, by);
             }
             is_alike(&format!("{told}, turned {turn}"), &mut scene, &mut outside);
+            // One of them alone, or both.
+            let (wide, high) = (side(&mut dice), side(&mut dice));
+            scrolled.sides = match dice.next(3) {
+                0 => (wide, scrolled.sides.1),
+                1 => (scrolled.sides.0, high),
+                _ => (wide, high),
+            };
+            scene.show(scrolled.in_a_scene());
+            outside.show(scrolled.outside());
+            let told = format!("{told}, {turn}: {:?} now", scrolled.sides);
+            is_alike(&format!("{told}, outside"), &mut scene, &mut outside);
+            let mut fresh = fresh(&scrolled, &mut scene);
+            is_alike(&format!("{told}, fresh"), &mut scene, &mut fresh);
         }
     }
     assert!(bars > 50, "{bars} had a bar");

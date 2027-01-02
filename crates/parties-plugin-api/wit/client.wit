@@ -280,8 +280,10 @@ interface ui {
         /// nodes together. Of what is faded, 64 of a page and 256 of all can go over into another opacity, and of what
         /// is large fewer: as many as one picture of the window needs 256 MiB for, at four bytes a pixel and for all
         /// pages together. The graphics card may hold more for a while after pages changed. The rest is as pale, but in
-        /// its colours, and there at once. So is what turns, gets another scale or leaves the scene on the way, until
-        /// it is there. What goes to a scale of 0 or comes from there is pressed for as long as it is seen.
+        /// its colours, and there at once. So is what turns or gets another scale on the way, until it is there, and
+        /// what is not seen whole: the edge of the scene or of the page goes through it, or that of a scroll or of
+        /// something round that the scene lies in. What goes to a scale of 0 or comes from there is pressed for as
+        /// long as it is seen.
         motion: option<motion>,
         /// Where it comes from when it first appears, with its `motion`; without one it says nothing. What is on the
         /// first page is there at once, and so is what came while nobody saw the page. There is nothing of the kind for

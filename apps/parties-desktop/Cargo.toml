@@ -59,6 +59,10 @@ harness = false
 name = "stream_windows_apart"
 harness = false
 
+[[test]]
+name = "session_end"
+harness = false
+
 [features]
 default = ["av1-asm"]
 # The assembly routines of the software AV1 decoder. Without them a
@@ -165,6 +169,10 @@ zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"
 # runtime (Unlicense, which `deny.toml` allows for this crate alone).
 ksni = { version = "0.4", default-features = false, features = ["tokio"] }
 
+[target.'cfg(unix)'.dependencies]
+# And the signals that ask the client to end (`src/os/signals.rs`).
+tokio = { version = "1.44", default-features = false, features = ["signal"] }
+
 [target.'cfg(windows)'.dependencies]
 # The Win32 calls of `src/os/windows/win32.rs` (MIT OR Apache-2.0): the
 # state of a key, finding, showing and hiding the client's own window,
@@ -234,13 +242,13 @@ sha2 = { version = "0.11", default-features = false }
 # The wiring test runs the composition against a real server in the same
 # process, on the loopback interface.
 parties-server = { path = "../../crates/parties-server" }
-# The frames of the second member, whom that test plays on the wire.
-parties-proto = { path = "../../crates/parties-proto" }
-# The package of the plugin whose page is heard, and the core module of that page as
-# a component (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT), as
-# `parties-core` does it.
+# The package of the plugin whose page is heard, and runs while the client ends, and the core
+# module of that page as a component (Apache-2.0 WITH LLVM-exception OR
+# Apache-2.0 OR MIT).
 parties-testkit = { path = "../../crates/parties-testkit" }
 wit-component = { version = "0.254", features = ["dummy-module"] }
+# The frames of the second member, whom that test plays on the wire.
+parties-proto = { path = "../../crates/parties-proto" }
 # The worker threads the two ends run on.
 tokio = { version = "1.44", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 # The client database seen from outside (MIT): what the client does when a
@@ -250,9 +258,9 @@ rusqlite = { version = "0.42", default-features = false }
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]
-# The desktops of their own the tests of full screen, of the windows' icon and
-# of the streams' windows put their windows on, and the client the second of
-# them starts.
+# The desktops of their own the tests of full screen, of the windows' icon, of
+# the streams' windows and of the end of the session put their windows on, and
+# the client the second and the last of them start.
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

@@ -116,10 +116,7 @@ impl Inner {
             inner.notice(false, msg::update_installing());
             match updater.install(&|| agreed || !inner.is_in_call()) {
                 Ok(false) => {}
-                Ok(true) => {
-                    let ui = Arc::clone(&inner);
-                    inner.ui.post(move || ui.window.quit());
-                }
+                Ok(true) => inner.quit(),
                 Err(error) => inner.notice(true, &error.to_string()),
             }
         });

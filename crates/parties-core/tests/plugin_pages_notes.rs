@@ -175,6 +175,32 @@ async fn a_client_that_ends_while_a_page_is_open_asks_first() {
     asks_first(150, &folder, CodeStage::Open).await;
 }
 
+/// The host said that it ends, and did not get further: the system was faster.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_was_about_to_close_asks_nothing() {
+    let plugin = plugin("1.0.0", sketch().to_vec(), 1);
+    if let Some(folder) = is_ended_here() {
+        let party = Party::with(178, &plugin, with_notes(&folder)).await;
+        let page = Drawer::opens(&party.member, party.activity).await;
+        assert_eq!(notes_in(&folder), 1);
+        for client in &party.clients {
+            client.engine.will_close();
+        }
+        has_notes(&folder, 0).await;
+        assert!(matches!(page.state(), Some(PluginPageState::Open)));
+        println!("{THERE}");
+        tokio::time::sleep(Duration::from_secs(600)).await;
+    }
+    let dir = TempDir::new("notes-closing");
+    let folder = dir.file("pages");
+    let test = "a_client_that_was_about_to_close_asks_nothing";
+    ends_another(test, &folder);
+    assert_eq!(notes_in(&folder), 0);
+    let party = Party::with(178, &plugin, with_notes(&folder)).await;
+    Drawer::opens(&party.member, party.activity).await;
+    party.server.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_client_that_ends_while_it_compiles_asks_first() {
     if let Some(folder) = is_ended_here() {

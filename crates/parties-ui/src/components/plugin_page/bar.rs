@@ -42,6 +42,8 @@ struct Along {
     offset: f32,
     seen: f32,
     all: f32,
+    /// How much is seen across it: the bar lies at the far side of that.
+    across: f32,
 }
 
 /// Where the thumb begins in what is seen, and how long it is.
@@ -84,19 +86,26 @@ impl Rail {
 
     fn goes_along(&self) {
         let state = &self.state;
-        let (offset, seen, all) = match self.axis {
+        let (offset, seen, all, across) = match self.axis {
             Axis::Horizontal => (
                 state.scroll_left(),
                 state.viewport_width(),
                 state.content_width(),
+                state.viewport_height(),
             ),
             Axis::Vertical => (
                 state.scroll_y(),
                 state.viewport_height(),
                 state.content_height(),
+                state.viewport_width(),
             ),
         };
-        let now = Along { offset, seen, all };
+        let now = Along {
+            offset,
+            seen,
+            all,
+            across,
+        };
         if self.along.with_untracked(|had| *had != now) {
             self.along.set(now);
         }
@@ -137,7 +146,9 @@ impl Rail {
 impl Along {
     /// As the toolkit has it, and `None` where all is seen.
     fn thumb(self, style: &ScrollBarStyle) -> Option<Thumb> {
-        let Self { offset, seen, all } = self;
+        let Self {
+            offset, seen, all, ..
+        } = self;
         let bar = compute_vertical_scrollbar(style, 0.0, 0.0, 0.0, seen, all, offset)?;
         Some(Thumb {
             begins: bar.thumb_y,
@@ -188,12 +199,7 @@ impl Component for Bar {
         let Some(thumb) = along.thumb(&style) else {
             return Built::from(Stack::new().absolute(0.0, 0.0, 0.0, 0.0));
         };
-        // Across it lies at the far side of what is seen.
-        let across = match rail.axis {
-            Axis::Horizontal => rail.state.viewport_height(),
-            Axis::Vertical => rail.state.viewport_width(),
-        };
-        let across = across - style.width - style.resolved_edge_inset();
+        let across = along.across - style.width - style.resolved_edge_inset();
         let laid = |begins: f32, long: f32, across: f32| match rail.axis {
             Axis::Horizontal => [begins, across, long, style.width],
             Axis::Vertical => [across, begins, style.width, long],

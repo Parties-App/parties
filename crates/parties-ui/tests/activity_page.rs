@@ -18,7 +18,7 @@ use parties_ui::{
         glass_notices,
         plugin_pages::Thing,
     },
-    model::{PageOffer, PageStands, ShellState},
+    model::{PageOffer, PageStands, ShellState, View},
 };
 
 /// The page alone has the whole canvas, and the bar lies over what the plugin has:
@@ -141,6 +141,18 @@ fn the_bar_has_who_started_it_and_both_ways_out() {
     shell.key("Escape");
     shell.click("activity-page-close");
     assert!(!shell.exists("activity-page"));
+}
+
+/// One press for one thing, as with every other menu.
+#[test]
+fn a_press_beside_the_menu_closes_it_and_does_what_it_is_on() {
+    let model = ShellModel::new(page(PageStands::Open));
+    let mut shell = Harness::on_model_in(model, false, SMALL);
+    shell.click("activity-page-more");
+    shell.click("switch-settings");
+    let state = shell.model.snapshot();
+    assert_eq!(state.switcher.view, View::Settings);
+    assert!(!state.activities.page_menu);
 }
 
 /// A menu that has no button any more is not left open behind nothing.

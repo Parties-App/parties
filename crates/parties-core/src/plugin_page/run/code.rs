@@ -55,6 +55,9 @@ pub(super) struct Codes {
     /// What the person wants although Parties ended while it had it, the oldest
     /// first.
     wanted: Mutex<VecDeque<Hash>>,
+    /// Says when the notes are away, from the end of Parties on and until
+    /// somebody waits for it.
+    ending: Mutex<Option<mpsc::Receiver<()>>>,
 }
 
 /// A code for all who have it or wait for it. It is compiled in a task of its
@@ -190,12 +193,16 @@ impl Codes {
             notes,
             used: Mutex::default(),
             wanted: Mutex::default(),
+            ending: Mutex::default(),
         }
     }
 
-    /// Takes all notes away, for Parties ends because somebody wants it to. It
-    /// blocks, for no longer than the disk may take.
-    pub fn end(&self) {
+    /// Takes all notes away, for Parties ends because somebody wants it to. Waits
+    /// for nothing.
+    pub fn will_end(&self) {
+        // Held until it is known who takes them: whoever ends Parties from
+        // another thread waits for the same.
+        let mut ending = lock(&self.ending);
         let notes = self.notes.as_ref().map(|notes| notes.end());
         let Some(notes) = notes.filter(|notes| !notes.is_empty()) else {
             return;
@@ -211,6 +218,15 @@ impl Codes {
             tracing::warn!(%error, "the notes about the pages of plugins stay");
             return;
         }
+        *ending = Some(is_done);
+    }
+
+    /// The same, and waits for it, for no longer than the disk may take.
+    pub fn end(&self) {
+        self.will_end();
+        let Some(is_done) = lock(&self.ending).take() else {
+            return;
+        };
         let ended = is_done.recv_timeout(PAGE_NOTES_TIMEOUT);
         if ended == Err(mpsc::RecvTimeoutError::Timeout) {
             tracing::warn!("the disk is too slow to take the notes about the pages away");

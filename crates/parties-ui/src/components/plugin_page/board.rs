@@ -292,6 +292,14 @@ impl PageBoard {
         self.0.turns.faces().bytes_and_decoded().0
     }
 
+    /// How many bytes the pictures take in which things of scenes are faded as a whole,
+    /// on this page and on those it takes turns with.
+    #[must_use]
+    pub fn layer_bytes(&self) -> usize {
+        let turns = &self.0.turns;
+        turns.air().bytes(turns.now(), |_| true)
+    }
+
     /// How often one of them was decoded.
     #[must_use]
     pub fn faces_decoded(&self) -> u64 {

@@ -316,6 +316,9 @@ async fn a_card_of_a_plugin_is_dealt_goes_on_and_is_pressed_where_it_is() {
     shown.harness.press_at((400.0, 300.0));
     assert_eq!(shown.harness.acted(), [pressed("card")]);
     assert_eq!(shown.became(), Acted::Told);
+    // Its server part tells every page what was pressed, and that would take the
+    // place of what the page is asked for next.
+    shown.until("pressed card").await;
     shown.heard("pressed:card").await;
     live.core.stop().await;
     server.shutdown().await;

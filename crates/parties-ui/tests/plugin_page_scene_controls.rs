@@ -214,6 +214,38 @@ fn tab_goes_through_a_scene_in_the_order_of_the_page() {
     }
 }
 
+/// Where the ring of the keyboard is drawn, and how wide it is on the screen.
+fn ring(harness: &mut PageHarness) -> (Drawn, f32) {
+    let tokens = Tokens::for_light(LightId::default());
+    let quads = harness.quads();
+    let ring = quads.iter().find_map(|quad| {
+        let line = quad.border.as_ref()?.top?;
+        (line.color == tokens.focus_ring).then(|| (Drawn::of(quad), line.width))
+    });
+    let (drawn, width) = ring.expect("the keyboard is there");
+    (drawn, width * drawn.scale)
+}
+
+#[test]
+fn the_ring_is_as_wide_and_as_far_off_however_large_the_scene_is_drawn() {
+    let out = [1.0_f32, 0.5, 2.0, 2.5].map(|zoom| {
+        let begins = Begins {
+            size: ((400.0 * zoom) as u32, (300.0 * zoom) as u32),
+            moving: true,
+            ..Begins::default()
+        };
+        // On the screen it is 120 by 60 each time.
+        let button = button("go", 0).sized(120.0 / zoom, 60.0 / zoom);
+        let mut harness = PageHarness::with(scene([button]), begins);
+        harness.key("Tab");
+        harness.play(300);
+        let (drawn, width) = ring(&mut harness);
+        assert!((width - 2.0).abs() < 0.05, "{zoom}: {width}");
+        drawn.width - 120.0
+    });
+    assert!(out.iter().all(|one| (one - out[0]).abs() < 0.5), "{out:?}");
+}
+
 #[test]
 fn the_ring_is_as_wide_on_the_screen_and_goes_with_its_thing() {
     let small = |x: f32| {
@@ -228,16 +260,6 @@ fn the_ring_is_as_wide_on_the_screen_and_goes_with_its_thing() {
     let mut harness = PageHarness::with(small(100.0), begins);
     harness.key("Tab");
     harness.play(300);
-    let ring = |harness: &mut PageHarness| {
-        let tokens = Tokens::for_light(LightId::default());
-        let quads = harness.quads();
-        let ring = quads.iter().find_map(|quad| {
-            let line = quad.border.as_ref()?.top?;
-            (line.color == tokens.focus_ring).then(|| (Drawn::of(quad), line.width))
-        });
-        let (drawn, width) = ring.expect("the keyboard is there");
-        (drawn, width * drawn.scale)
-    };
     let (drawn, width) = ring(&mut harness);
     drawn.is_at(25.0, 37.5);
     assert!((width - 2.0).abs() < 0.01, "{width}");

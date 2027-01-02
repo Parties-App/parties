@@ -109,7 +109,7 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
     } else {
         of.paint.ink(&of.node.style, own_ink)
     };
-    place = place.dressed(&of.look);
+    place = place.dressed(of);
     if let Some(face) = face {
         let radius = of.node.style.radius;
         let radius = if radius > 0.0 { radius } else { RADIUS_CONTROL };
@@ -226,7 +226,7 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
         .align_items(Alignment::Center)
         .rounded(RADIUS_CHIP)
         .sized(of.sides.at_least(0.0, of.least()))
-        .dressed(&of.look)
+        .dressed(of)
         .called(of.seen.name().unwrap_or_else(|| of.seen.text()))
         .on_mouse_enter(lights(true))
         .on_mouse_leave(lights(false))

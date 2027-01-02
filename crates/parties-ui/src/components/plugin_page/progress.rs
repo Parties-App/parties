@@ -46,7 +46,7 @@ pub(super) fn clock(of: &Drawing<'_>, clock: &Clock) -> Built {
     figures(of.letters.line(role(clock.role), ink, &time))
         .padding_custom(padding(&of.node.style))
         .sized(of.sides)
-        .dressed(&of.look)
+        .dressed(of)
         .into()
 }
 
@@ -60,7 +60,7 @@ pub(super) fn bar(view: &NodeView, of: &Drawing<'_>, progress: &Progress) -> Bui
         .rounded(ROUND)
         .clip()
         .sized(of.sides)
-        .dressed(&of.look);
+        .dressed(of);
     let full = Rect::new(Dimension::Pct(share * 100.0), FILL);
     let full = full.background(ink).rounded(ROUND);
     // How far it is says nothing of how much room the bar takes.
@@ -106,7 +106,7 @@ pub(super) fn ring(view: &NodeView, of: &Drawing<'_>, progress: &Progress) -> Bu
         // What it is around is pressed through it.
         .pointer_events_none()
         .sized(sides)
-        .dressed(&of.look)
+        .dressed(of)
         .with_children(
             rings
                 .into_iter()

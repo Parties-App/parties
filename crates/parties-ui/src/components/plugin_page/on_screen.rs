@@ -5,16 +5,59 @@
 //! thing in the middle of it. What stands beside something, and what follows a
 //! pointer, has to go by where it is drawn.
 
+use std::sync::{Arc, OnceLock};
+
 use lurq::{
-    app::ctx::Overlay, components::Rect, core::ElementRef, layout::layout_kind::SizeBounds,
+    app::ctx::{Ctx, Overlay},
+    components::Rect,
+    core::{ElementRef, RectObserver, Signal},
+    layout::layout_kind::SizeBounds,
     node::Element as Built,
 };
 
 use super::{
+    board::PageBoard,
     node::{Drawing, NodeView},
     pose::Pose,
-    scene::{Fit, Inside, Within},
+    scene::{Fit, Inside, Stage, Within},
 };
+
+/// In pixels of the window. Beside what is smaller nothing stands.
+const LEAST_SEEN: f32 = 1.0;
+
+/// Where a node is laid out, for what stands beside it.
+pub(super) struct Standing {
+    /// From the middle of its scene, with its sides.
+    laid_out: Signal<[f32; 4]>,
+    heard: OnceLock<RectObserver>,
+    probe: ElementRef,
+}
+
+impl Standing {
+    pub fn new(ctx: &mut Ctx) -> Self {
+        Self {
+            laid_out: ctx.signal([0.0; 4]),
+            heard: OnceLock::new(),
+            probe: ElementRef::new(),
+        }
+    }
+
+    /// The one that asks is drawn again when `place` is laid out elsewhere in the
+    /// scene, in the same picture.
+    fn hears(&self, place: &ElementRef, stage: &Arc<Stage>) {
+        self.heard.get_or_init(|| {
+            let (laid_out, scene) = (self.laid_out.clone(), stage.place.clone());
+            place.add_rect_observer_before_paint(move |rect| {
+                let (left, top) = (rect.x - scene.x(), rect.y - scene.y());
+                let now = [left, top, rect.width, rect.height];
+                if laid_out.with_untracked(|had| *had != now) {
+                    laid_out.set(now);
+                }
+            })
+        });
+        self.laid_out.get();
+    }
+}
 
 /// What an overlay stands beside.
 pub(super) struct Beside {
@@ -43,13 +86,18 @@ impl Beside {
         if board.flights.tells_when_there(&inside.thing.0, of.key, now) {
             return None;
         }
+        view.stands.hears(&place, &inside.stage);
         // Asked so that it hears of another size of the window.
         let fit = inside.stage.fit.get()?;
         let pose = board.flights.of(&inside.thing.0)?.pose(now);
         let [left, top, width, height] = inside.drawn(fit, pose, &place);
+        // Nobody sees it, and the toolkit takes what has no size for not there.
+        if width.max(height) < LEAST_SEEN {
+            return None;
+        }
         let (left, top) = (left - place.x() - padding.0, top - place.y() - padding.1);
         let probe = Rect::new(width, height)
-            .ref_element(view.probe())
+            .ref_element(view.stands.probe.clone())
             .absolute(left, top, width, height)
             .pointer_events_none()
             .drop_outside(SizeBounds::new());
@@ -57,7 +105,7 @@ impl Beside {
             // The thing itself can be laid out where nobody sees it.
             anchor: inside.stage.place.clone(),
             probe: Some(probe.into()),
-            by: Some(view.probe()),
+            by: Some(view.stands.probe.clone()),
             width,
         })
     }
@@ -96,9 +144,11 @@ impl Inside {
         [x + middle.0, y + middle.1, width, height]
     }
 
-    /// Where the point of the window would be if it moved with what is drawn back to
-    /// where that is laid out.
-    pub fn laid_out(&self, pose: Pose, point: (f32, f32)) -> Option<(f32, f32)> {
+    /// Where the point of the window would be if it moved with what is drawn of the
+    /// thing just now back to where that is laid out.
+    pub fn under(&self, board: &PageBoard, point: (f32, f32)) -> Option<(f32, f32)> {
+        let board = board.board();
+        let pose = board.flights.of(&self.thing.0)?.pose(board.turns.now());
         let fit = self.stage.fit.get_untracked()?;
         let middle = self.middle();
         let point = (point.0 - middle.0, point.1 - middle.1);

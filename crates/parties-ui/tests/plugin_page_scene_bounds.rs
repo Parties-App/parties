@@ -94,6 +94,51 @@ fn only_so_many_things_are_faded_as_a_whole_and_the_rest_in_its_colours() {
     }
 }
 
+#[test]
+fn what_is_faded_as_a_whole_is_so_in_another_scene_as_well() {
+    // As many as there is room for, now in the one and now in the other.
+    let in_scene = |its: usize| {
+        let scenes = (0..2).map(|at| {
+            let things = (0..FADED).filter(|_| at == its).map(|at| {
+                let card = Thing::stack(format!("card {at}")).sized(8.0, 8.0);
+                let card = card.painted(CARD).at(100.0, 10.0 + at as f32 * 8.0);
+                card.styled(|style| style.opacity = 0.5)
+            });
+            let scene = Thing::scene(format!("scene {at}"), 800.0, 600.0);
+            scene.filling().reaching().holding(things)
+        });
+        Thing::column("root").filling().reaching().holding(scenes)
+    };
+    let mut harness = PageHarness::with(in_scene(0), begins());
+    for its in [0, 1, 0, 1] {
+        harness.show(in_scene(its));
+        harness.play(50);
+        let cards = harness.all_in(CARD);
+        let as_a_whole = cards.iter().filter(|card| card.opacity == 0.5).count();
+        assert_eq!((cards.len(), as_a_whole), (FADED, FADED), "scene {its}");
+    }
+}
+
+#[test]
+fn what_found_no_room_is_faded_as_a_whole_once_there_is_some() {
+    let pale = |from: usize| {
+        let things = (from..100).map(|at| {
+            let card = Thing::stack(format!("card {at}")).sized(8.0, 8.0);
+            let card = card.painted(CARD).at(100.0, 10.0 + at as f32 * 5.0);
+            card.styled(|style| style.opacity = 0.5)
+        });
+        let scene = Thing::scene("scene", 800.0, 600.0).filling().reaching();
+        scene.holding(things)
+    };
+    let mut harness = PageHarness::with(pale(0), begins());
+    for (from, wanted) in [(0, FADED), (50, 50), (20, FADED), (90, 10)] {
+        harness.show(pale(from));
+        let cards = harness.all_in(CARD);
+        let as_a_whole = cards.iter().filter(|card| card.opacity == 0.5).count();
+        assert_eq!((cards.len(), as_a_whole), (100 - from, wanted));
+    }
+}
+
 /// All numbers it is drawn with.
 fn numbers(quad: &Quad) -> [f32; 14] {
     let (to, clip) = (&quad.transform, &quad.clip);

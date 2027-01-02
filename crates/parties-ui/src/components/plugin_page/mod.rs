@@ -37,6 +37,7 @@
 //! and move it ([`thing`]). Who moves, from where and whether at all is known for
 //! the whole page ([`flights`]), and the toolkit does it, without a render.
 
+mod bar;
 mod board;
 mod controls;
 #[cfg(test)]
@@ -66,6 +67,7 @@ mod tab_order;
 mod thing;
 mod turns;
 mod used;
+mod weight;
 mod words;
 
 use std::sync::Arc;

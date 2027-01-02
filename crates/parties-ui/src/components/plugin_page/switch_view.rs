@@ -50,7 +50,7 @@ pub(super) fn switch(
         .rounded(RADIUS_CHIP)
         .padding_custom(padding(style))
         .sized(of.sides.at_least(least, least))
-        .dressed(&of.look)
+        .dressed(of)
         .on_focus(focused(view, of, true))
         .on_blur(focused(view, of, false));
     let place = if toggle.enabled {

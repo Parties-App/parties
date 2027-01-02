@@ -20,10 +20,11 @@ use lurq::{
     ui::TOOLTIP_DELAY,
 };
 use parties_plugin_api::page::{
-    Element, Label, Length, Node, Picture, Shape, TextAlign, TextRole as Role,
+    Axis, Element, Label, Length, Node, Picture, Shape, TextAlign, TextRole as Role,
 };
 
 use super::{
+    bar::Rail,
     board::{PageBoard, locked},
     faces::Face,
     field_view,
@@ -31,15 +32,18 @@ use super::{
     holders,
     letters::{Letters, SMALLEST},
     look::{Dressed, Look, Paint, ink_of, role},
+    on_screen::Standing,
     pictures::{PixelSize, Pixels, wishes::Wish},
     place::{Placed, Sides, Stand, hugs, proportioned, sides},
     progress,
     scene::{Stage, Within, Zoom, scene},
     shown::Seen,
-    slider_view, switch_view,
+    slider_view::{self, Grip},
+    switch_view,
     symbols::symbol,
-    thing::{inside, placed},
+    thing::{inside, is_to_vanish, placed},
     used,
+    weight::Weight,
     words::first_lines,
 };
 use crate::{
@@ -77,7 +81,13 @@ pub(super) struct NodeView {
     /// Where it lies, if that is directly in a scene, with its turn and its size.
     thing: ElementRef,
     /// See [`super::on_screen`].
-    probe: ElementRef,
+    pub stands: Standing,
+    /// See [`super::weight`].
+    weight: Weight,
+    /// Of a slider.
+    pub grip: Arc<Grip>,
+    /// Of a scroll in a scene.
+    rail: Mutex<Option<Arc<Rail>>>,
     /// Of a scene alone.
     stage: OnceLock<Arc<Stage>>,
     /// The pointer or the keyboard is on it.
@@ -102,6 +112,8 @@ pub(super) struct Drawing<'a> {
     /// By the axes: it is only as long as what is in it.
     pub hugs: [bool; 2],
     pub look: Look,
+    /// Where all there is of it is laid out, if that is to be known.
+    pub weighed: Option<ElementRef>,
     pub letters: Letters,
     /// For what lies in it.
     pub within: Within,
@@ -110,7 +122,7 @@ pub(super) struct Drawing<'a> {
     /// Something of it is seen, with all it lies in.
     pub is_seen: bool,
     /// How many pixels of the screen one of the window has.
-    density: f32,
+    pub density: f32,
     /// It is drawn anew for what the person did, and not for the page. Only then
     /// something blends: what a page changes is there at once. A page can change
     /// all it has with every turn, and the frames of a blend are not in the turn
@@ -129,7 +141,10 @@ impl Component for NodeView {
             place: ElementRef::new(),
             size: Arc::default(),
             thing: ElementRef::new(),
-            probe: ElementRef::new(),
+            stands: Standing::new(ctx),
+            weight: Weight::default(),
+            grip: Arc::default(),
+            rail: Mutex::new(None),
             stage: OnceLock::new(),
             lit: ctx.signal(false),
             under: ctx.signal(false),
@@ -163,7 +178,10 @@ impl Component for NodeView {
         let inside = inside((&stage, zoom), (&key, node, &self.thing), &course);
         let within = Within::Thing(inside.clone());
         let of = self.drawing(ctx, &tokens, (&board, &key, stand), &seen, within);
-        placed(self.drawn(ctx, &of), &course, &inside, zoom)
+        let (flights, now) = (&board.board().flights, board.board().turns.now());
+        // It is drawn once more when it is there.
+        let is_gone = is_to_vanish(&course, zoom) && !flights.tells_when_there(&key, &key, now);
+        placed(self.drawn(ctx, &of), &course, &inside, is_gone)
     }
 
     fn on_unmounted(&self) {
@@ -179,10 +197,10 @@ impl Drawing<'_> {
 
     /// The ring of what the keyboard is on, as wide on the screen as everywhere.
     pub fn ringed<T: Animated>(&self, place: T, ring: Color, at: Ring) -> T {
-        if self.zoom.least < 1.0 {
-            place.ringed_in_scale(ring, at, self.zoom.least.max(SMALLEST))
-        } else {
+        if self.zoom == Zoom::NONE {
             place
+        } else {
+            place.ringed_in_scale(ring, at, self.zoom.least.max(SMALLEST))
         }
     }
 
@@ -214,6 +232,7 @@ impl NodeView {
             Within::Page | Within::Scene(..) => (Zoom::NONE, 1.0, true),
         };
         let paint = Paint::of(tokens, seen.opacity() * pale);
+        let look = Look::of(&paint, &node.style);
         Drawing {
             board,
             key,
@@ -221,7 +240,8 @@ impl NodeView {
             node,
             sides: sides(node, stand),
             hugs: hugs(node, stand),
-            look: Look::of(&paint, &node.style),
+            weighed: (self.weight).of((board, node), &look, &within, &self.place),
+            look,
             letters: Letters::of(zoom),
             within,
             zoom,
@@ -247,7 +267,7 @@ impl NodeView {
             Element::Row => holders::row(of),
             Element::Column => holders::column(of),
             Element::Stack => holders::stack(of),
-            Element::Scroll(scroll) => holders::scroll(of, *scroll),
+            Element::Scroll(scroll) => holders::scroll(self, of, *scroll),
             Element::Text(label) => words(of, label),
             Element::Image(picture) => self.image(of, picture),
             Element::Icon(name) => sign(of, name),
@@ -304,7 +324,7 @@ fn absent(of: &Drawing<'_>) -> Built {
     Stack::new()
         .class("absent")
         .sized(of.sides)
-        .dressed(&of.look)
+        .dressed(of)
         .into()
 }
 
@@ -333,7 +353,7 @@ fn words(of: &Drawing<'_>, label: &Label) -> Built {
     drawn
         .padding_custom(holders::padding(&of.node.style))
         .sized(of.sides)
-        .dressed(&of.look)
+        .dressed(of)
         .into()
 }
 
@@ -394,7 +414,7 @@ fn in_the_middle(of: &Drawing<'_>) -> Stack {
         .overflow_visible()
         .padding_custom(holders::padding(&of.node.style))
         .sized(of.sides)
-        .dressed(&of.look)
+        .dressed(of)
 }
 
 /// A picture with a name is one for who does not see it as well.
@@ -410,7 +430,7 @@ fn divider(of: &Drawing<'_>) -> Built {
     Stack::new()
         .background(ink)
         .sized(of.sides)
-        .dressed(&of.look)
+        .dressed(of)
         .into()
 }
 
@@ -459,9 +479,12 @@ impl NodeView {
         }
     }
 
-    /// See [`super::on_screen`].
-    pub fn probe(&self) -> ElementRef {
-        self.probe.clone()
+    /// What is scrolled along this axis.
+    pub fn rail(&self, axis: Axis) -> Arc<Rail> {
+        let mut rail = locked(&self.rail);
+        let had = rail.take().filter(|rail| rail.is_along(axis));
+        let now = had.unwrap_or_else(|| Rail::new(axis, self.place()));
+        Arc::clone(rail.insert(now))
     }
 
     pub fn place(&self) -> ElementRef {
@@ -491,7 +514,7 @@ impl NodeView {
     fn image(&self, of: &Drawing<'_>, picture: &Picture) -> Built {
         let own = of.board.size_of(picture).unwrap_or_default();
         let sides = proportioned(of.sides, (own.0 as f32, own.1 as f32));
-        let place = Stack::new().sized(sides).dressed(&of.look);
+        let place = Stack::new().sized(sides).dressed(of);
         let place = named(place.ref_element(self.place()), of);
         let place = match self.pixels(of, picture) {
             Pixels::Nothing => place,

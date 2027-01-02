@@ -79,7 +79,7 @@ impl Board {
         self.asks_for_turn();
     }
 
-    pub(super) fn draws(self: &Arc<Self>) {
+    pub(in super::super) fn draws(self: &Arc<Self>) {
         let mut pages = locked(&self.pages);
         let before = Arc::clone(&pages.drawn);
         let after = Arc::clone(&pages.newest);
@@ -118,6 +118,15 @@ impl Board {
         for key in self.beats.turn(self.now_ms(), now) {
             after.wake(&key);
         }
+    }
+
+    /// What lies in its scenes is laid out, with so many pixels of the screen for one
+    /// of the window. What is too large to be faded as a whole is drawn without that.
+    pub fn weighs(&self, density: f32) {
+        let now = self.turns.now();
+        let air = self.turns.air();
+        let pale = self.flights.weighs(density, self.number, now, air);
+        self.shown().wakes_all(pale.into_iter().collect());
     }
 
     /// What the person left in the controls gives way to what `drawn` says, where

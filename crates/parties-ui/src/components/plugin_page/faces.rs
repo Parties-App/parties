@@ -15,6 +15,7 @@
 mod kept;
 
 use std::{
+    collections::HashSet,
     sync::{
         Arc, Mutex, OnceLock, Weak,
         mpsc::{Receiver, Sender, channel},
@@ -147,32 +148,40 @@ impl Board {
     /// The window draws this page from now on, in this turn and in some after it:
     /// so its members, and no others, are what the board shows.
     pub fn shows_faces_of(self: &Arc<Self>, shown: &Shown) {
-        let nodes = (0..).zip(shown.page.nodes()).zip(zooms(shown, self));
-        let faces = nodes.filter_map(|((index, node), zoom)| {
+        let (mut faces, mut unmeasured) = (Vec::new(), HashSet::new());
+        for ((index, node), zoom) in (0..).zip(shown.page.nodes()).zip(zooms(shown, self)) {
             let Element::Avatar(member) = node.element else {
-                return None;
+                continue;
             };
-            let picture = shown.people.get(&member)?.avatar.picture.as_ref()?;
-            Some(Shows {
-                node: shown.key_at(index)?,
+            let person = shown.people.get(&member);
+            let picture = person.and_then(|person| person.avatar.picture.as_ref());
+            let Some((node_key, picture)) = shown.key_at(index).zip(picture) else {
+                continue;
+            };
+            let Some(zoom) = zoom else {
+                unmeasured.insert(node_key);
+                continue;
+            };
+            faces.push(Shows {
+                node: node_key,
                 asked: Asked {
                     picture: picture.key,
-                    side: decode_size(face_size(node) * zoom?),
+                    side: decode_size(face_size(node) * zoom),
                 },
                 file: Arc::clone(&picture.bytes),
-            })
-        });
-        self.shows_these(faces.collect());
+            });
+        }
+        self.shows_these(faces, unmeasured);
     }
 
     /// The board is not drawn any more.
     pub fn shows_no_faces(self: &Arc<Self>) {
-        self.shows_these(Vec::new());
+        self.shows_these(Vec::new(), HashSet::new());
     }
 
-    fn shows_these(self: &Arc<Self>, faces: Vec<Shows>) {
+    fn shows_these(self: &Arc<Self>, faces: Vec<Shows>, unmeasured: HashSet<Arc<str>>) {
         let all = self.turns.faces();
-        all.changes(|kept| kept.shows(self, faces));
+        all.changes(|kept| kept.shows(self, faces, unmeasured));
     }
 
     /// What there is to draw for the node of a member. While it is not there yet

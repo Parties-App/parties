@@ -92,6 +92,40 @@ fn what_the_window_has_of_a_member_already_is_drawn_at_once() {
 }
 
 #[test]
+fn a_member_with_a_picture_has_no_letters_before_it_in_a_scene_or_outside() {
+    let member = || Thing::avatar("1", 1, 24.0);
+    let seat = Thing::row("seat").holding([member()]).at(200.0, 150.0);
+    let scene = || Thing::scene("scene", 400.0, 300.0).filling().reaching();
+    let pages = [
+        ("outside", Thing::row("root").holding([member()])),
+        ("in a thing of a scene", scene().holding([seat])),
+        ("in a scene", scene().holding([member().at(200.0, 150.0)])),
+    ];
+    for (what, page) in pages {
+        let mut harness = window();
+        harness.board.set_people(crowd(1, 200));
+        harness.put(page);
+        // In every single picture from the first one on.
+        for picture in 0..4 {
+            harness.tree.pass_headless(&mut harness.app);
+            let text = harness.text("1");
+            assert_eq!(text, "", "{what}, in picture {picture}");
+        }
+        wait_for(&mut harness, "the picture", |harness| {
+            assert_eq!(harness.text("1"), "", "{what}");
+            pictures(harness) == 1
+        });
+        // And one without a picture has them at once.
+        let mut people = crowd(1, 200);
+        people[0].avatar.picture = None;
+        harness.board.set_people(people);
+        wait_for(&mut harness, "the letters", |harness| {
+            harness.text("1") == "N"
+        });
+    }
+}
+
+#[test]
 fn what_finds_no_room_is_letters_until_there_is_some() {
     let count = FIT + 3;
     let mut harness = window();

@@ -26,6 +26,7 @@ use super::{
     node::Drawing,
     place::{Placed, proportioned},
     tab_order::Ends,
+    weight::{Scales, Weigher, WeigherProps},
 };
 use crate::components::surface::FILL;
 
@@ -126,6 +127,7 @@ pub(super) struct Stage {
     pub place: ElementRef,
     pub fit: Signal<Option<Fit>>,
     size: Mutex<Size>,
+    pub scales: Scales,
 }
 
 impl Stage {
@@ -134,6 +136,7 @@ impl Stage {
             place: ElementRef::new(),
             fit: Signal::new(None),
             size: Mutex::new(size),
+            scales: Scales::default(),
         })
     }
 
@@ -175,6 +178,8 @@ pub(super) struct Inside {
     pub pale: f32,
     /// Something of it is seen.
     pub is_seen: bool,
+    /// What it lies in cuts what leaves that.
+    pub is_cut: bool,
 }
 
 impl PartialEq for Within {
@@ -190,6 +195,7 @@ impl PartialEq for Within {
                     && one.zoom == other.zoom
                     && one.pale.to_bits() == other.pale.to_bits()
                     && one.is_seen == other.is_seen
+                    && one.is_cut == other.is_cut
             }
             _ => false,
         }
@@ -210,7 +216,19 @@ impl Inside {
             zoom: zoom.times(scale),
             pale,
             is_seen,
+            is_cut: false,
         }
+    }
+}
+
+impl Within {
+    /// What lies in something that lies here and cuts what leaves it.
+    pub fn cut(&self) -> Self {
+        let mut within = self.clone();
+        if let Self::Thing(inside) = &mut within {
+            inside.is_cut = true;
+        }
+        within
     }
 }
 
@@ -242,11 +260,18 @@ pub(super) fn scene(of: &Drawing<'_>, size: Size, stage: &Arc<Stage>) -> Built {
             zoom: Zoom::of(fit.scale),
             wakes: of.seen.wakes,
         };
+        let weigher = WeigherProps {
+            board: of.board.clone(),
+            stage: Arc::clone(stage),
+            zoom: props.zoom,
+            density: of.density,
+        };
         Stack::new()
             .absolute(0.0, 0.0, size.width, size.height)
             .overflow_visible()
             .transform(fit.transform())
             .child(Built::component_keyed::<Things>("things", props))
+            .child(Built::component_keyed::<Weigher>("weigher", weigher))
     });
     let place = Stack::new()
         .ref_element(stage.place.clone())
@@ -259,7 +284,7 @@ pub(super) fn scene(of: &Drawing<'_>, size: Size, stage: &Arc<Stage>) -> Built {
     let around = Stack::new()
         .padding_custom(holders::padding(&of.node.style))
         .sized(sides)
-        .dressed(&of.look)
+        .dressed(of)
         // How large that is says nothing of how large the scene is.
         .child(place.drop_outside(SizeBounds::new()));
     holders::called(around, of)
@@ -289,7 +314,11 @@ impl PartialEq for Stage {
 impl Component for Things {
     type Props = ThingsProps;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
+        let ThingsProps { board, key, .. } = ctx.props::<ThingsProps>();
+        // What the toolkit has not had before is at once where it goes.
+        board.board().flights.mounts(key);
+        board.board().asks_for_turn();
         Self {
             ends: Arc::default(),
         }

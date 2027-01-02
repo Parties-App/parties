@@ -96,8 +96,8 @@ pub trait Animated: Sized {
     #[must_use]
     fn ringed_apart(self, ring: Color) -> Self;
 
-    /// One of these rings of what is drawn `scale` as large as it is laid out, where
-    /// that is less: on the screen it is as wide as every other.
+    /// One of these rings of what is drawn `scale` as large as it is laid out: on the
+    /// screen it is as wide as every other.
     #[must_use]
     fn ringed_in_scale(self, ring: Color, place: Ring, scale: f32) -> Self;
 
@@ -192,7 +192,7 @@ macro_rules! animated {
                     Ring::Within => FOCUS_RING.1,
                     Ring::Apart => FOCUS_RING_APART,
                 };
-                let times = 1.0 / scale.min(1.0);
+                let times = 1.0 / scale;
                 let line = Outline::new(FOCUS_RING.0 * times, ring).offset(offset * times);
                 self.focus_visible(move |style| style.outline(line))
                     .transition(self::ring())

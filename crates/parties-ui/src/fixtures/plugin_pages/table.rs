@@ -282,14 +282,16 @@ fn comes(thing: Thing, (x, y): (f32, f32), degrees: f32) -> Thing {
     thing.styled(|style| style.entrance = Some(entrance))
 }
 
-/// Two cards for everybody who plays, one after the other and round the table.
+/// Two cards for everybody who plays, one after the other and round the table, from
+/// the middle of its upper side.
 fn dealt(places: &Places) -> Vec<Thing> {
     let (width, height) = places.card;
-    let from = places.cards[2];
+    let middle = places.size.0 / 2.0;
     let mut cards = Vec::new();
     for round in 0..2_u16 {
-        for (at, (member, ..)) in SEATS.iter().enumerate() {
-            let order = round * 6 + at as u16;
+        let seats = SEATS.iter().enumerate();
+        for (at, (member, ..)) in seats.filter(|(_, seat)| seat.0 != FOLDED) {
+            let order = cards.len() as u16;
             let key = format!("card {round} of {member}");
             let side = f32::from(round) * 2.0 - 1.0;
             let card = if at == NEXT {
@@ -299,14 +301,14 @@ fn dealt(places: &Places) -> Vec<Thing> {
                     .placed(|place| (place.degrees, place.scale) = (side * 5.0, 1.2))
             } else {
                 let (x, y) = places.seats[at];
-                let x = x + (places.face * 0.5 + 18.0) * (from.0 - x).signum() + side * 7.0;
+                let x = x + (places.face * 0.5 + 18.0) * (middle - x).signum() + side * 7.0;
                 let size = (width * 0.5, height * 0.5);
                 back(&key, size)
                     .at(x, y - places.plate.1 * 0.5)
                     .placed(|place| place.degrees = side * 8.0)
             };
             let card = card.goes(motion(220, order * 70, Curve::Settle));
-            cards.push(comes(card, from, -60.0));
+            cards.push(comes(card, (middle, 0.0), -60.0));
         }
     }
     cards

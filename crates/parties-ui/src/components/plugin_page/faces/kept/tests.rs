@@ -52,7 +52,8 @@ impl Window {
             },
             file: Arc::from([]),
         });
-        self.kept.shows(self.pages[page].board(), all.collect());
+        let board = self.pages[page].board();
+        self.kept.shows(board, all.collect(), HashSet::new());
         seats.iter().map(|seat| self.drawn(page, &seat.0)).collect()
     }
 

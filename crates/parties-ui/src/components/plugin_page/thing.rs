@@ -22,9 +22,6 @@ use super::{
 /// scene is drawn, as is all there is of its place: with another size of the window
 /// what is on its way would set off anew.
 const ELSEWHERE: f32 = 0.02;
-/// So much less is seen of what was stopped while it was fading, for the same reason:
-/// or so much more, of what nothing was to be seen of.
-const STOPPED: f32 = 0.000_1;
 
 /// What the inside of the thing `node` knows of it.
 pub(super) fn inside(
@@ -38,8 +35,14 @@ pub(super) fn inside(
     Inside::of((stage, zoom), (key, place), scale, (pale, own > 0.0))
 }
 
-/// `built` where the thing has it.
-pub(super) fn placed(built: Built, course: &Course, inside: &Inside, zoom: Zoom) -> Built {
+/// Whether nothing is to be seen of the thing where it goes, so small is it there.
+pub(super) fn is_to_vanish(course: &Course, zoom: Zoom) -> bool {
+    course.to.scale * zoom.most < LEAST_SCALE
+}
+
+/// `built` where the thing has it. What is `gone` takes no press; what goes there does
+/// for as long as it is seen.
+pub(super) fn placed(built: Built, course: &Course, inside: &Inside, gone: bool) -> Built {
     let [outer, inner] = course.to.boxes();
     let elsewhere = if course.turned { ELSEWHERE } else { 0.0 };
     let [moves, fades] = course.motions();
@@ -55,24 +58,17 @@ pub(super) fn placed(built: Built, course: &Course, inside: &Inside, zoom: Zoom)
         .transform(moved(inner))
         .transition(goes(Transition::transform(), moves, inner_ease))
         .child(built);
-    let seen = if course.has_layer { course.seen } else { 1.0 };
-    let seen = if course.is_stopped {
-        (seen - STOPPED).abs()
-    } else {
-        seen
-    };
-    let is_nothing = course.to.scale * zoom.most < LEAST_SCALE;
     let outer = Stack::new()
         .ref_element(inside.thing.1.clone())
         .overflow_visible()
-        .hit_test(if is_nothing {
+        .hit_test(if gone {
             HitTestBehavior::None
         } else {
             HitTestBehavior::ContentOnly
         })
         .transform(moved(outer))
         .transition(goes(Transition::transform(), moves, outer_ease))
-        .opacity(seen)
+        .opacity(course.opacity())
         .transition(goes(Transition::opacity(), fades, |motion| {
             fade_ease(motion.curve)
         }));

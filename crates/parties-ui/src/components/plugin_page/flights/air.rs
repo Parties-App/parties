@@ -2,11 +2,13 @@
 //! a whole. Each that moves is work for the window in every frame, and each that is
 //! faded as a whole is a picture of its own for the graphics card, as large as it
 //! is drawn. So both have a bound for one page and another for all that are open,
-//! and for what finds no room the page comes at once.
+//! the pictures have one for what they take together ([`MAX_FADED_BYTES`]), and for
+//! what finds no room the page comes at once.
 //!
 //! In a frame in which one thing moves the window goes through all there is, what
 //! stands still included. So nothing sets off while the pages that are seen have more
-//! than [`MAX_BESIDE`] nodes together.
+//! than [`MAX_BESIDE`] nodes together, and what is on its way then comes to no other
+//! place but at once.
 
 use std::{
     collections::HashMap,
@@ -14,19 +16,23 @@ use std::{
     time::Instant,
 };
 
-use super::{super::board::locked, Course};
+use super::{super::board::locked, course::Course};
 
-/// So many things of one page travel at once.
+/// So many things of one page are in the air at once.
 pub(in super::super) const MAX_MOVING: usize = 256;
 /// So many of all pages together.
-const MAX_MOVING_IN_ALL: usize = 512;
+pub(super) const MAX_MOVING_IN_ALL: usize = 512;
 /// So many nodes the pages that are seen have at most while something of them sets
 /// off: a full page and half of another.
-const MAX_BESIDE: usize = 3_000;
+pub(super) const MAX_BESIDE: usize = 3_000;
 /// So many things of one page are faded as a whole, at rest or on their way.
 pub(in super::super) const MAX_FADED: usize = 64;
 /// So many of all pages together.
-const MAX_FADED_IN_ALL: usize = 256;
+pub(super) const MAX_FADED_IN_ALL: usize = 256;
+/// What their pictures take at most, those of all pages together: a window of 3,840
+/// by 2,160 is covered with them eight times. Nine seats and a deck of cards take a
+/// quarter of it there.
+pub(super) const MAX_FADED_BYTES: usize = 256 * 1024 * 1024;
 
 /// What the pages that take turns with each other have in the air, by the numbers of
 /// their boards. Every copy is the same.
@@ -39,9 +45,14 @@ struct Used {
     nodes: usize,
     /// When each is at its place. `None` for what sets off with the next turn.
     moving: Vec<Option<Instant>>,
-    /// When each needs no picture of its own any more. `None` for what is pale where
-    /// it stands.
-    faded: Vec<Option<Instant>>,
+    faded: Vec<Faded>,
+}
+
+/// Something with a picture of its own.
+struct Faded {
+    /// When it needs that no more. `None` for what is pale where it stands.
+    ends: Option<Instant>,
+    bytes: usize,
 }
 
 /// A page among the others.
@@ -53,14 +64,22 @@ pub(in super::super) struct Place {
     pub nodes: usize,
 }
 
+/// What one page can have of something, and has.
+#[derive(Clone, Copy, Debug)]
+struct Share {
+    most: usize,
+    taken: usize,
+}
+
 /// What is left for one page.
 pub(in super::super) struct Room {
-    moving: usize,
-    faded: usize,
+    moving: Share,
+    faded: Share,
+    bytes: Share,
 }
 
 impl Air {
-    /// The room of a page beside that of what stays on it.
+    /// The room of a page, in which what stays on it has what it had.
     pub fn room<'a>(
         &self,
         Place { number, nodes }: Place,
@@ -68,48 +87,53 @@ impl Air {
         stays: impl Iterator<Item = &'a Course>,
     ) -> Room {
         let all = locked(&self.0);
-        let is_on = |ends: &&Option<Instant>| ends.is_none_or(|ends| ends > now);
         let others = || all.iter().filter(|(one, _)| **one != number);
-        let moving = others().map(|(_, used)| used.moving.iter().filter(is_on).count());
-        let faded = others().map(|(_, used)| used.faded.iter().filter(is_on).count());
-        let left =
-            |in_all: usize, others: usize, most: usize| in_all.saturating_sub(others).min(most);
+        let moving = others().flat_map(|(_, used)| &used.moving);
+        let moving = moving.filter(|ends| is_on(**ends, now)).count();
+        let faded = others().flat_map(|(_, used)| &used.faded);
+        let faded: Vec<_> = faded.filter(|one| is_on(one.ends, now)).collect();
+        let bytes = faded.iter().map(|one| one.bytes).sum();
         let nodes = nodes + others().map(|(_, used)| used.nodes).sum::<usize>();
-        let moving = left(MAX_MOVING_IN_ALL, moving.sum(), MAX_MOVING);
+        let is_crowded = nodes > MAX_BESIDE;
+        let in_air = if is_crowded { 0 } else { MAX_MOVING };
         let mut room = Room {
-            moving: if nodes > MAX_BESIDE { 0 } else { moving },
-            faded: left(MAX_FADED_IN_ALL, faded.sum(), MAX_FADED),
+            moving: Share::beside(moving, MAX_MOVING_IN_ALL, in_air),
+            faded: Share::beside(faded.len(), MAX_FADED_IN_ALL, MAX_FADED),
+            bytes: Share::beside(bytes, MAX_FADED_BYTES, MAX_FADED_BYTES),
         };
         for course in stays {
-            room.moving = room.moving.saturating_sub(course.is_moving(now).into());
-            room.faded = room.faded.saturating_sub(course.has_layer.into());
+            room.moving.taken += usize::from(course.is_in_air(now));
+            if course.has_layer {
+                room.faded.taken += 1;
+                room.bytes.taken += course.bytes;
+            }
         }
         room
     }
 
     /// The page has these from now on.
-    pub fn takes<'a>(
-        &self,
-        Place { number, nodes }: Place,
-        courses: impl Iterator<Item = &'a Course>,
-    ) {
+    pub fn takes<'a>(&self, place: Place, courses: impl Iterator<Item = &'a Course>) {
         let mut used = Used {
-            nodes,
+            nodes: place.nodes,
             ..Used::default()
         };
         for course in courses {
             if course.waits {
                 used.moving.push(None);
-            } else if let Some(flight) = course.moves {
-                used.moving.push(Some(flight.ends()));
+            } else if let Some(ends) = course.ends() {
+                used.moving.push(Some(ends));
             }
-            if course.has_layer {
-                let is_pale = course.seen < 1.0 || course.waits;
-                let ends = course.fades.map(|flight| flight.ends());
-                used.faded.push(ends.filter(|_| !is_pale));
-            }
+            used.faded.extend(Faded::of(course));
         }
-        locked(&self.0).insert(number, used);
+        locked(&self.0).insert(place.number, used);
+    }
+
+    /// The pictures of its own that the page has are these, and nothing else of it is
+    /// another.
+    pub fn weighs<'a>(&self, number: u64, courses: impl Iterator<Item = &'a Course>) {
+        if let Some(used) = locked(&self.0).get_mut(&number) {
+            used.faded = courses.filter_map(Faded::of).collect();
+        }
     }
 
     /// Nobody sees it, and the window does not draw it in any picture. What is faded
@@ -124,28 +148,77 @@ impl Air {
     pub fn leaves(&self, number: u64) {
         locked(&self.0).remove(&number);
     }
+
+    /// What the pictures take at `now` of the pages of which this holds.
+    pub fn bytes(&self, now: Instant, is_one: impl Fn(u64) -> bool) -> usize {
+        let all = locked(&self.0);
+        let pages = all.iter().filter(|(number, _)| is_one(**number));
+        let faded = pages.flat_map(|(_, used)| &used.faded);
+        let faded = faded.filter(|one| is_on(one.ends, now));
+        faded.map(|one| one.bytes).sum()
+    }
+}
+
+/// Whether what ends then, if it does, goes on after `now`.
+fn is_on(ends: Option<Instant>, now: Instant) -> bool {
+    ends.is_none_or(|ends| ends > now)
+}
+
+impl Faded {
+    fn of(course: &Course) -> Option<Self> {
+        let is_pale = course.seen < 1.0 || course.waits;
+        course.has_layer.then(|| Self {
+            ends: course
+                .fades
+                .map(|flight| flight.ends())
+                .filter(|_| !is_pale),
+            bytes: course.bytes,
+        })
+    }
+}
+
+impl Share {
+    /// What `others` leave of so much `in_all`, and no more than `most`.
+    fn beside(others: usize, in_all: usize, most: usize) -> Self {
+        Self {
+            most: in_all.saturating_sub(others).min(most),
+            taken: 0,
+        }
+    }
+
+    fn has(self, more: usize) -> bool {
+        self.taken + more <= self.most
+    }
 }
 
 impl Room {
-    pub fn takes_flight(&mut self) -> bool {
-        takes(&mut self.moving)
+    /// Whether something sets off. What `is_in_air` is, has its place there and keeps
+    /// it: but where nothing may set off at all, that does not either.
+    pub fn takes_off(&mut self, is_in_air: bool) -> bool {
+        if is_in_air {
+            return self.moving.most > 0 && self.moving.taken <= self.moving.most;
+        }
+        let has_room = self.moving.has(1);
+        self.moving.taken += usize::from(has_room);
+        has_room
     }
 
-    pub fn gives_flight_back(&mut self) {
-        self.moving += 1;
+    /// One that was in the air is there.
+    pub fn lands(&mut self) {
+        self.moving.taken = self.moving.taken.saturating_sub(1);
     }
 
-    pub fn takes_layer(&mut self) -> bool {
-        takes(&mut self.faded)
+    pub fn takes_layer(&mut self, bytes: usize) -> bool {
+        let has_room = self.faded.has(1) && self.bytes.has(bytes);
+        if has_room {
+            self.faded.taken += 1;
+            self.bytes.taken += bytes;
+        }
+        has_room
     }
 
-    pub fn gives_layer_back(&mut self) {
-        self.faded += 1;
+    pub fn gives_layer_back(&mut self, bytes: usize) {
+        self.faded.taken = self.faded.taken.saturating_sub(1);
+        self.bytes.taken = self.bytes.taken.saturating_sub(bytes);
     }
-}
-
-fn takes(left: &mut usize) -> bool {
-    let has_some = *left > 0;
-    *left = left.saturating_sub(1);
-    has_some
 }

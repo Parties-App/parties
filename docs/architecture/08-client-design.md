@@ -5263,11 +5263,14 @@ They do not go through lurq's store of decoded pictures, which is that of the
 whole window and drops the oldest. And no node outside a scene is drawn into a
 layer, which is a texture as large as the node: fading goes into the colours
 (`look.rs`), and the pixels of a picture are faded by themselves. In a scene so
-many things have one as there is room for (`flights/air.rs`). What a page changes
+many things have one as there is room for, by their number and by the pixels they
+take (`flights/air.rs`). How large a thing is with all in it the toolkit knows once it
+is laid out: each node tells where it is (`weight.rs`, `flights/reach.rs`), and what
+turns out too large loses its layer before anything is painted. What a page changes
 does not blend either: each frame of a blend is work for each node in it, and
 the time of the pages counts turns. Only the control the person is on blends
 (`used.rs`). Only what is being pressed has a layer, as every control of ours.
-`tests/plugin_page_layers.rs` counts them.
+`tests/plugin_page_layers.rs` counts them, and for a scene what they take.
 
 **What lies in a scene** is the same components in two boxes more, by which the
 toolkit turns, scales and moves it (`thing.rs`): half of the turn is in each, for
@@ -5283,10 +5286,14 @@ do by itself is brought about with values that are a hair different: that someth
 starts anew to the place it is going to already, and that it stands still at once.
 `Flights` computes the same way again for the moments in which the client has to
 know where a thing is: a new page in the middle of a flight, and a press on a
-slider, which is told where it is drawn and not where it was laid out
-(`slider_view.rs`). Tab goes by where things lie in the tree, and that is the order
-in which they are painted; where a page orders them otherwise by `above`, two stops
-nobody sees hand it on in the order of the nodes (`tab_order.rs`).
+slider or on the bar of a scroll. The toolkit looks for both where they are laid out,
+so in a scene something lies over them that is held where they are drawn
+(`slider_view.rs`, `bar.rs`). The toolkit begins anew when what holds a scene becomes
+another kind of element, and says nothing of it: `Flights` compares these kinds
+(`flights/course.rs`) and has all at its place then, as the window does. Tab goes by
+where things lie in the tree, and that is the order in which they are painted; where
+a page orders them otherwise by `above`, two stops nobody sees hand it on in the
+order of the nodes (`tab_order.rs`).
 
 **Its look is ours.** Words for colours are tokens (`look.rs`), roles of texts
 are `TextRole`s, buttons and links are `control()` and `edgeless_stop()`, and
@@ -5295,9 +5302,10 @@ symbols are icons of `components/icon.rs` under the names of a page
 
 **How it is checked.** `tests/plugin_page_*.rs` lay pages out without a window
 and read what is drawn, by a clock of their own. Two of them are models: a slow
-plugin against the controls, and random pages with things that move, come, go and
-turn into others, against where each has to be in every picture
-(`plugin_page_scene_model.rs`);
+plugin against the controls, and random pages with things that move, come, go, lie
+in each other and turn into others, against where each and what is said of it has to
+be in every picture (`plugin_page_scene_model.rs`). A third one is beside the code, for
+what several pages have together of the air (`flights/pages_tests.rs`);
 `tests/live_plugin_controls.rs` has what a plugin draws that runs, and
 `tests/live_plugin_page_texts.rs` has the texts of a real package.
 `examples/plugin_page_load.rs` measures. `glass_shell --open page-music` and

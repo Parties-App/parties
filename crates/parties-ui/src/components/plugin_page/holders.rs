@@ -4,17 +4,18 @@ use std::sync::Arc;
 
 use lurq::{
     components::{Column, Row, ScrollHorizontal, ScrollVertical, Stack},
-    layout::Alignment,
+    layout::{Alignment, scrollbar::ScrollBarStyle},
     node::{Element as Built, padding::Padding},
 };
-use parties_plugin_api::page::{Axis, Node, Scroll, Style};
+use parties_plugin_api::page::{Axis, Element, Node, Scroll, Style};
 
 use super::{
+    bar::{Bar, BarProps},
     board::PageBoard,
     look::Dressed,
     node::{Drawing, NodeProps, NodeView, id_of},
     place::{Line, Pile, Placed, Stand, above, in_stack, justify, stand_alone},
-    scene::Within,
+    scene::{Inside, Within},
 };
 use crate::components::{
     control::{Role, Said},
@@ -37,13 +38,19 @@ fn within<'a>(
     of: &'a Drawing<'_>,
     stand: impl Fn(&Node) -> Stand + 'a,
 ) -> impl Iterator<Item = (&'a Node, Arc<str>, Built)> + 'a {
+    let is_cut = matches!(of.node.element, Element::Scroll(_)) || is_round(of);
+    let within = if is_cut {
+        of.within.cut()
+    } else {
+        of.within.clone()
+    };
     of.node.children.iter().filter_map(move |index| {
         let (key, child) = (of.seen.shown.key_at(*index)?, of.seen.shown.at(*index)?);
         let props = NodeProps {
             board: of.board.clone(),
             key: Arc::clone(&key),
             stand: stand(child),
-            within: of.within.clone(),
+            within: within.clone(),
         };
         let built = Built::component_keyed::<NodeView>(Arc::clone(&key), props).id(id_of(&key));
         Some((child, key, built))
@@ -118,11 +125,15 @@ macro_rules! grouped {
     };
 }
 
+fn is_round(of: &Drawing<'_>) -> bool {
+    of.node.style.radius > 0.0
+}
+
 /// A shadow and a ring may leave what holds them, but not the corners of
 /// something that is round.
 macro_rules! open_or_round {
     ($place:expr, $of:expr) => {
-        if $of.node.style.radius > 0.0 {
+        if is_round($of) {
             $place.clip()
         } else {
             $place.overflow_visible()
@@ -137,13 +148,13 @@ pub(super) fn called(place: Stack, of: &Drawing<'_>) -> Built {
 
 pub(super) fn row(of: &Drawing<'_>) -> Built {
     let line = Line::of(&of.node.style, Axis::Horizontal, of.hugs);
-    let place = lined_row(of, &line).sized(of.sides).dressed(&of.look);
+    let place = lined_row(of, &line).sized(of.sides).dressed(of);
     grouped!(open_or_round!(place, of), of).into()
 }
 
 pub(super) fn column(of: &Drawing<'_>) -> Built {
     let line = Line::of(&of.node.style, Axis::Vertical, of.hugs);
-    let place = lined_column(of, &line).sized(of.sides).dressed(&of.look);
+    let place = lined_column(of, &line).sized(of.sides).dressed(of);
     grouped!(open_or_round!(place, of), of).into()
 }
 
@@ -172,25 +183,45 @@ pub(super) fn stack(of: &Drawing<'_>) -> Built {
         .padding_custom(padding(&of.node.style))
         .stack_align(in_stack(&of.node.style))
         .sized(of.sides)
-        .dressed(&of.look)
+        .dressed(of)
         .with_children(children.map(|(_, _, built)| built));
     called(place, of)
 }
 
 /// What it holds is a row or a column as any other, and ends at its frame.
-pub(super) fn scroll(of: &Drawing<'_>, scroll: Scroll) -> Built {
+pub(super) fn scroll(view: &NodeView, of: &Drawing<'_>, scroll: Scroll) -> Built {
     let line = Line::of(&of.node.style, scroll.axis, of.hugs);
-    let bar = scrollbar(&of.paint);
+    let style = scrollbar(&of.paint);
+    let inside = match &of.within {
+        Within::Thing(inside) => Some(inside),
+        Within::Page | Within::Scene(..) => None,
+    };
+    let rail = inside.map(|inside| (inside, view.rail(scroll.axis)));
+    let bar = rail.as_ref().map(|(inside, rail)| {
+        let props = BarProps {
+            board: of.board.clone(),
+            inside: Inside::clone(inside),
+            rail: Arc::clone(rail),
+            style: style.clone(),
+        };
+        Built::component_keyed::<Bar>("bar", props)
+    });
+    // Its own is not drawn in a scene, where it is not under the pointer.
+    macro_rules! scrolled {
+        ($all:expr, $place:ident) => {{
+            let all = $all.overflow_visible().with_children(bar);
+            let place = match &rail {
+                Some((_, rail)) => $place::new(all.ref_element(rail.content.clone()))
+                    .scrollbar(ScrollBarStyle::hidden())
+                    .with_scroll_state(rail.state.clone())
+                    .ref_element(view.place()),
+                None => $place::new(all).scrollbar(style),
+            };
+            place.sized(of.sides).dressed(of).into()
+        }};
+    }
     match scroll.axis {
-        Axis::Horizontal => {
-            let all = lined_row(of, &line).overflow_visible();
-            let place = ScrollHorizontal::new(all).scrollbar(bar);
-            place.sized(of.sides).dressed(&of.look).into()
-        }
-        Axis::Vertical => {
-            let all = lined_column(of, &line).overflow_visible();
-            let place = ScrollVertical::new(all).scrollbar(bar);
-            place.sized(of.sides).dressed(&of.look).into()
-        }
+        Axis::Horizontal => scrolled!(lined_row(of, &line), ScrollHorizontal),
+        Axis::Vertical => scrolled!(lined_column(of, &line), ScrollVertical),
     }
 }

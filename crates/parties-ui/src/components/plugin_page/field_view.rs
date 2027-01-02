@@ -83,7 +83,7 @@ pub(super) fn field(
         .border_inside(1.0, surface.border)
         .rounded(RADIUS_CONTROL)
         .sized(sides.at_least(NARROWEST, of.least()))
-        .dressed(&of.look);
+        .dressed(of);
     place = if has_own_padding(style) {
         place.padding_horizontal(PADDING)
     } else {

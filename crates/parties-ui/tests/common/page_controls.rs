@@ -162,15 +162,34 @@ impl PageHarness {
     }
 }
 
+/// How high the hint of a button is. What says that nobody is told what is in a
+/// field is higher.
+const HINT: f32 = 26.0;
+
 impl PageHarness {
     /// The frame of what the client draws over the page.
     pub fn drawn_over(&mut self) -> Option<[f32; 4]> {
+        self.all_drawn_over().first().copied()
+    }
+
+    pub fn hint_frame(&mut self) -> Option<[f32; 4]> {
+        let all = self.all_drawn_over();
+        all.into_iter().find(|[.., height]| *height == HINT)
+    }
+
+    /// The frame of what says why nobody is told what is in a field.
+    pub fn note_frame(&mut self) -> Option<[f32; 4]> {
+        let all = self.all_drawn_over();
+        all.into_iter().find(|[.., height]| *height != HINT)
+    }
+
+    fn all_drawn_over(&mut self) -> Vec<[f32; 4]> {
         let fill = Tokens::for_light(LightId::default()).menu.opaque().fill_top;
-        let quads = self.quads();
-        let frame = quads.iter().find(
+        let quads = self.quads().into_iter().filter(
             |quad| matches!(quad.content, QuadContent::Rect { color, .. } if color == fill),
-        )?;
-        Some([frame.x, frame.y, frame.width, frame.height])
+        );
+        let frames = quads.map(|quad| [quad.x, quad.y, quad.width, quad.height]);
+        frames.collect()
     }
 }
 

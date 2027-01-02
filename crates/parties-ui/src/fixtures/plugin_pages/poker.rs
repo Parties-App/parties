@@ -1,6 +1,6 @@
 //! What a person of a table of poker has beside it
 //! (`docs/design/specs/plugins.md`, "Poker"): whose turn it is, and the panel
-//! "This session". The table itself is a scene, which is not drawn yet.
+//! "This session". The table itself is in [`super::table`].
 
 use std::sync::Arc;
 
@@ -11,13 +11,13 @@ use parties_plugin_api::page::{
 
 use super::{PARTY_MS, PageBoard, Thing, people, plain};
 
-const ROOM: [u8; 4] = [0x14, 0x1A, 0x18, 0xFF];
-const ROOM_LIT: [u8; 4] = [0x2B, 0x3A, 0x34, 0xFF];
-const IVORY: [u8; 4] = [0xF6, 0xF1, 0xE6, 0xFF];
-const IVORY_QUIET: [u8; 4] = [0xD9, 0xD2, 0xC3, 0xFF];
-const PLATE: [u8; 4] = [0x0E, 0x14, 0x11, 0xD9];
-const PLATE_LINE: [u8; 4] = [0xFF, 0xFF, 0xFF, 0x21];
-const TURN: [u8; 4] = [0xFF, 0xC5, 0x34, 0xFF];
+pub(super) const ROOM: [u8; 4] = [0x14, 0x1A, 0x18, 0xFF];
+pub(super) const ROOM_LIT: [u8; 4] = [0x2B, 0x3A, 0x34, 0xFF];
+pub(super) const IVORY: [u8; 4] = [0xF6, 0xF1, 0xE6, 0xFF];
+pub(super) const IVORY_QUIET: [u8; 4] = [0xD9, 0xD2, 0xC3, 0xFF];
+pub(super) const PLATE: [u8; 4] = [0x0E, 0x14, 0x11, 0xD9];
+pub(super) const PLATE_LINE: [u8; 4] = [0xFF, 0xFF, 0xFF, 0x21];
+pub(super) const TURN: [u8; 4] = [0xFF, 0xC5, 0x34, 0xFF];
 const WON: [u8; 4] = [0x8F, 0xE3, 0xB6, 0xFF];
 const LOST: [u8; 4] = [0xFF, 0xA9, 0xA0, 0xFF];
 
@@ -79,7 +79,7 @@ fn root(width: f32) -> Thing {
         })
 }
 
-fn all(side: f32) -> Sides {
+pub(super) fn all(side: f32) -> Sides {
     Sides {
         top: side,
         right: side,
@@ -88,7 +88,7 @@ fn all(side: f32) -> Sides {
     }
 }
 
-fn colored(thing: Thing, color: [u8; 4]) -> Thing {
+pub(super) fn colored(thing: Thing, color: [u8; 4]) -> Thing {
     thing.styled(|style| style.ink = Some(Color::Rgba(color)))
 }
 
@@ -181,7 +181,7 @@ fn turn() -> Thing {
 }
 
 /// What one can do in their turn: fold, call, or raise to what the slider says.
-fn bar() -> Thing {
+pub(super) fn bar() -> Thing {
     let line = colored(Thing::new("bar line", Element::Divider), PLATE_LINE).high(52.0);
     let row = plate(Thing::row("bar")).filling().gap(10.0);
     row.styled(|style| style.align = Align::Center).holding([
@@ -243,7 +243,7 @@ fn raise() -> Thing {
     Thing::button("raise", Weight::Normal, "Raise to 960")
 }
 
-fn session() -> Thing {
+pub(super) fn session() -> Thing {
     let rows = SEATS.map(|(member, name, _, won)| {
         let key = |what: &str| format!("{what} of {member}");
         let color = match won.chars().next() {

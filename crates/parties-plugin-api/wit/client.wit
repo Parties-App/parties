@@ -1,5 +1,5 @@
-/// What a page is made of. The client part describes the page; the client lays it out, draws it and moves it. A value
-/// that changed under the same key moves there by itself when its style has a `motion`.
+/// What a page is made of. The client part describes the page; the client lays it out, draws it and moves it. What lies
+/// in a scene and has another place under the same key moves there by itself when its style has a `motion`.
 ///
 /// A page that breaks a rule is not shown, and with the tenth the page is closed. It has 2,000 nodes at most, which lie
 /// 32 deep in each other, and 256 KiB of names and texts together. A text has 1,000 characters. Every measure is a
@@ -66,6 +66,9 @@ interface ui {
         stack,
         /// A picture with coordinates of its own, which is scaled as a whole to the place it gets. Children are placed
         /// by `style.place`, and every number and text in it is measured in its coordinates. Each side is 1 to 16384.
+        /// A child without a place stands in the middle. No text in it is smaller than 11 pixels of the screen, and
+        /// what is pressed is at least 28 wide and high there, or 44 for a finger: such a thing is larger than the
+        /// page says. What is drawn less than a twelfth of its size has no texts and no least size.
         /// No scene lies in another, at any depth.
         scene(size),
         /// A column, or a row, that scrolls.
@@ -270,18 +273,33 @@ interface ui {
         opacity: f32,
         /// Of what lies directly in a scene. In anything else it says nothing, and nor does that of `entrance`.
         place: option<place>,
-        /// How it comes to new values. Without it, at once. To another place it moves only as what lies directly in a
-        /// scene: in a row, a column or a scroll what follows is at once where it belongs.
+        /// How what lies directly in a scene comes to another `place` and another `opacity`, from where it is just
+        /// then. Without it, at once. Everything else of a style is always there at once, and in a row, a column or a
+        /// scroll this says nothing. At most 256 things of a page move at once, and 512 of all pages the user has open;
+        /// one more is at its place at once, and so is everything while the pages that are seen have more than 3,000
+        /// nodes together. Of what is faded, 64 of a page and 256 of all can go over into another opacity, and of what
+        /// is large fewer: as many as one picture of the window needs 256 MiB for, at four bytes a pixel and for all
+        /// pages together. The graphics card may hold more for a while after pages changed. The rest is as pale, but in
+        /// its colours, and there at once. So is what turns or gets another scale on the way, until it is there, and
+        /// what is not seen whole: the edge of the scene or of the page goes through it, or that of a scroll or of
+        /// something round that the scene lies in. What goes to a scale of 0 or comes from there is pressed for as
+        /// long as it is seen.
         motion: option<motion>,
-        /// Where it comes from when it first appears. There is nothing of the kind for the end: what the next page
-        /// leaves out is gone at once.
+        /// Where it comes from when it first appears, with its `motion`; without one it says nothing. What is on the
+        /// first page is there at once, and so is what came while nobody saw the page. There is nothing of the kind for
+        /// the end: what the next page leaves out is gone at once.
         entrance: option<entrance>,
     }
 
-    /// The middle of the thing, in the coordinates of the scene. `x` and `y` are -16384 to 16384.
+    /// The middle of the thing, in the coordinates of the scene. `x` and `y` are -16384 to 16384. It turns around its
+    /// middle, clockwise. What has the higher `above` lies on top and has the press; of two that are alike, the later
+    /// node. To other degrees it goes the way the numbers go, up to one whole turn either way; of more than a whole
+    /// turn only the rest counts.
     record place { x: f32, y: f32, degrees: f32, scale: f32, above: s16 }
 
+    /// `settle` goes a little past its place and comes back. The scale and the opacity do not go past theirs.
     enum curve { linear, smooth, settle }
+    /// It stands for `delay-ms`, and then takes `ms`.
     record motion { ms: u16, delay-ms: u16, curve: curve }
     record entrance { place: option<place>, opacity: f32 }
 }

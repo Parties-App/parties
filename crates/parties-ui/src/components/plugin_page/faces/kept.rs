@@ -64,6 +64,8 @@ struct OfBoard {
     board: Weak<Board>,
     /// What its nodes show.
     nodes: HashMap<Arc<str>, Asked>,
+    /// Those that are to show one in a size that is not known yet.
+    unmeasured: HashSet<Arc<str>>,
 }
 
 struct One {
@@ -102,8 +104,9 @@ pub(super) struct Job {
 
 impl Kept {
     /// The board shows these from now on and nothing else, in the order in which
-    /// they are to have room. What it showed before as well stays as it is.
-    pub fn shows(&mut self, board: &Arc<Board>, all: Vec<Shows>) {
+    /// they are to have room, and the nodes of `unmeasured` once it is known how large
+    /// they are drawn. What it showed before as well stays as it is.
+    pub fn shows(&mut self, board: &Arc<Board>, all: Vec<Shows>, unmeasured: HashSet<Arc<str>>) {
         let number = board.number;
         let had = self.boards.remove(&number);
         let had = had.map(|of_board| of_board.nodes).unwrap_or_default();
@@ -126,9 +129,13 @@ impl Kept {
                 self.is_shown_no_more(&(number, node), asked);
             }
         }
-        if !nodes.is_empty() {
-            let board = Arc::downgrade(board);
-            self.boards.insert(number, OfBoard { board, nodes });
+        if !nodes.is_empty() || !unmeasured.is_empty() {
+            let of_board = OfBoard {
+                board: Arc::downgrade(board),
+                nodes,
+                unmeasured,
+            };
+            self.boards.insert(number, of_board);
         }
         self.gives_room();
         for asked in new {
@@ -192,6 +199,9 @@ impl Kept {
     /// What there is to draw for a node.
     pub fn face_of(&self, board: u64, node: &str) -> Face {
         let of_board = self.boards.get(&board);
+        if of_board.is_some_and(|of_board| of_board.unmeasured.contains(node)) {
+            return Face::Later;
+        }
         let asked = of_board.and_then(|of_board| of_board.nodes.get(node));
         let one = asked.and_then(|asked| self.pictures.get(asked));
         match one.map(|one| &one.is) {

@@ -200,6 +200,24 @@ asks for frames: false
 17. **The controls of lurq can be given to a page, with four things to know.** *Read* in the source of lurq 0.90 and *observed* in the tests (`tests/plugin_page_fields.rs`, `plugin_page_sliders.rs`), without a window. `on_input` of a text input comes before the change is made and can keep it from being made, so a field can cut what is put into it, and a recovery
     phrase is known before it is there. A slider has places of one length only, so it is given a million and the page's are found beside it. It tells the end of a drag through `on_blur`, while the keyboard stays on it, and does the same when the keyboard leaves it in the middle of a drag; which of the two it is has to be asked of the element. A text
     that is set into a field and is the same as before leaves the caret where it is; with another one a caret at the end stays at the end, and any other at its place.
+18. **Scenes are built. A picture of a flight costs by what moves, and by what stands beside it.** *Read* in the source of lurq 0.90: in a picture in which one transform is on its way it goes through every node of the window. *Observed* on 2027-01-01, in release and without a window: with 2,000 nodes a picture of a flight took the window 3.8 to 5.3 ms, with 256 of them moving, and
+    24 ms with all 1,999. So there is a bound for what moves, 256 of a page and 512 of all, and another for what is there beside it: nothing sets off with more than 3,000 nodes that are seen together. Without the second, four pages of 1,999 took 56 to 62 % of the time, also when the pictures of a flight counted in the turns.
+19. **With a curve that goes too far the toolkit makes no smaller thing of one that shrinks to nothing,** *reasoned, not tried:* a scale that goes below 0 is a mirror. So only the place and half of the turn go too far.
+20. **The ring of a progress is a border of dashes,** and not the canvas that was tried before: one line for what is there and one for all of it. It needs no texture, and is laid out once and drawn at every size. *Seen* at seven shares and scales from a quarter to 1.75 in a scene twice as large. At 3.5 times its size its edges are a little soft.
+21. **What a seeded model found that no test of one thing did** (`tests/plugin_page_scene_model.rs`): what was in flight set off anew when the window changed its size, for a length of the toolkit was made for the size of the screen; what faded to nothing could not be stopped. A scale of 0 gave buttons a least size without an end, which a page made to hurt found. 1,500 seeds of 60 steps passed then, once. A review found
+    more, and the model was too kind for it: nothing in it lay in something else, nobody asked for a hint and the scene always lay in the same thing. With that in it, it found in nearly every seed that a hint stood where its button had been, and in some that the toolkit puts all at its end when what holds the scene
+    becomes another kind of element. 2,000 seeds of 60 steps passed on 2027-01-02, once, and 500 of the model of several pages; 800 more after the changes of finding 22, with scrolls beside it that are compared with the same outside of a scene. Measured again on that day in turns with the program of before, three times each and with other work on the computer: what is counted for the layers made no difference that can be told from that between two runs.
+22. **What is faded as one takes as much as it is large, and the number of them says nothing of that.** *Read* in the source of lurq 0.90: a layer is a texture of whole pixels of the window in steps of 64, four bytes a pixel, with the shadow and all that lies in it; one layer for each of them, though the client draws a thing in two boxes. *Counted* from the list of what is drawn at 3,840 by
+    2,160 (`tests/plugin_page_layers.rs`), not tried on a graphics card: nine faded seats and 52 faded cards of a table with the small shadow take 94 MiB, and the client counts 102 for them. With the large shadow on all of them only 37 of the 61 are faded as one: the edge of the scene goes through the shadow of the others, or there is no room for them in 256 MiB. 64 things as large as the window would take 2 GiB. So there is a bound of 256 MiB for what one picture of the window needs, for all pages together, which is that window eight times.
+    **That is not what the card holds.** *Read* in the same source: a texture nothing is drawn into goes only after 120 further pictures. A review played this from the list of what is drawn: 32 things that grow left 1.9 GiB behind, 20 that turn 2.2 GiB, and 14 pages in a row, each with things a little larger, 3 GiB, with no more than 255 MiB counted at any time. So what grows or turns
+    is pale in its colours until it is there. **What is cut has another size wherever it is as well,** and a later review found what had been overlooked of that: a scroll or a round holder around the scene cuts it too. 50 things of 1,000 by 1,000 that came into a scroll left 1,512 MiB behind, and 200 were counted. And what stood half under an edge before left that picture behind beside its whole one:
+    50 such things that went into view had 337 MiB. So what is cut has no picture, whether it stands or moves and whatever cuts it, and each there is is as large as all of the thing. Where a thing lies between two pixels it covers one more, which can be a step of 64 more: 56 things of 1,020 by 1,020 that went along had 490 MiB, counted with one size. So what has two such sizes is counted with both, also where it stands, and what nobody can say how small it is, for it has no fill and no line of its own, is as well. A window that got larger in each picture left 451 MiB with 16 things of 1,000 by 1,000 in it:
+    while the size changes again and again nothing has one. `tests/plugin_page_layer_model.rs` plays all this at 3,840 by 2,160, things on their way into a scroll, into something round and into both in each other, with the person scrolling and with the window growing and shrinking meanwhile, and what the toolkit keeps stays within 256 MiB then.
+    Pages that change still leave more behind for those 120 pictures, and so does a window that gets another size once. That is not counted, for what the toolkit takes for which layer it decides in each picture anew.
+23. **How large a layer gets cannot be told from what is seen of it.** *Found* by random pages held against the list of what is drawn (`tests/plugin_page_layer_model.rs`, on 2027-01-02): 169 of 600 pages had a layer larger than it was counted. In something turned the toolkit cuts nothing by a round holder that has no fill and no line, nor by a switch or a field; such a holder has a fill now that nobody sees.
+    Where several clips leave nothing of a thing, its layer reaches as far as the last of them all the same. So everything counts, cut or not, with the lines of a text that has no room, with paddings wider than their node, and with 2 pixels at each edge, reckoned before the scale. 15,000 such pages at two sizes of the window passed then, once.
+24. **A thing drawn at less than a thousandth of its size is pressed where it is laid out.** *Read* in the same source: below that it finds no way back from a transform. A dealt card that waits at a scale of 0 took every press in the middle of a small scene. `tests/plugin_page_vanishing.rs` has that, and random buttons that come from nothing and go there.
+25. **A line of text can keep the size of the letters it had,** when a window that changes its size gives it others again and again. *Observed* in 2 of 4,200 random walks: a row with sides of its content was as high or wide as with the letters of an earlier size of the window, also after the window changed once more, and as on a fresh page only when it was made anew. It is the toolkit, lurq 0.90, and not the client: the letters it was given were the right ones, and in a program of rows, columns and texts of the toolkit alone 2,475 of 230,854 walks ended so, tried once on 2027-01-02. The smallest is a column with a box and a text that takes a share of it. Nothing is done about it here.
 
 ## Measurements
 
@@ -216,6 +234,10 @@ asks for frames: false
 | 1,999 links of 95 letters with a fill, a border and a shadow, each new each time | 32 to 34 %, a single turn up to 214 ms with one page and 235 ms with four. Another run with a program of its own, while other builds ran, had 279 and 271 ms | 5 to 8 seconds each, three times, `kinds LongLink All` |
 | 1,999 members with another picture each, 20 wide | All there after 2.2 s with one page and 17 s with four, which is how long it takes to draw 64 at a time in the turns there are | once, in the table below, `crowds` |
 | 256 KiB of new texts | 33 ms | 10 pages, `texts` |
+| A table of nine seats and 52 cards, all dealt anew with each page | 1.6 to 2.4 ms a page, 0.3 to 0.4 ms for each picture of the flight (0.9 at most); 3 % of the time with a page every 33 ms, 2 to 3 % every 264 ms. The first page 20 to 29 ms, once | 10 pages and 4 seconds each, `scenes`, several times |
+| 200 things, each elsewhere with each page | 3.3 to 3.5 ms a page, 0.7 to 0.9 ms a picture; 4 to 5 % | the same |
+| 1,999 things, each elsewhere with each page | 42 ms a page, 4 to 5 ms a picture with 256 of them on their way; 24 to 32 %, a single turn up to 57 ms; on each of four pages 28 to 32 % and 106 ms, and none of them moves. With no bound one page took 75 to 91 %, and a picture 24 ms | the same; without the bound once |
+| Rings that run out | Ten 0 % of the time, 64 1 to 2 %, a single turn up to 2.7 ms. 64 of them with 64 clocks, 64 bars and 64 members who begin or end to speak every 33 ms: 7 %, a single turn up to 5.4 ms | 4 seconds each, `scenes`; the last once |
 | Decoding a picture of 4,096 by 4,096 | 85 ms on its own thread, and 1.2 ms at most of the window's meanwhile | 64 in a row, `pictures` |
 
 Members with pictures, 20 seconds each: the part of the window's time, the longest turn, and the most memory of the program.
@@ -345,9 +367,23 @@ letters of those that are pasted, 6 ms with the passes after it.
 | Two pages in the window, dark and light, wide and small | pass | `glass_shell --open page-music` and `page-poker`, looked at |
 | Movement at the refresh rate | not checked | Only the work of the window's thread was measured |
 | A field with words and its cross, a slider, switches on, off and turned off, and what is said of a recovery phrase | pass | Two pictures of a window, looked at, with keys and clicks the program made itself |
+| The window goes on while the page of the poker opens | pass | See below the table |
 | The writing of Chinese or Japanese with an input method of the system | not checked | Only what the toolkit makes of its events, in a test |
 | A finger, a phone, macOS, Linux | not checked | |
 | A screen reader | not checked | |
+
+**Opening the page of the poker** was measured on 2027-01-02 in the client on a real server, both on one PC, in a window off every screen, with lurq's times of each picture (`timings`) and a second program that asked the thread of the window all the time whether it answers. In release, three times at 1440 by 900 and once at 1020 by 640:
+
+| From the press | The first time | Opened again in the same run |
+|---|---|---|
+| The question is gone; it fades meanwhile | 228 to 234 ms | none is asked |
+| The page is open: fetched, compiled, connected | 465 to 500 ms | 382 to 513 ms; its code is compiled again |
+| The table is drawn | 526 to 546 ms | 444 to 572 ms |
+| The longest work of the window's thread for one picture | 3.5 ms | 1.7 ms |
+| The picture with the table: layout, its list, its letters; then the render thread | 2.3, 0.3 and 0.8 ms at most; 1.8 ms | 1.2, 0.3 and 0.1 ms at most; 1.6 ms |
+| The thread of the window held for more than 8 ms | never | never |
+
+A debug build, once, needed 789 and 638 ms, with 4.7 ms for the longest picture. With `LURQ_RENDER_THREAD=0`, where the window's thread draws too as it does on Linux, it was held for 15 ms at most. The window itself is another matter: for its first picture lurq makes the device of the graphics card and its shaders, 2.1 to 2.8 s in either build, and holds the window's thread for the first 2 s of that (`FIRST_FRAME_TIMEOUT`). What is pressed by a program in that time is seen only afterwards.
 
 Pictures: `docs/spikes/assets/025/scene.png`
 
@@ -363,4 +399,4 @@ Pictures: `docs/spikes/assets/025/scene.png`
 
 - Section of the documents or open decision affected: 21, sections 5.2 and 5.7; the second half of P4 can be built as designed, without reading out.
 - Does the result contradict a document? yes — section 5.2 says that a text can be `said`. The page can ask for it, and nobody will hear it with lurq 0.90. The document says so now.
-- Next step: the owner decides whether reading out is asked of lurq. The scene, the rings and the rows do not wait for that.
+- Next step: the owner decides whether reading out is asked of lurq. The rows do not wait for that; the scene and the rings are built (findings 18 to 21).

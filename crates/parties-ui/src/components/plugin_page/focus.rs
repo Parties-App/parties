@@ -115,6 +115,17 @@ impl Focus {
         }
     }
 
+    /// The person goes on to the node with this key.
+    pub fn goes(&self, shown: &Shown, key: &Arc<str>) {
+        locked(&self.held).goes = Some(Heir::Node(Arc::clone(key)));
+        shown.wake(key);
+    }
+
+    /// The key of the node that has it.
+    pub fn by(&self) -> Option<Arc<str>> {
+        locked(&self.held).by.clone()
+    }
+
     /// Whether this is to take it now.
     pub fn goes_to(&self, heir: &Heir) -> bool {
         locked(&self.held).goes.as_ref() == Some(heir)
@@ -217,6 +228,24 @@ fn place_of(key: &str, was: (&Shown, &Node), now: (&Shown, &Node)) -> usize {
     let ahead = was.iter().take_while(|one| ***one != *key);
     let behind = |last: Option<usize>| last.map_or(0, |last| last + 1);
     place(key).unwrap_or_else(|| behind(ahead.filter_map(|one| place(one)).last()))
+}
+
+/// All in the node with this key that can have the focus, in the order of Tab.
+pub(super) fn stops_in(shown: &Shown, key: &str) -> Vec<Arc<str>> {
+    let Some((at, _)) = shown.node(key) else {
+        return Vec::new();
+    };
+    let (mut stops, mut next) = (Vec::new(), vec![at]);
+    while let Some(at) = next.pop() {
+        let Some(node) = shown.at(at) else {
+            continue;
+        };
+        if can_have_it(node) {
+            stops.extend(shown.key_at(at));
+        }
+        next.extend(node.children.iter().rev());
+    }
+    stops
 }
 
 /// The first in the node that can have the focus, itself among them, in the

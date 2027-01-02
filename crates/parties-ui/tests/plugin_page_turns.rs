@@ -5,195 +5,30 @@
 mod common;
 
 use std::{
-    collections::BTreeMap,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use common::{
-    page::{nodes_drawn, pressed},
-    tree_for,
+    page::pressed,
+    page_turns::{COST, Pages, Window, now},
 };
-use lurq::{
-    app::{App, Tree, component::Component, ctx::Ctx},
-    components::{Column, Stack},
-    core::Signal,
-    node::Element,
-};
-use parties_plugin_api::page::{Action, Page, TextRole, Weight};
+use parties_plugin_api::page::{Page, TextRole, Weight};
 use parties_ui::{
-    components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
+    components::plugin_page::PageBoard,
     fixtures::plugin_pages::{
-        PARTY_MS, Thing, Told,
+        Thing,
         hostile::{
-            Flicker, another_first, crowded_out, crowding_messages, flickering, new_first,
-            one_member_everywhere, other_width,
+            Flicker, another_first, crowded_out, flickering, new_first, one_member_everywhere,
+            other_width,
         },
+        moving::swarm,
     },
-    theme::{self, LightId, Tokens},
+    theme::{LightId, Tokens},
 };
 
-/// What a pass costs in which something of a page is drawn.
-const COST: Duration = Duration::from_millis(40);
-/// Between two frames of the window.
-const FRAME: Duration = Duration::from_millis(4);
 /// Between two pages: they come 30 times a second at most.
 const PAGES: Duration = Duration::from_millis(33);
-
-type Clock = Arc<Mutex<Instant>>;
-
-fn now(clock: &Clock) -> Instant {
-    *clock.lock().expect("no panic")
-}
-
-/// The pages of a window, one below the other.
-struct Room;
-
-#[derive(Clone)]
-struct RoomProps(Signal<Vec<PageBoard>>);
-
-/// It is mounted once.
-impl PartialEq for RoomProps {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-impl Component for Room {
-    type Props = RoomProps;
-
-    fn create(_ctx: &mut Ctx) -> Self {
-        Self
-    }
-
-    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-        ctx.provide_if_changed(Tokens::for_light(LightId::default()));
-        let boards = ctx.props::<RoomProps>().0.get();
-        let pages = (0..).zip(boards).map(|(at, board)| {
-            let key: String = format!("page {at}");
-            let view = Element::component_keyed::<PluginPageView>(key, board);
-            Stack::new().size(400.0, 200.0).child(view)
-        });
-        Column::new().with_children(pages)
-    }
-}
-
-struct Window {
-    app: App,
-    tree: Tree,
-    clock: Clock,
-    boards: Signal<Vec<PageBoard>>,
-    /// How long it drew pages.
-    busy: Duration,
-    /// How many nodes it drew in each pass that drew any.
-    drawn: Vec<usize>,
-}
-
-impl Window {
-    fn new(clock: &Clock, boards: &[PageBoard]) -> Self {
-        let mut app = App::new();
-        theme::install(&mut app);
-        let mut tree = tree_for(&app, false);
-        tree.resize(800, 1_000);
-        let boards = Signal::new(boards.to_vec());
-        tree.set_timer_clock(Some(now(clock)));
-        tree.set_animation_clock(Some(now(clock)));
-        tree.mount_root::<Room>(&mut app, RoomProps(boards.clone()));
-        Self {
-            app,
-            tree,
-            clock: Arc::clone(clock),
-            boards,
-            busy: Duration::ZERO,
-            drawn: Vec::new(),
-        }
-    }
-
-    fn sets_clock(&mut self, by: Duration) {
-        let now = {
-            let mut clock = self.clock.lock().expect("no panic");
-            *clock += by;
-            *clock
-        };
-        self.tree.set_timer_clock(Some(now));
-        self.tree.set_animation_clock(Some(now));
-        self.tree.tick_timers_at(now);
-    }
-
-    /// The window draws once and waits for the next frame.
-    fn frame(&mut self) {
-        // A frame of a colour that blends costs as well, and draws no node anew.
-        let is_blending = self.tree.next_timeline_change().is_some();
-        let profiling = self.tree.profiling_handle();
-        let (tree, app) = (&mut self.tree, &mut self.app);
-        let drawn = nodes_drawn(&profiling, || {
-            tree.pass_headless(app);
-        });
-        let cost = if drawn > 0 || is_blending {
-            COST
-        } else {
-            Duration::ZERO
-        };
-        if drawn > 0 {
-            self.drawn.push(drawn);
-        }
-        self.busy += cost;
-        self.sets_clock(cost);
-        self.sets_clock(FRAME);
-    }
-
-    fn goes_on(&mut self, long: Duration) {
-        let until = now(&self.clock) + long;
-        while now(&self.clock) < until {
-            self.frame();
-        }
-    }
-
-    fn reads(&self) -> Vec<String> {
-        let nodes = common::audit::nodes(&self.tree);
-        nodes.into_iter().filter_map(|node| node.text).collect()
-    }
-}
-
-/// Pages that share the thread of a window by this clock.
-struct Pages {
-    clock: Clock,
-    turns: PageTurns,
-    acts: Arc<Mutex<Vec<Action>>>,
-}
-
-impl Pages {
-    fn new() -> Self {
-        let clock: Clock = Arc::new(Mutex::new(Instant::now()));
-        let goes_by = Arc::clone(&clock);
-        Self {
-            clock,
-            turns: PageTurns::by(move || now(&goes_by)),
-            acts: Arc::default(),
-        }
-    }
-
-    fn board(&self) -> PageBoard {
-        let acts = Arc::clone(&self.acts);
-        let given = PageGiven {
-            time: Arc::new(|| Some(PARTY_MS)),
-            texts: Arc::new(Told {
-                messages: crowding_messages().into_iter().collect::<BTreeMap<_, _>>(),
-                ..Told::default()
-            }),
-            touch: false,
-            acts: Arc::new(move |action| {
-                acts.lock().expect("no panic").push(action);
-                true
-            }),
-        };
-        PageBoard::among(given, &self.turns)
-    }
-
-    fn window(&self, boards: &[PageBoard]) -> Window {
-        Window::new(&self.clock, boards)
-    }
-}
 
 fn says(text: &str) -> Arc<Page> {
     Thing::stack("root")
@@ -396,4 +231,23 @@ fn what_is_read_and_pressed_goes_by_the_page_that_is_drawn() {
     assert_eq!(window.reads(), ["Old"]);
     window.goes_on(Duration::from_millis(400));
     assert_eq!(window.reads(), ["new"]);
+}
+
+#[test]
+fn the_pictures_in_which_something_moves_count_as_well() {
+    let all = Pages::new();
+    let board = all.board();
+    let mut window = all.lively_window(std::slice::from_ref(&board));
+    board.show(&swarm(100, 0));
+    window.goes_on(Duration::from_secs(1));
+    window.busy = Duration::ZERO;
+    let begun = now(&all.clock);
+    let mut round = 0;
+    while now(&all.clock) < begun + Duration::from_secs(4) {
+        round += 1;
+        board.show(&swarm(100, round));
+        window.goes_on(PAGES);
+    }
+    let share = window.busy.as_secs_f64() / now(&all.clock).duration_since(begun).as_secs_f64();
+    assert!((0.25..0.40).contains(&share), "{share:.3}");
 }

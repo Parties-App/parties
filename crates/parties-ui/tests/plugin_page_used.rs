@@ -5,12 +5,12 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::page::{Begins, PageHarness, pressed};
+use common::{
+    page::{Begins, PageHarness, pressed},
+    page_controls::hint,
+};
 use lurq::{
-    layout::{
-        quad::{Quad, QuadContent},
-        text_style::FontWeight,
-    },
+    layout::{quad::QuadContent, text_style::FontWeight},
     node::CursorIcon,
 };
 use parties_plugin_api::page::{Align, Element, Justify, TextRole, Weight};
@@ -278,21 +278,6 @@ fn a_link_is_cut_last_and_its_symbol_never() {
     let symbol = symbol.expect("the arrow");
     assert_eq!(symbol.width, 14.0);
     assert!((symbol.x + symbol.width - 60.0).abs() < 0.01);
-}
-
-/// The text and the frame of the hint, if there is one.
-fn hint(harness: &mut PageHarness) -> Option<(String, [f32; 4])> {
-    let quads = harness.quads();
-    let fill = Tokens::for_light(LightId::default()).menu.opaque().fill_top;
-    let is_frame =
-        |quad: &&Quad| matches!(quad.content, QuadContent::Rect { color, .. } if color == fill);
-    let frame = quads.iter().find(is_frame)?;
-    let text = quads.iter().rev().find_map(|quad| match &quad.content {
-        QuadContent::Text { text, .. } => Some(text.clone()),
-        _ => None,
-    });
-    let place = [frame.x, frame.y, frame.width, frame.height];
-    Some((text.expect("it has words"), place))
 }
 
 #[test]

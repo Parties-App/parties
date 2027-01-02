@@ -341,6 +341,47 @@ fn nobody_presses_a_button_as_it_comes() {
     assert_eq!(page.said(), [0; 0]);
 }
 
+/// Says how often its button was pressed, which is there until then.
+struct Once(u32);
+
+impl ClientPart for Once {
+    type Talk = Numbers;
+    type Act = ();
+
+    fn open(_client: &mut Client<Self>) -> Self {
+        Self(0)
+    }
+
+    fn update(&mut self, event: EventOf<Self>, client: &mut Client<Self>) {
+        if matches!(event, Event::Act(())) {
+            self.0 += 1;
+            client.send(&self.0).expect("room");
+        }
+    }
+
+    fn page(&self, _context: &Context) -> Node<()> {
+        let there = (self.0 == 0).then(|| button("Join", ()));
+        column().with_all(there).into()
+    }
+}
+
+/// A plugin that counts such a press once has to see to that itself.
+#[test]
+fn a_finger_that_comes_down_twice_is_heard_twice() {
+    let mut page = TestPage::<Once>::new(1);
+    page.press("Join");
+    assert!(!page.shows("Join"));
+    page.pass(PRESS_MEANT_BEFORE_MS - 1);
+    page.press_what_was_there("Join");
+    assert_eq!(page.said(), [1, 2]);
+    // The button is there on no page any more that somebody can mean.
+    let mut page = TestPage::<Once>::new(1);
+    page.press("Join");
+    page.pass(PRESS_MEANT_BEFORE_MS);
+    page.press_what_was_there("Join");
+    assert_eq!(page.said(), [1]);
+}
+
 /// Shows a symbol of the name it is told, and plays a sound of that name.
 struct Named(String);
 

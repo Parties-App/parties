@@ -111,6 +111,11 @@ pub struct HandState {
     /// The time whoever is next has; of a hand that is over, for how long its
     /// end is shown.
     pub time: Timed,
+    /// So many cards came on the table with the end of the hand, because nobody
+    /// could bet any more. They are shown one after the other, and until then
+    /// nobody is to read who won, on a page that was opened meanwhile as little
+    /// as on the others.
+    pub run_out: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -313,13 +313,16 @@ impl Serving<'_> {
     ) -> Result<(), FrameWriteError> {
         let mut time = tokio::time::interval(PAGE_TIME_EVERY);
         time.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        // The time is what a page hears first. The tick that is due at once may come a
+        // millisecond later, and a plugin that greets its pages is faster.
+        let mut has_time = false;
         loop {
-            // The first tick comes at once: the time is what a page hears first.
             let kind = tokio::select! {
                 biased;
                 _ = time.tick() => ToClient::PartyTimeMs(self.all.clock.now_ms()),
-                next = self.page.next_for_client(&self.all.pictures) => next,
+                next = self.page.next_for_client(&self.all.pictures), if has_time => next,
             };
+            has_time = true;
             let frame = PageServerFrame { kind: Some(kind) };
             let written = tokio::time::timeout_at(self.page.write_by(), writer.send(&frame));
             let Ok(written) = written.await else {

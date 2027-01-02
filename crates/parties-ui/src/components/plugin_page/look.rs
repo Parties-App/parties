@@ -15,6 +15,7 @@ use parties_plugin_api::page::{
     Color, Fill, Shadow as Throws, Style, TextRole as Role, ThemeColor,
 };
 
+use super::node::Drawing;
 use crate::theme::{Surface, TextRole, Tokens, tokens::CARD_SHADOW};
 
 /// The colours a node is drawn in: those of the client, as pale as the node is.
@@ -133,6 +134,9 @@ pub(super) fn ink_of(paint: &Paint<'_>, style: &Style, role: Role) -> Drawn {
     paint.ink(style, own)
 }
 
+/// How wide the line around a node is, in pixels of the page.
+pub(super) const LINE: f32 = 1.0;
+
 /// What is behind a node and around it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Look {
@@ -181,13 +185,18 @@ impl Look {
 /// What the builders of the toolkit take from this module. A trait, because
 /// they share their methods by name only.
 pub(super) trait Dressed: Sized {
-    fn dressed(self, look: &Look) -> Self;
+    /// As the page has `of`, of which this is all there is.
+    fn dressed(self, of: &Drawing<'_>) -> Self;
 }
 
 macro_rules! dressed {
     ($($builder:ty),* $(,)?) => {$(
         impl Dressed for $builder {
-            fn dressed(mut self, look: &Look) -> Self {
+            fn dressed(mut self, of: &Drawing<'_>) -> Self {
+                let look = &of.look;
+                if let Some(place) = &of.weighed {
+                    self = self.ref_element(place.clone());
+                }
                 self = match look.fill {
                     Some(Filling::Even(color)) => self.background(color),
                     Some(Filling::Linear(degrees, colors)) => {
@@ -199,7 +208,7 @@ macro_rules! dressed {
                     None => self,
                 };
                 if let Some(border) = look.border {
-                    self = self.border_inside(1.0, border);
+                    self = self.border_inside(LINE, border);
                 }
                 if look.radius > 0.0 {
                     self = self.rounded(look.radius);

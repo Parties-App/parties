@@ -73,15 +73,16 @@ impl Component for Heart {
                 }
             }
         };
+        let of_the_frame: Weak<Board> = Arc::downgrade(&board);
         // It runs out right after the pass in which it was started.
         let drawn = ctx.create_timeout(Duration::ZERO, of_board(Board::ends_turn));
-        let begins = of_board(Board::begins_turn);
         let frame = ctx.on_frame(move |_| {
-            begins();
+            let board = of_the_frame.upgrade();
+            let moves = board.is_some_and(|board| board.begins_turn());
             // Started here, it would not run for the next frame: the end of
             // the turn sees to that.
             drawn.start();
-            false
+            moves
         });
         let waits = (0..WAITS).map(|power| {
             let long = Duration::from_millis(1 << power);

@@ -101,15 +101,20 @@ impl Table {
 
     /// Whose seat is kept, and until when: who is away, and who has no chips.
     fn seats_kept(&self) -> impl Iterator<Item = (MemberId, u64)> {
+        // Whether the time of who is out runs on depends on who won, and a seat
+        // that is free all at once would tell it before the cards do.
+        let shown = self.playing.as_ref().filter(|_| !self.hand_runs());
+        let shown = shown.map_or(0, |playing| playing.time.end_ms);
         let sitting = self.session.sitting();
         let sitting = sitting.filter(|(_, place)| !place.leaves);
-        sitting.filter_map(|(person, place)| {
+        sitting.filter_map(move |(person, place)| {
             let away = place.away_since.map(|since| since + SEAT_KEPT_MS);
             // One that stands still can be over already.
             let out = self.out(person, place);
             let out =
                 out.filter(|time| time.paused_at_ms.is_none() || time.end_ms <= self.clock.at);
-            let until = away.into_iter().chain(out.map(|time| time.end_ms)).min()?;
+            let out = out.map(|time| time.end_ms.max(shown));
+            let until = away.into_iter().chain(out).min()?;
             Some((person.member, until))
         })
     }

@@ -108,6 +108,10 @@ fn a_late_alarm_takes_a_seat_whose_time_was_over_as_it_stands_still() {
     assert_eq!(out.end_ms, turn_ends + 1_000);
 
     table.wake(turn_ends + 2_000, deck).expect("no new hand");
+    // It goes when the end of that hand was shown.
+    let shown = turn_ends + 2_000 + PAUSE_MS;
+    assert_eq!(table.telling().to(1).seats.len(), 3);
+    table.wake(shown, deck).expect("no new hand");
     let state = table.telling().to(1);
     assert_eq!(state.next, Next::Players);
     assert!(state.seats.iter().all(|one| one.member != 1), "{state:?}");

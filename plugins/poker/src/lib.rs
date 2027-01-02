@@ -8,7 +8,7 @@
 //! | `session` | Who has won and lost what: all that is kept in a file |
 //! | `table` | The table: who sits, whose turn it is, and when something happens by itself. It is told the time and has no clock |
 //! | `server` | Brings the table what happens in the party, and the pages what happens at the table |
-//! | `page` | A plain page that lists who sits. The real one is not written yet |
+//! | `page` | What one sees of the table, and what one can press. It knows what the server part said last, and the rules not at all |
 //!
 //! The rules of one hand are a crate of their own, `poker-rules`.
 

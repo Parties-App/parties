@@ -57,6 +57,49 @@ pub(super) struct Wakes {
     pub each: Vec<Arc<str>>,
 }
 
+/// A node as it is to be drawn, and the page it is of.
+pub(super) struct Seen {
+    pub shown: Arc<Shown>,
+    pub index: u32,
+    /// How often the page had it drawn anew.
+    pub wakes: u32,
+}
+
+impl Seen {
+    pub fn node(&self) -> &Node {
+        // It was found there, and a page is never changed.
+        &self.shown.page.nodes()[self.index as usize]
+    }
+
+    /// The text of its element.
+    pub fn text(&self) -> &str {
+        self.shown.text_of(self.index)
+    }
+
+    /// Its name, if that says something.
+    pub fn name(&self) -> Option<&str> {
+        let word = self.shown.words.of(self.index);
+        let of_page = || self.node().name.as_ref().map(super::words::plain);
+        let name = word.name.as_deref().or_else(of_page);
+        name.filter(|name| !name.is_empty())
+    }
+
+    /// How much of it is seen, from 0 to 1.
+    pub fn opacity(&self) -> f32 {
+        self.shown.seen_at(self.index)
+    }
+}
+
+impl Wakes {
+    /// These are to be drawn anew as well.
+    pub fn adds(&mut self, keys: BTreeSet<Arc<str>>, shown: &Shown) {
+        self.together.extend(keys);
+        if self.together.len() > MAX_BY_THEMSELVES {
+            shown.add_holders(&mut self.together);
+        }
+    }
+}
+
 impl Shown {
     pub fn node(&self, key: &str) -> Option<(u32, &Node)> {
         let index = self.spots.get(key)?.index;
@@ -96,6 +139,15 @@ impl Shown {
     pub fn wake(&self, key: &str) {
         if let Some(spot) = self.spots.get(key) {
             spot.wakes.update(|count| *count = count.wrapping_add(1));
+        }
+    }
+
+    /// Has all of these drawn anew: many of them as one.
+    pub fn wakes_all(&self, keys: BTreeSet<Arc<str>>) {
+        let mut wakes = Wakes::default();
+        wakes.adds(keys, self);
+        for key in &wakes.together {
+            self.wake(key);
         }
     }
 
@@ -245,10 +297,14 @@ impl Shown {
 
 /// What is faded, and what lies in it, is drawn in paler colours: a layer of
 /// the toolkit would be as large as the window, for each. A control that is off
-/// is paler for the same reason.
+/// is paler for the same reason. Not in it is how pale something is that lies
+/// directly in a scene: [`flights`](super::flights) say how that is drawn.
 fn seen(page: &Page) -> Vec<f32> {
     let nodes = page.nodes();
     let mut seen = vec![1.0; nodes.len()];
+    if let (Some(seen), Some(root)) = (seen.first_mut(), nodes.first()) {
+        *seen = root.style.opacity;
+    }
     // What holds something comes before it.
     for (at, node) in nodes.iter().enumerate() {
         let is_off = match &node.element {
@@ -257,9 +313,11 @@ fn seen(page: &Page) -> Vec<f32> {
             Element::Toggle(toggle) => !toggle.enabled,
             _ => false,
         };
-        seen[at] *= node.style.opacity * if is_off { INERT } else { 1.0 };
+        seen[at] *= if is_off { INERT } else { 1.0 };
+        let is_scene = matches!(node.element, Element::Scene(_));
         for child in &node.children {
-            seen[*child as usize] = seen[at];
+            let own = nodes[*child as usize].style.opacity;
+            seen[*child as usize] = seen[at] * if is_scene { 1.0 } else { own };
         }
     }
     seen

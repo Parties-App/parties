@@ -4,7 +4,7 @@
 use std::{
     collections::BTreeMap,
     sync::{
-        Arc, Mutex,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -28,7 +28,7 @@ use parties_proto::bytes::Bytes;
 use parties_ui::{
     components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
     fixtures::plugin_pages::{PARTY_MS, Thing, Told},
-    theme::{self, LightId, Tokens, TypeScale},
+    theme::{self, LightId, Tokens, TypeScale, motion::Motion},
 };
 
 use super::{audit, tree_for};
@@ -36,6 +36,11 @@ use super::{audit, tree_for};
 /// How long a test waits for a picture that has to come: the machine may be
 /// busy. One that comes ends the wait at once.
 pub const AT_MOST: Duration = Duration::from_secs(60);
+
+/// When the time of every harness begins. A timer that is started outside a window goes by
+/// the clock of the one that was drawn last: with a later one the timers of a harness
+/// beside it would wait for ever.
+static BEGUN: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// The window around the page: it gives it the light.
 struct Room;
@@ -46,6 +51,7 @@ struct RoomProps {
     behind: Arc<AtomicU64>,
     keys_behind: Arc<Mutex<Vec<String>>>,
     light: Signal<LightId>,
+    still: Signal<bool>,
     place: Option<[f32; 4]>,
 }
 
@@ -69,9 +75,15 @@ impl Component for Room {
             behind,
             keys_behind,
             light,
+            still,
             place,
         } = ctx.props::<RoomProps>().clone();
-        ctx.provide_if_changed(Tokens::for_light(light.get()));
+        let motion = if still.get() {
+            Motion::Reduced
+        } else {
+            Motion::Full
+        };
+        ctx.provide_if_changed(Tokens::for_light(light.get()).with_motion(motion));
         let page = ctx.mount::<PluginPageView>(board);
         let page = match place {
             None => page,
@@ -111,6 +123,8 @@ pub struct PageHarness {
     hears: Arc<Mutex<Hears>>,
     pub texts: Arc<Told>,
     pub light: Signal<LightId>,
+    /// The person wants less motion.
+    pub still: Signal<bool>,
     /// How many presses reached what the page lies on.
     pub behind: Arc<AtomicU64>,
     /// The keys that did.
@@ -128,6 +142,8 @@ pub struct Begins {
     /// Where the page is in the window, and how large: all of it if this says
     /// nothing.
     pub place: Option<[f32; 4]>,
+    /// What moves does, by the clock of the test.
+    pub moving: bool,
 }
 
 impl Default for Begins {
@@ -137,6 +153,7 @@ impl Default for Begins {
             touch: false,
             messages: Vec::new(),
             place: None,
+            moving: false,
         }
     }
 }
@@ -152,8 +169,8 @@ impl PageHarness {
         if begins.touch {
             theme::typography::install(&mut app, TypeScale::Phone);
         }
-        let mut tree = tree_for(&app, false);
-        let begun = Instant::now();
+        let mut tree = tree_for(&app, begins.moving);
+        let begun = *BEGUN;
         tree.set_timer_clock(Some(begun));
         tree.set_animation_clock(Some(begun));
         let clock = Arc::new(Mutex::new(begun));
@@ -181,6 +198,7 @@ impl PageHarness {
         };
         let board = PageBoard::among(given, &turns);
         let light = Signal::new(LightId::default());
+        let still = Signal::new(false);
         let behind = Arc::new(AtomicU64::new(0));
         let keys_behind: Arc<Mutex<Vec<String>>> = Arc::default();
         let props = RoomProps {
@@ -188,6 +206,7 @@ impl PageHarness {
             behind: Arc::clone(&behind),
             keys_behind: Arc::clone(&keys_behind),
             light: light.clone(),
+            still: still.clone(),
             place: begins.place,
         };
         tree.mount_root::<Room>(&mut app, props);
@@ -200,6 +219,7 @@ impl PageHarness {
             hears,
             texts,
             light,
+            still,
             behind,
             keys_behind,
             party_ms,

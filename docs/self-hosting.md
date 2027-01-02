@@ -347,7 +347,20 @@ leaves `@everyone` out:
 sudo partiesctl --local --identity admin.key role update '@everyone' --grant UseActivities
 ```
 
-A server that is set up with this version or a later one has it from the start.
+If your party restricts new members, what they may not do is a list of its own,
+and an update does not change that one either: after the command above, somebody
+who is new may start activities at once. Look at the list, the line
+`new_members.restricted`, and set it again with `UseActivities` in it. The
+second command replaces the whole list; these are the names of a list that
+nobody changed:
+
+```sh
+sudo partiesctl --local --identity admin.key settings get
+sudo partiesctl --local --identity admin.key settings new-members --restricted SendMessages,Speak,StreamScreen,StreamCamera,UseAuxAudio,UseActivities
+```
+
+A server that is set up with this version or a later one has both from the
+start.
 
 What all plugins together may take of your computer while they run stands under
 `[plugins]` in `server.toml`, with the values it has if you say nothing. The
@@ -569,7 +582,19 @@ Read the notes of the release, and make a backup first.
 
 Your configuration and data stay. When a new version changes the database, it
 copies the old one to `backups/parties-v….db` first. An older server does not
-open a newer database: to go back, restore that copy.
+open a newer database: to go back, restore that copy, as above under "Restore".
+What was written after the update is not in it.
+
+To tell the right copy, start the older server once. It stops and says, for
+example, `the database has schema version 4, this build supports up to 3`. The
+last number is the one after the `v`: the copy is `parties-v3-….db`. If there are
+several of these, take the newest; the long number in the name is the time it was
+made. Leave out the zeros in front of it when you compare: older servers wrote
+none. A file that ends in `.partial` is no copy: what made it was stopped before
+it was done. `parties-v….db.partial` and `scheduled-….db.partial` go at the next
+start of the server, which makes a whole copy before it changes the database. A
+`manual-….db.partial` is left of a `parties-server backup`; delete it when none
+runs. It holds the key of the server like a whole copy.
 
 ## If you build from source
 

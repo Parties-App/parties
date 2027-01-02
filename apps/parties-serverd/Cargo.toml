@@ -59,6 +59,9 @@ parties-resources-build = { path = "../../crates/parties-resources-build" }
 [dev-dependencies]
 # Packages of plugins, for the folder of those that come with the server.
 parties-testkit = { path = "../../crates/parties-testkit" }
+# A database as an older server left it, for the copy made before its schema
+# changes (MIT).
+rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
 # Reads that resource back from the executable.
 parties-resources-build = { path = "../../crates/parties-resources-build" }
 # The test of `partiesctl --local` against this executable reads what

@@ -226,7 +226,7 @@ message Status {
   Rule   rule = 5;            // the hierarchy rule (H1 to H10) that refused, if one did
   PluginSettingRefusal plugin_setting = 6; // which setting of a plugin was refused, and why
   PluginPackageFault   plugin_package = 7; // what is wrong with the package of a plugin
-  PluginConflict       plugin_conflict = 8; // what is in the way of installing a plugin
+  PluginConflict       plugin_conflict = 8; // what is in the way of a package: announced, sent, or coming with the server
 }
 ```
 
@@ -770,7 +770,9 @@ plugin; `INVALID` says in words which rule the package breaks, and in
 `Status.plugin_package` what kind of fault that is
 ([21](21-plugins.md) section 6). A plugin that comes with the server needs no
 stream: `InstallIncludedPlugin` names it, and its response comes when it is
-installed ([21](21-plugins.md) section 6.2).
+installed ([21](21-plugins.md) section 6.2). Which these are is at the end of
+the page of `ListPlugins`, and `is_reading_included` in that page says that the
+server has just started and has not read them yet.
 
 **Download** (`0x03`): the client writes the attachment id and an optional
 start offset. The server checks that the member may read the channel of the

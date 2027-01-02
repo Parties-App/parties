@@ -2934,7 +2934,9 @@ pub struct PluginSetting {
     pub is_missing: bool,
 }
 /// A plugin that comes with the server and can be added with
-/// `InstallIncludedPlugin`. One whose very package is installed is not listed.
+/// `InstallIncludedPlugin`. One whose very package is installed is listed only
+/// when the server lost that package or cannot read it: then it brings it back,
+/// and has the same hash as the plugin in the list.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PluginIncluded {
     #[prost(string, tag = "1")]
@@ -2958,7 +2960,8 @@ pub struct PluginIncluded {
     /// that is installed.
     #[prost(message, repeated, tag = "8")]
     pub abilities: ::prost::alloc::vec::Vec<PluginAbility>,
-    /// The party has the plugin, with another package, which this one replaces.
+    /// The party has the plugin, and this package takes the place of what it has.
+    /// With the same hash as that it is no update, but installs it again.
     #[prost(bool, tag = "9")]
     pub is_update: bool,
 }
@@ -2988,6 +2991,10 @@ pub mod plugin_entry {
 pub struct PluginPage {
     #[prost(message, repeated, tag = "1")]
     pub entries: ::prost::alloc::vec::Vec<PluginEntry>,
+    /// The server has just started and still reads what it comes with: none of it
+    /// is in the list yet.
+    #[prost(bool, tag = "2")]
+    pub is_reading_included: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginLogLine {
@@ -3514,7 +3521,9 @@ impl PluginPackageFault {
         }
     }
 }
-/// What is in the way of a plugin that comes with the server.
+/// What is in the way of a package: of one that is announced
+/// (`InstallPlugin`), of one that was sent, or of one that comes with the server
+/// (`InstallIncludedPlugin`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum PluginConflict {
@@ -4527,7 +4536,8 @@ pub struct Status {
     /// Invalid: what is wrong with the package of a plugin.
     #[prost(enumeration = "PluginPackageFault", tag = "7")]
     pub plugin_package: i32,
-    /// Conflict: what is in the way of a plugin that comes with the server.
+    /// Conflict: what is in the way of a package, whether it is announced, was
+    /// sent or comes with the server.
     #[prost(enumeration = "PluginConflict", tag = "8")]
     pub plugin_conflict: i32,
 }

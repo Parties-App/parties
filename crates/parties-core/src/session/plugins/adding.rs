@@ -153,7 +153,7 @@ impl SessionHandle {
         sent: Arc<AtomicU64>,
     ) -> Result<String, AddPluginError> {
         let read = file.read();
-        let token = in_turn(|| self.announce_plugin(read)).await;
+        let token = in_turn(|| self.announce_plugin(read), is_another_on_its_way).await;
         let token = token.map_err(not_announced)?;
         // Asked after the announcement: whatever arrived before it is in the
         // list, and another package that is announced after it takes its place,
@@ -168,30 +168,37 @@ impl SessionHandle {
 
 /// Asks for the place a package has while it is on its way, once more a little
 /// later when another has it: that may be one that was stopped just now, of
-/// which the server hears on another stream than of this.
+/// which the server hears on another stream than of this. `waits` says whether an
+/// error is that.
 pub(super) async fn in_turn<T, Asked: Future<Output = Result<T, RequestError>>>(
     ask: impl Fn() -> Asked,
+    waits: fn(&RequestError) -> bool,
 ) -> Result<T, RequestError> {
     for _ in 1..PLUGIN_ANNOUNCE_TRIES {
         match ask().await {
-            Err(error) if is_another_on_its_way(&error) => sleep(PLUGIN_ANNOUNCE_AGAIN).await,
+            Err(error) if waits(&error) => sleep(PLUGIN_ANNOUNCE_AGAIN).await,
             answered => return answered,
         }
     }
     ask().await
 }
 
-fn is_another_on_its_way(error: &RequestError) -> bool {
+/// The server says in so many words that another package is on its way.
+pub(super) const fn is_said_to_wait(error: &RequestError) -> bool {
     use PluginConflict::AnotherOnItsWay;
     matches!(
         error,
-        // A server that says no more has nothing else in the way.
-        RequestError::Conflict { .. }
-            | RequestError::PluginConflict {
-                conflict: AnotherOnItsWay,
-                ..
-            }
+        RequestError::PluginConflict {
+            conflict: AnotherOnItsWay,
+            ..
+        }
     )
+}
+
+/// As [`is_said_to_wait`], of an announcement: a server that says no more has
+/// nothing else in the way.
+fn is_another_on_its_way(error: &RequestError) -> bool {
+    is_said_to_wait(error) || matches!(error, RequestError::Conflict { .. })
 }
 
 fn not_announced(error: RequestError) -> AddPluginError {

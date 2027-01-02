@@ -32,6 +32,9 @@ pub struct PluginList {
     /// What comes with the server and can be added: new plugins, and updates of
     /// those above. See [`PluginList::included`].
     pub included: Vec<PluginIncluded>,
+    /// The server has just started and still reads what it comes with: none of
+    /// it is in `included` yet, and a list a moment later may have it.
+    pub is_reading_included: bool,
     /// Larger than that of every list asked for before, by any handle of the
     /// session. Whoever gets two keeps the one with the larger number.
     pub number: u64,

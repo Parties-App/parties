@@ -21,8 +21,13 @@ pub enum SetTo {
 pub enum PackageFrom {
     /// In a file of this device.
     File(PathBuf),
-    /// It comes with the server: the id of the plugin.
-    Server(String),
+    /// It comes with the server.
+    Server {
+        /// The plugin.
+        id: String,
+        /// `--included`: no file is meant, also when one has this name.
+        is_certain: bool,
+    },
 }
 
 /// `plugins ...`
@@ -30,7 +35,7 @@ pub enum PackageFrom {
 pub enum PluginCommand {
     /// `plugins list`
     List,
-    /// `plugins install PACKAGE`
+    /// `plugins install PACKAGE [--included]`
     Install {
         /// The package.
         package: PackageFrom,

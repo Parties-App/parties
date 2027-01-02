@@ -296,14 +296,16 @@ sudo partiesctl --local --identity admin.key plugins install app.example.quiz
 Then it goes on as above, with `approve`. Nothing is installed or turned on
 before you do it. When a newer server comes with a newer version, `list` shows
 that one too, and the same command takes it. A name that ends in `.pplug` or has
-a slash in it is always a file; write `./app.example.quiz` for a file that is
-called like that.
+a slash in it is a file. When a file where you are is called like the id,
+`install` takes neither: write `./app.example.quiz` for the file, or
+`--included app.example.quiz` for the one that comes with the server.
 
 The folder is `/usr/share/parties-server/plugins` on Linux and
 `included-plugins` beside `parties-server.exe` on Windows, or the one you name as
 `included` under `[plugins]`. The downloads of the server have no plugins in them
 yet. The server reads the folder when it starts and only then: restart it after
-you put something there. What it leaves out and why is in its log, and
+you put something there. Right after a start `list` may say that it still reads
+it: then ask again in a moment. What it leaves out and why is in its log, and
 `parties-server check-config` says it too.
 
 **The sure way for a secret is a pipe.** What you paste or type after the

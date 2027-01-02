@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use parties_transport::ClientConfig;
 use tokio::runtime::Handle;
 
+use crate::limits::plugin_admin::INCLUDED_INSTALL_TIMEOUT;
 use crate::limits::{BULK_TIMEOUT, PART_TIME, REQUEST_TIMEOUT};
 use crate::query::QueryPolicy;
 use crate::reconnect::ReconnectPolicy;
@@ -23,6 +24,9 @@ pub struct EngineConfig {
     pub request_timeout: Duration,
     /// How long a bulk request may take.
     pub bulk_timeout: Duration,
+    /// How long the server may take to install a plugin it comes with, which
+    /// is a request that waits for its disk.
+    pub included_install_timeout: Duration,
     /// How long a part of a plugin may take, beside the time its length has
     /// ([`PART_SLOWEST_RATE`](crate::limits::PART_SLOWEST_RATE)).
     pub part_timeout: Duration,
@@ -58,6 +62,7 @@ impl Default for EngineConfig {
             reconnect: ReconnectPolicy::DEFAULT,
             request_timeout: REQUEST_TIMEOUT,
             bulk_timeout: BULK_TIMEOUT,
+            included_install_timeout: INCLUDED_INSTALL_TIMEOUT,
             part_timeout: PART_TIME,
             queries: QueryPolicy::DEFAULT,
             resolver: Resolver::system(),

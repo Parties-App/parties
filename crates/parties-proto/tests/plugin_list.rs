@@ -38,6 +38,14 @@ fn asked() -> ClientFrame {
     }
 }
 
+/// A page with these entries.
+fn of_entries(entries: Vec<PluginEntry>) -> PluginPage {
+    PluginPage {
+        entries,
+        ..PluginPage::default()
+    }
+}
+
 /// The approval is of the package that was listed, and of all it asks for.
 #[test]
 fn an_approval_is_made_of_what_was_listed() {
@@ -198,6 +206,8 @@ fn the_largest_list_passes_over_its_frames() {
     let all = PluginListing {
         plugins: (0..MAX_PLUGINS).map(largest).collect(),
         included: (0..MAX_PLUGINS_INCLUDED).map(largest_included).collect(),
+        // It comes in one of the frames, and holds for the whole.
+        is_reading_included: true,
     };
     let sent = page(all.clone());
     assert_eq!(sent.entries.len(), MAX_PLUGIN_PAGE_ENTRIES);
@@ -224,7 +234,8 @@ fn the_largest_list_passes_over_its_frames() {
 fn a_list_that_is_too_long_is_refused_while_it_comes() {
     let mut collector = BulkCollector::new(&asked()).expect("a bulk request");
     let entries = vec![PluginEntry::default(); MAX_PLUGIN_PAGE_ENTRIES + 1];
-    let frames = bulk::split(9, Payload::ListPlugins(PluginPage { entries })).expect("splits");
+    let page = of_entries(entries);
+    let frames = bulk::split(9, Payload::ListPlugins(page)).expect("splits");
     let refused = frames
         .into_iter()
         .find_map(|frame| collector.push(frame).err());
@@ -241,9 +252,7 @@ fn a_list_that_is_too_long_is_refused_while_it_comes() {
 fn kept(entries: Vec<PluginEntry>) -> Result<Vec<PluginEntry>, BulkError> {
     let mut collector = BulkCollector::new(&asked())?;
     for entry in entries {
-        let page = PluginPage {
-            entries: vec![entry],
-        };
+        let page = of_entries(vec![entry]);
         collector.push(Response {
             request_id: 9,
             status: None,
@@ -274,9 +283,7 @@ fn an_entry_with_too_much_in_it_is_not_kept() {
         let kept = kept(entries).expect("a list");
         // Of the first the id is left, and none of its settings.
         assert_eq!(kept.len(), 1 + page(vec![music.clone()]).entries.len());
-        let read = listed(PluginPage { entries: kept })
-            .expect("a list")
-            .plugins;
+        let read = listed(of_entries(kept)).expect("a list").plugins;
         assert!(read[0].info.reason.contains(why), "{}", read[0].info.reason);
         assert_eq!(read[1], music);
     }
@@ -372,23 +379,16 @@ fn a_list_keeps_settings_with_their_plugin() {
     let entries = page(vec![music.clone()]).entries;
     assert_eq!(entries.len(), 4);
     assert_eq!(
-        listed(PluginPage {
-            entries: entries.clone()
-        }),
+        listed(of_entries(entries.clone())),
         Ok(vec![music.clone()].into())
     );
     // Without its plugin a setting belongs to nobody.
-    let stray = PluginPage {
-        entries: entries[1..].to_vec(),
-    };
+    let stray = of_entries(entries[1..].to_vec());
     assert_eq!(listed(stray), Err(PluginError::Stray));
     // What a later version adds is passed over.
     let mut later = entries;
     later.insert(1, PluginEntry { kind: None });
-    assert_eq!(
-        listed(PluginPage { entries: later }),
-        Ok(vec![music.clone()].into())
-    );
+    assert_eq!(listed(of_entries(later)), Ok(vec![music.clone()].into()));
 
     let too_many = vec![music.clone(); MAX_PLUGINS + 1];
     assert!(matches!(
@@ -474,6 +474,7 @@ fn what_comes_with_the_server_is_listed_behind_the_plugins_when_it_breaks_no_rul
     let expected = PluginListing {
         plugins: vec![music.clone()],
         included: vec![quiz.clone()],
+        ..PluginListing::default()
     };
     for (number, break_a_rule) in breaks.into_iter().enumerate() {
         let mut odd = quiz.clone();
@@ -481,12 +482,13 @@ fn what_comes_with_the_server_is_listed_behind_the_plugins_when_it_breaks_no_rul
         let sent = page(PluginListing {
             plugins: vec![music.clone()],
             included: vec![odd, quiz.clone()],
+            ..PluginListing::default()
         });
         assert_eq!(listed(sent), Ok(expected.clone()), "{number}");
     }
     let too_many = PluginListing {
-        plugins: Vec::new(),
         included: vec![quiz; MAX_PLUGINS_INCLUDED + 1],
+        ..PluginListing::default()
     };
     assert!(matches!(
         listed(page(too_many)),
@@ -515,6 +517,7 @@ fn a_client_that_does_not_know_what_comes_with_a_server_passes_over_it() {
     let sent = page(PluginListing {
         plugins: vec![music.clone()],
         included: vec![fixtures::plugins::included_quiz()],
+        ..PluginListing::default()
     });
     let read = |entry: &PluginEntry| {
         let older = OlderEntry::decode(&entry.encode_to_vec()[..]).expect("an entry");
@@ -527,5 +530,5 @@ fn a_client_that_does_not_know_what_comes_with_a_server_passes_over_it() {
     };
     let entries: Vec<_> = sent.entries.iter().map(read).collect();
     assert_eq!(entries.last(), Some(&PluginEntry { kind: None }));
-    assert_eq!(listed(PluginPage { entries }), Ok(vec![music].into()));
+    assert_eq!(listed(of_entries(entries)), Ok(vec![music].into()));
 }

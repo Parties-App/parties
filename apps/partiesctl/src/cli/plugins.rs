@@ -27,11 +27,19 @@ fn plugin_id(text: &str) -> Result<String, String> {
 /// An id says nothing of a file: a file with such a name is taken when a slash
 /// stands before it. But `music.pplug` could be an id as well, and is what
 /// people call a package.
-fn package_from(named: PathBuf) -> PackageFrom {
+fn package_from(named: PathBuf, is_included: bool) -> Result<PackageFrom, String> {
     let id = named.to_str().and_then(PluginId::parse);
-    match id.filter(|id| !id.as_str().ends_with(".pplug")) {
-        Some(id) => PackageFrom::Server(id.to_string()),
-        None => PackageFrom::File(named),
+    let id = id.filter(|id| is_included || !id.as_str().ends_with(".pplug"));
+    match id {
+        Some(id) => Ok(PackageFrom::Server {
+            id: id.to_string(),
+            is_certain: is_included,
+        }),
+        None if is_included => Err(format!(
+            "--included takes the id of a plugin, and {} is none",
+            named.display()
+        )),
+        None => Ok(PackageFrom::File(named)),
     }
 }
 
@@ -51,10 +59,15 @@ pub(super) fn grammar() -> Grammar {
                     "package",
                     "A file that ends in .pplug, or the id of a plugin that comes with the \
                      server, as `plugins list` names it. What ends in .pplug or has a slash \
-                     in it is a file",
+                     in it is a file. An id that is the name of a file here too is refused: \
+                     write ./ID for the file, or --included",
                 )
                 .value_parser(clap::value_parser!(PathBuf)),
-            ),
+            )
+            .arg(switch(
+                "included",
+                "The plugin that comes with the server, also when a file here has its id as its name",
+            )),
         )
         .subcommand(
             leaf(
@@ -153,7 +166,7 @@ pub(super) fn command(name: &str, leaf: &ArgMatches) -> Result<PluginCommand, St
     Ok(match name {
         "list" => PluginCommand::List,
         "install" => PluginCommand::Install {
-            package: package_from(required(leaf, "package")?),
+            package: package_from(required(leaf, "package")?, is_set(leaf, "included"))?,
         },
         "approve" => PluginCommand::Approve {
             id: id()?,
@@ -238,6 +251,10 @@ mod tests {
         };
         let install = |package| PluginCommand::Install { package };
         let file = |path: &str| install(PackageFrom::File(PathBuf::from(path)));
+        let included = |id: &str, is_certain| {
+            let id = id.to_owned();
+            install(PackageFrom::Server { id, is_certain })
+        };
         for (args, command) in [
             ("list", PluginCommand::List),
             ("install music.pplug", file("music.pplug")),
@@ -246,7 +263,15 @@ mod tests {
             ("install Music", file("Music")),
             (
                 "install org.example.music",
-                install(PackageFrom::Server(id())),
+                included("org.example.music", false),
+            ),
+            (
+                "install org.example.music --included",
+                included("org.example.music", true),
+            ),
+            (
+                "install music.pplug --included",
+                included("music.pplug", true),
             ),
             ("approve org.example.music", approve(false)),
             ("approve org.example.music --yes", approve(true)),
@@ -272,6 +297,7 @@ mod tests {
     fn what_is_no_command_about_plugins_is_said_so() {
         for args in [
             "install",
+            "install ./org.example.music --included",
             "approve",
             "log",
             "end",

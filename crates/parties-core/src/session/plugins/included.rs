@@ -4,7 +4,7 @@
 use parties_proto::v2::{self, PluginConflict};
 
 use super::super::SessionHandle;
-use super::adding::in_turn;
+use super::adding::{in_turn, is_said_to_wait};
 use crate::error::RequestError;
 use crate::plugins::{AddPluginError, PluginFile};
 use crate::transfer::TransferError;
@@ -25,7 +25,7 @@ impl SessionHandle {
                 .map_or_else(Vec::new, |one| one.sha512.clone())
                 .into(),
         };
-        let error = match in_turn(|| self.request(request.clone())).await {
+        let error = match in_turn(|| self.request(request.clone()), is_said_to_wait).await {
             Ok(()) => return Ok(()),
             Err(error) => not_installed(error),
         };
@@ -44,17 +44,22 @@ fn not_installed(error: RequestError) -> AddPluginError {
             PluginConflict::PackageChanged => AddPluginError::FileChanged,
             PluginConflict::PartyChanged => AddPluginError::PartyChanged,
             PluginConflict::StillRemoving => AddPluginError::StillRemoving,
-            PluginConflict::AnotherOnItsWay | PluginConflict::Unspecified => {
-                AddPluginError::AnotherOnItsWay
-            }
+            PluginConflict::AnotherOnItsWay => AddPluginError::AnotherOnItsWay,
+            PluginConflict::Unspecified => unknown(error),
         },
-        RequestError::Conflict { .. } => AddPluginError::AnotherOnItsWay,
+        // Every server that knows the request says what is in the way. This one
+        // is newer, and what it says has no word here: nobody is told another.
+        RequestError::Conflict { .. } => unknown(error),
         // The server does not come with it any more.
         RequestError::NotFound { .. } => AddPluginError::FileChanged,
         // It may be installed for all that.
         RequestError::TimedOut => TransferError::TimedOut.into(),
         other => super::refused(other).into(),
     }
+}
+
+const fn unknown(error: RequestError) -> AddPluginError {
+    AddPluginError::Failed(TransferError::Refused(error))
 }
 
 #[cfg(test)]
@@ -70,7 +75,10 @@ mod tests {
             message: message(),
         };
         let not_found = RequestError::NotFound { message: message() };
-        for (refused, expected) in [
+        let internal = || RequestError::Internal { message: message() };
+        let unknown = || RequestError::Conflict { message: message() };
+        let refused = |error| AddPluginError::Failed(TransferError::Refused(error));
+        for (error, expected) in [
             (
                 conflict(PluginConflict::AnotherOnItsWay),
                 AddPluginError::AnotherOnItsWay,
@@ -98,14 +106,14 @@ mod tests {
                 RequestError::TimedOut,
                 AddPluginError::Failed(TransferError::TimedOut),
             ),
+            (internal(), refused(internal())),
+            (unknown(), refused(unknown())),
             (
-                RequestError::Internal { message: message() },
-                AddPluginError::Failed(TransferError::Refused(RequestError::Internal {
-                    message: message(),
-                })),
+                conflict(PluginConflict::Unspecified),
+                refused(conflict(PluginConflict::Unspecified)),
             ),
         ] {
-            assert_eq!(not_installed(refused), expected);
+            assert_eq!(not_installed(error), expected);
         }
     }
 }

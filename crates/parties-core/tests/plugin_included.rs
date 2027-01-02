@@ -11,7 +11,8 @@ use core::time::Duration;
 use std::sync::{Arc, Mutex};
 
 use parties_core::{
-    AddPluginError, AddStep, InstalledPlugin, PluginFile, PluginList, SessionHandle,
+    AddPluginError, AddStep, EngineConfig, InstalledPlugin, PluginFile, PluginList, RequestError,
+    SessionHandle, TransferError,
 };
 use parties_proto::bulk;
 use parties_proto::bytes::Bytes;
@@ -23,7 +24,7 @@ use parties_proto::v2::{self, PluginConflict, PluginState, Status, StatusCode};
 use playing::MUSIC;
 use plugin_owner::{Party, quiet};
 use support::real::RealServer;
-use support::{Client, Peer, TestServer, snapshot, soon, wait_for};
+use support::{Client, Peer, TestServer, config, snapshot, soon, wait_for};
 
 /// The list, once the server has read what it comes with.
 async fn offered(owner: &SessionHandle) -> PluginList {
@@ -138,7 +139,7 @@ struct Scripted {
 }
 
 /// What the party has: nothing, or the plugin with this hash.
-fn has(sha512: Option<[u8; 64]>) -> Payload {
+fn has(sha512: Option<[u8; 64]>) -> PluginListing {
     let plugins = sha512.map(|sha512| ListedPlugin {
         info: v2::PluginInfo {
             id: MUSIC.to_owned(),
@@ -148,16 +149,20 @@ fn has(sha512: Option<[u8; 64]>) -> Payload {
         },
         settings: Vec::new(),
     });
-    Payload::ListPlugins(page(PluginListing {
+    PluginListing {
         plugins: plugins.into_iter().collect(),
-        included: Vec::new(),
-    }))
+        ..PluginListing::default()
+    }
 }
 
 impl Scripted {
     async fn new(installed: Option<[u8; 64]>) -> Self {
+        Self::with_config(installed, config()).await
+    }
+
+    async fn with_config(installed: Option<[u8; 64]>, config: EngineConfig) -> Self {
         let mut server = TestServer::start(1, snapshot("Night Shift"));
-        let client = Client::new(9);
+        let client = Client::with_config(9, config);
         let session = client.join(&server).await;
         let peer = server.peer().await;
         let handle = client.engine.session(session).expect("the session");
@@ -193,8 +198,13 @@ impl Scripted {
 
     /// The engine asks for the list, and the party has this.
     async fn lists(&mut self, sha512: Option<[u8; 64]>) {
+        self.answers_the_list(has(sha512)).await;
+    }
+
+    async fn answers_the_list(&mut self, listing: PluginListing) {
         let mut stream = self.peer.bulk().await;
-        let frames = bulk::split(stream.request.request_id, has(sha512)).expect("splits");
+        let listing = Payload::ListPlugins(page(listing));
+        let frames = bulk::split(stream.request.request_id, listing).expect("splits");
         stream.send(&frames).await;
         stream.finish();
     }
@@ -249,24 +259,97 @@ async fn one_that_has_to_wait_for_its_turn_is_asked_for_again() {
     s.server.shutdown().await;
 }
 
-/// It is not waited for without an end, also for a reason of a newer server.
+/// It is not waited for without an end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_that_never_has_its_turn_says_so() {
-    for status in [PluginConflict::AnotherOnItsWay.into(), 99] {
+    let mut s = Scripted::new(None).await;
+    let adding = s.add();
+    s.lists(None).await;
+    let answers = async {
+        loop {
+            let (id, _) = s.asked().await;
+            let status = conflict(PluginConflict::AnotherOnItsWay.into());
+            s.peer.status(id, status).await;
+        }
+    };
+    let ended = tokio::select! {
+        ended = soon(adding) => ended.expect("no panic"),
+        () = answers => unreachable!("it never ends"),
+    };
+    assert_eq!(ended, Err(AddPluginError::AnotherOnItsWay));
+}
+
+/// Nobody is told a cause that is not the cause, and nothing says that waiting
+/// would help.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reason_of_a_newer_server_is_not_taken_for_another_package_on_its_way() {
+    for unknown in [PluginConflict::Unspecified.into(), 99] {
         let mut s = Scripted::new(None).await;
         let adding = s.add();
         s.lists(None).await;
-        let answers = async {
-            loop {
-                let (id, _) = s.asked().await;
-                s.peer.status(id, conflict(status)).await;
-            }
+        let (id, _) = s.asked().await;
+        s.peer.status(id, conflict(unknown)).await;
+        nothing_was_asked(&mut s).await;
+        let ended = soon(adding).await.expect("no panic");
+        let Err(AddPluginError::Failed(TransferError::Refused(refusal))) = ended else {
+            panic!("not what the server said: {ended:?}");
         };
-        let ended = tokio::select! {
-            ended = soon(adding) => ended.expect("no panic"),
-            () = answers => unreachable!("it never ends"),
-        };
-        assert_eq!(ended, Err(AddPluginError::AnotherOnItsWay));
+        assert!(matches!(refusal, RequestError::Conflict { .. }));
+    }
+}
+
+/// The disk of the server may need long for it, and no other request gets that
+/// time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_server_may_take_longer_to_install_one_than_to_answer_another_request() {
+    let quick = Duration::from_millis(200);
+    let mut s = Scripted::with_config(
+        None,
+        EngineConfig {
+            request_timeout: quick,
+            included_install_timeout: 10 * quick,
+            ..config()
+        },
+    )
+    .await;
+    let adding = s.add();
+    s.lists(None).await;
+    let (id, _) = s.asked().await;
+    let other = v2::EnablePlugin {
+        plugin_id: MUSIC.to_owned(),
+        enabled: false,
+    };
+    // It is asked later and given up first.
+    let other = soon(s.handle.request(other)).await;
+    assert_eq!(other, Err(RequestError::TimedOut));
+    assert!(!adding.is_finished(), "its time is not over");
+    s.peer.request().await;
+    s.peer.ok(id, None).await;
+    s.approves().await;
+    assert_eq!(soon(adding).await.expect("no panic"), Ok(()));
+
+    let adding = s.add();
+    s.lists(None).await;
+    s.asked().await;
+    let ended = soon(adding).await.expect("no panic");
+    let timed_out = AddPluginError::Failed(TransferError::TimedOut);
+    assert_eq!(ended, Err(timed_out), "and it has an end");
+}
+
+/// Whoever shows the list can say that more may come.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_list_says_that_the_server_still_reads_what_it_comes_with() {
+    let mut s = Scripted::new(None).await;
+    for is_reading_included in [true, false] {
+        let handle = s.handle.clone();
+        let list = tokio::spawn(async move { handle.list_plugins("en").await });
+        s.answers_the_list(PluginListing {
+            is_reading_included,
+            ..PluginListing::default()
+        })
+        .await;
+        let list = soon(list).await.expect("no panic").expect("a list");
+        assert_eq!(list.is_reading_included, is_reading_included);
     }
 }
 
@@ -325,8 +408,9 @@ async fn a_call_nobody_waits_for_any_more_asks_for_nothing() {
     adding.abort();
     assert!(adding.await.expect_err("stopped").is_cancelled());
     let id = stream.request.request_id;
+    let listing = Payload::ListPlugins(page(has(None)));
     stream
-        .send(&bulk::split(id, has(None)).expect("splits"))
+        .send(&bulk::split(id, listing).expect("splits"))
         .await;
     stream.finish();
     nothing_was_asked(&mut s).await;

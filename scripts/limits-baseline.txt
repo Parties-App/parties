@@ -24,8 +24,8 @@
 729 0 apps/parties-serverd/src/private_file.rs
 0 1 apps/parties-serverd/src/serve.rs
 739 0 apps/parties-serverd/src/service/mod.rs
-746 1 apps/parties-serverd/tests/local_process.rs
-714 1 apps/parties-serverd/tests/process.rs
+743 1 apps/parties-serverd/tests/local_process.rs
+704 1 apps/parties-serverd/tests/process.rs
 649 0 apps/parties-setup/src/install.rs
 1609 7 apps/partiesctl/src/cli.rs
 0 2 apps/partiesctl/src/connect.rs
@@ -189,7 +189,7 @@
 973 0 crates/parties-ui/src/fixtures/core.rs
 835 0 crates/parties-ui/src/fixtures/core/admin.rs
 911 0 crates/parties-ui/src/fixtures/mod.rs
-2575 0 crates/parties-ui/src/live/driver.rs
+2561 0 crates/parties-ui/src/live/driver.rs
 711 0 crates/parties-ui/src/live/lists.rs
 921 0 crates/parties-ui/src/live/mod.rs
 1053 0 crates/parties-ui/src/live/project/diagnostics_tests.rs

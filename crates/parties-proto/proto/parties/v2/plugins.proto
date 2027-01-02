@@ -498,7 +498,9 @@ enum PluginPackageFault {
   PLUGIN_PACKAGE_FAULT_OLDER = 5;
 }
 
-// What is in the way of a plugin that comes with the server.
+// What is in the way of a package: of one that is announced
+// (`InstallPlugin`), of one that was sent, or of one that comes with the server
+// (`InstallIncludedPlugin`).
 enum PluginConflict {
   PLUGIN_CONFLICT_UNSPECIFIED = 0;
   // Another package is on its way, or is being put in its place.
@@ -622,7 +624,9 @@ message PluginSetting {
 }
 
 // A plugin that comes with the server and can be added with
-// `InstallIncludedPlugin`. One whose very package is installed is not listed.
+// `InstallIncludedPlugin`. One whose very package is installed is listed only
+// when the server lost that package or cannot read it: then it brings it back,
+// and has the same hash as the plugin in the list.
 message PluginIncluded {
   string id = 1;
   string version = 2;
@@ -637,7 +641,8 @@ message PluginIncluded {
   // What it asks for. What is `approved` the owner approved for the package
   // that is installed.
   repeated PluginAbility abilities = 8;
-  // The party has the plugin, with another package, which this one replaces.
+  // The party has the plugin, and this package takes the place of what it has.
+  // With the same hash as that it is no update, but installs it again.
   bool is_update = 9;
 }
 
@@ -656,6 +661,9 @@ message PluginEntry {
 // behind all of them what comes with the server, in the order of the ids.
 message PluginPage {
   repeated PluginEntry entries = 1;
+  // The server has just started and still reads what it comes with: none of it
+  // is in the list yet.
+  bool is_reading_included = 2;
 }
 
 // ---------------------------------------------------------------------------

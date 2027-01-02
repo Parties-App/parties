@@ -367,7 +367,13 @@ pub fn plugin_page() -> BoxedStrategy<response::Payload> {
         setting().prop_map(plugin_entry::Kind::Setting),
         included().prop_map(plugin_entry::Kind::Included),
     ]);
-    vec(kind.prop_map(|kind| PluginEntry { kind }), 0..12)
-        .prop_map(|entries| response::Payload::ListPlugins(PluginPage { entries }))
+    let entries = vec(kind.prop_map(|kind| PluginEntry { kind }), 0..12);
+    (entries, any::<bool>())
+        .prop_map(|(entries, is_reading_included)| {
+            response::Payload::ListPlugins(PluginPage {
+                entries,
+                is_reading_included,
+            })
+        })
         .boxed()
 }

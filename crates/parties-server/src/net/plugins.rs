@@ -275,8 +275,9 @@ pub(super) fn run(shared: &Arc<Shared>, opened: Opened) -> RunningPlugins {
     }
 }
 
-/// Reads what is installed, and then what comes with the server beside trying
-/// again to write what could not be written.
+/// Reads what is installed, and then what comes with the server: somebody may
+/// wait for that. Counting files can take long and comes last, and beside both
+/// is tried again to write what could not be written.
 async fn read_all(
     world: mpsc::Sender<Command>,
     store: PluginStore,
@@ -284,26 +285,32 @@ async fn read_all(
     included: Option<IncludedFolder>,
     mended_after: Duration,
 ) {
-    let lacking = match to_read {
+    let (plugins, lacking) = match to_read {
         Some(to_read) => read_packages(&world, &store, to_read).await,
-        None => Vec::new(),
+        None => Default::default(),
     };
-    let including = async {
+    let reading = async {
         if let Some(folder) = included {
             included::read(&world, folder).await;
         }
+        for plugin in plugins {
+            count_files(&world, &store, plugin).await;
+        }
     };
-    tokio::join!(mend(world.clone(), store, lacking, mended_after), including);
+    tokio::join!(
+        mend(world.clone(), store.clone(), lacking, mended_after),
+        reading
+    );
 }
 
 /// Reads the packages of the installed plugins, one after the other, and
-/// tells the world. Ends early when the world does. Gives those whose parts
-/// could not be written.
+/// tells the world. Ends early when the world does. Gives all of them, and
+/// those whose parts could not be written.
 async fn read_packages(
     world: &mpsc::Sender<Command>,
     store: &PluginStore,
     to_read: ToRead,
-) -> Vec<Lacking> {
+) -> (Vec<PluginId>, Vec<Lacking>) {
     let ToRead {
         installed,
         gone,
@@ -324,7 +331,7 @@ async fn read_packages(
     let plugins: Vec<_> = installed.iter().map(|(plugin, _)| plugin.clone()).collect();
     for (plugin, sha512) in installed {
         if world.is_closed() {
-            return Vec::new();
+            return Default::default();
         }
         let (store, id) = (store.clone(), plugin.clone());
         match on_disk(move || store.read_installed(&id, &sha512)).await {
@@ -357,11 +364,7 @@ async fn read_packages(
     let act: HostAction = Box::new(move |world, now| world.serve_plugins(packages, &gone, now));
     // A world that has ended needs no plugins.
     let _ = world.send(Command::Host { act }).await;
-    // Nobody waits for this, and a disk can take its time.
-    for plugin in plugins {
-        count_files(world, store, plugin).await;
-    }
-    lacking
+    (plugins, lacking)
 }
 
 /// Counts the files of a plugin and tells the world.
@@ -524,3 +527,6 @@ async fn install(
     drop(ticket);
     installed
 }
+
+#[cfg(test)]
+mod tests;

@@ -16,6 +16,7 @@
 //! SQLite in WAL mode with `synchronous = NORMAL` loses no transaction to a
 //! process that dies, only to a machine that does.
 
+mod environment;
 mod ports;
 
 use core::net::SocketAddr;
@@ -33,22 +34,11 @@ use parties_transport::handshake::client::{
 };
 use parties_transport::{ClientConfig, ClientEndpoint, ClientSession, Refusal, ServerTrust};
 
+use environment::SERVER_VARIABLES;
 use ports::{free_tcp_port, free_udp_port};
 
 /// The longest a process may take to start, answer or stop.
 const PROCESS_STEP: Duration = Duration::from_secs(30);
-
-/// The variables the server reads; the test's own environment must not
-/// change what it does.
-const ENVIRONMENT: [&str; 7] = [
-    "PARTIES_PORT",
-    "PARTIES_PUBLIC_ADDRESS",
-    "PARTIES_PUBLIC_PORT",
-    "PARTIES_DATA_DIR",
-    "PARTIES_OWNER_KEY",
-    "PARTIES_LOG_LEVEL",
-    "PARTIES_METRICS_LISTEN",
-];
 
 struct TempDir(PathBuf);
 
@@ -117,7 +107,7 @@ fn command(args: &[&str], config: &Path) -> Command {
 fn bare_command(args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_parties-server"));
     command.args(args).stdin(Stdio::null());
-    for name in ENVIRONMENT {
+    for name in SERVER_VARIABLES {
         command.env_remove(name);
     }
     #[cfg(windows)]

@@ -214,7 +214,8 @@ message Status {
   PluginSettingRefusal plugin_setting = 6;
   // Invalid: what is wrong with the package of a plugin.
   PluginPackageFault plugin_package = 7;
-  // Conflict: what is in the way of a plugin that comes with the server.
+  // Conflict: what is in the way of a package, whether it is announced, was
+  // sent or comes with the server.
   PluginConflict plugin_conflict = 8;
 }
 

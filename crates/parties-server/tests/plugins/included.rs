@@ -2,6 +2,7 @@
 //! they add is a plugin like one whose file was sent.
 
 use parties_perm::Permissions;
+use parties_plugin_api::manifest::PluginId;
 use parties_proto::limits::MAX_PLUGINS;
 use parties_proto::plugins::PluginListing;
 use parties_proto::v2::{self, PluginConflict, PluginState, StatusCode, client_frame::Body};
@@ -44,7 +45,9 @@ fn what_comes_with_the_server_is_offered_and_not_installed() {
     let friend = h.join(2, "Friend");
     let before = (h.durable().clone(), h.audit_len());
     h.comes_with(&[music("1.0.0")]);
-    let PluginListing { plugins, included } = h.plugin_listing(owner);
+    let PluginListing {
+        plugins, included, ..
+    } = h.plugin_listing(owner);
     assert!(plugins.is_empty());
     assert_eq!((h.durable(), h.audit_len()), (&before.0, before.1));
     let list = Body::ListPlugins(v2::ListPlugins::default());
@@ -274,28 +277,41 @@ fn nobody_is_answered_whose_connection_is_gone() {
 #[test]
 fn until_the_folder_is_read_nothing_of_it_is_offered() {
     let (mut h, owner) = Harness::open();
+    assert!(!h.plugin_listing(owner).is_reading_included);
     h.world.read_included_plugins();
-    assert!(offered(&mut h, owner).is_empty());
+    let listing = h.plugin_listing(owner);
+    assert!(listing.is_reading_included, "more may come");
+    assert!(listing.included.is_empty());
     let add = h.add_included(&music("1.0.0"));
     h.refused_whole(owner, add.clone(), StatusCode::FailedPrecondition);
     h.comes_with(&[music("1.0.0")]);
+    assert!(!h.plugin_listing(owner).is_reading_included);
     assert_eq!(offered(&mut h, owner), new("1.0.0"));
     h.ok(owner, add);
 }
 
-/// Nobody else could bring the package back that the server lost.
+/// Nobody else could bring the package back that the server lost or cannot
+/// read.
 #[test]
-fn a_package_the_server_lost_is_offered_again_although_it_is_installed() {
-    let (mut h, owner) = Harness::open();
-    h.comes_with(&[music("1.0.0")]);
-    h.ok(owner, h.add_included(&music("1.0.0")));
-    assert!(offered(&mut h, owner).is_empty());
-    h.plugins.packages.clear();
-    let mut h = h.restart();
-    let owner = h.join(OWNER_SEED, "Owner");
-    assert_eq!(state(&mut h, owner), PluginState::InstallAgain);
-    assert_eq!(offered(&mut h, owner), update("1.0.0"));
-    h.ok(owner, h.add_included(&music("1.0.0")));
-    assert!(offered(&mut h, owner).is_empty());
-    h.check();
+fn a_package_the_server_has_no_more_is_offered_again_although_it_is_installed() {
+    for lost in [PluginState::InstallAgain, PluginState::Unreadable] {
+        let (mut h, owner) = Harness::open();
+        h.comes_with(&[music("1.0.0")]);
+        h.ok(owner, h.add_included(&music("1.0.0")));
+        assert!(offered(&mut h, owner).is_empty());
+        if lost == PluginState::Unreadable {
+            let id = PluginId::parse(MUSIC).expect("an id");
+            h.plugins.unreadable.insert(id);
+        } else {
+            h.plugins.packages.clear();
+        }
+        let mut h = h.restart();
+        let owner = h.join(OWNER_SEED, "Owner");
+        assert_eq!(state(&mut h, owner), lost);
+        assert_eq!(offered(&mut h, owner), update("1.0.0"));
+        h.ok(owner, h.add_included(&music("1.0.0")));
+        assert_eq!(state(&mut h, owner), PluginState::NeedsApproval);
+        assert!(offered(&mut h, owner).is_empty());
+        h.check();
+    }
 }

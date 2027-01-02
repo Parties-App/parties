@@ -1,7 +1,11 @@
 use std::fs::OpenOptions;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use parties_testkit::TestPlugin;
+use tracing::field::{Field, Visit};
+use tracing::span::{Attributes, Id, Record};
+use tracing::{Event, Level, Metadata, Subscriber};
 
 use super::*;
 
@@ -32,6 +36,51 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The warnings of one thread: what each says beside its words.
+#[derive(Clone, Default)]
+struct Warnings(Arc<Mutex<Vec<String>>>);
+
+impl Warnings {
+    /// Of what `read` says, which runs on this thread.
+    async fn of<T>(read: impl Future<Output = T>) -> (T, Vec<String>) {
+        let warnings = Self::default();
+        let listening = tracing::subscriber::set_default(warnings.clone());
+        let done = read.await;
+        drop(listening);
+        let said = warnings.0.lock().expect("the warnings").clone();
+        (done, said)
+    }
+}
+
+impl Subscriber for Warnings {
+    fn enabled(&self, about: &Metadata<'_>) -> bool {
+        *about.level() == Level::WARN
+    }
+    fn event(&self, event: &Event<'_>) {
+        let mut said = Said(String::new());
+        event.record(&mut said);
+        self.0.lock().expect("the warnings").push(said.0);
+    }
+    fn new_span(&self, _: &Attributes<'_>) -> Id {
+        Id::from_u64(1)
+    }
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+    fn enter(&self, _: &Id) {}
+    fn exit(&self, _: &Id) {}
+}
+
+/// The values of a line of the log, without its words.
+struct Said(String);
+
+impl Visit for Said {
+    fn record_debug(&mut self, field: &Field, value: &dyn core::fmt::Debug) {
+        if field.name() != "message" {
+            self.0 += &format!("{field}={value:?} ");
+        }
     }
 }
 
@@ -186,6 +235,53 @@ fn a_folder_that_cannot_be_read_says_so() {
     assert_eq!(missing.kind(), ErrorKind::NotFound);
     let file = folder.put("file", b"");
     look_into(&file).expect_err("no folder");
+}
+
+/// Whoever put a file there finds out from the log why it is not offered.
+#[tokio::test]
+async fn each_file_that_is_left_out_has_its_line_in_the_log() {
+    let (world, _commands) = mpsc::channel(1);
+    let folder = Folder::new();
+    folder.put("broken.pplug", b"PK");
+    folder.put("good.pplug", &plugin("org.example.a", "1.1.0"));
+    folder.put("old.pplug", &plugin("org.example.a", "1.0.0"));
+    let included = IncludedFolder {
+        dir: folder.0.clone(),
+        is_named: false,
+    };
+    let (found, warnings) = Warnings::of(found_in(&world, &included)).await;
+    assert_eq!(found.expect("the folder").plugins.len(), 1);
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    for (warning, file) in warnings.iter().zip(["broken.pplug", "old.pplug"]) {
+        assert!(warning.contains(file), "{warning}");
+    }
+    assert!(warnings[1].contains("good.pplug"), "why: {}", warnings[1]);
+
+    for number in 0..MAX_PLUGINS_INCLUDED {
+        folder.put(&format!("a{number:02}.pplug"), b"PK");
+    }
+    let (_, warnings) = Warnings::of(found_in(&world, &included)).await;
+    assert_eq!(warnings.len(), MAX_PLUGINS_INCLUDED + 1);
+    let last = warnings.last().expect("there is more");
+    assert!(last.contains("dir="), "{last}");
+}
+
+/// Most servers come with none, and that is not worth a word unless somebody
+/// named the folder.
+#[tokio::test]
+async fn a_folder_that_is_not_there_is_told_when_somebody_named_it() {
+    let (world, _commands) = mpsc::channel(1);
+    let folder = Folder::new();
+    for is_named in [false, true] {
+        let included = IncludedFolder {
+            dir: folder.0.join("nowhere"),
+            is_named,
+        };
+        let (found, warnings) = Warnings::of(found_in(&world, &included)).await;
+        assert!(found.is_none());
+        assert_eq!(warnings.len(), usize::from(is_named), "{warnings:?}");
+        assert!(warnings.iter().all(|warning| warning.contains("nowhere")));
+    }
 }
 
 /// Only the very bytes that were offered are taken.

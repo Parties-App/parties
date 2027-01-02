@@ -78,6 +78,7 @@ impl SessionHandle {
             return Ok(PluginList {
                 plugins: listing.plugins,
                 included: listing.included,
+                is_reading_included: listing.is_reading_included,
                 number: *last,
             });
         }

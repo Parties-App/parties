@@ -39,6 +39,7 @@ pub fn all() -> Seeds {
             response::Payload::ListPlugins(plugins::page(PluginListing {
                 plugins: vec![fixtures::plugins::listed_music()],
                 included: vec![fixtures::plugins::included_quiz()],
+                is_reading_included: true,
             })),
         ),
     ];

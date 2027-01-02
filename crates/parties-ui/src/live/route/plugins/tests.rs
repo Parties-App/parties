@@ -118,6 +118,7 @@ impl Page {
         let list = result.map(|plugins| PluginList {
             plugins,
             included: Vec::new(),
+            is_reading_included: false,
             number: 1,
         });
         self.done(ask.session, PluginDone::Listed(whom, list));

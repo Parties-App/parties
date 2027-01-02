@@ -163,7 +163,7 @@ page!(BanPage, ListBans, bans: crate::v2::Ban, reached_end; former_members);
 page!(JoinCodePage, ListJoinCodes, join_codes: crate::v2::JoinCode, reached_end; former_members);
 page!(AuditPage, FetchAuditLog, entries: crate::v2::AuditEntry, reached_end; former_members);
 page!(ReportPage, ListReports, reports: crate::v2::Report, reached_end; former_members);
-page!(PluginPage, ListPlugins, entries: crate::v2::PluginEntry);
+page!(PluginPage, ListPlugins, entries: crate::v2::PluginEntry, is_reading_included);
 page!(PicturePage, FetchPicture, parts: PicturePart);
 
 impl Page for TrackPreviewPage {

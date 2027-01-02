@@ -1114,6 +1114,7 @@ message parties.v2.PluginMoment
 
 message parties.v2.PluginPage
   1 entries: repeated message parties.v2.PluginEntry
+  2 is_reading_included: bool
 
 message parties.v2.PluginPart
   1 sha512: bytes

@@ -48,6 +48,12 @@ impl World {
         }
     }
 
+    /// Whoever asks for the list is told that more may come.
+    pub(crate) fn is_reading_included(&self) -> bool {
+        let desk = self.plugins.as_ref();
+        desk.is_some_and(|desk| desk.included.is_reading)
+    }
+
     /// Those the owner can add now, as `ListPlugins` has them.
     pub(super) fn included_listed(&self, language: &str) -> Vec<v2::PluginIncluded> {
         let all = self.plugins.iter();

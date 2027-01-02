@@ -44,6 +44,7 @@ fn page_of(sources: &Sources, plugins: Vec<ListedPlugin>) -> PartyPlugins {
     let list = PluginList {
         plugins,
         included: Vec::new(),
+        is_reading_included: false,
         number: 1,
     };
     held.listed(SessionKey(1), number, Some(list), NOW);

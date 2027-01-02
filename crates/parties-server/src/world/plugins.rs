@@ -549,6 +549,7 @@ impl World {
         Ok(Payload::ListPlugins(plugins::page(PluginListing {
             plugins: listed.collect(),
             included: self.included_listed(&request.language),
+            is_reading_included: self.is_reading_included(),
         })))
     }
 }

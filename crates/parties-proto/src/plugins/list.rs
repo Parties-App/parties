@@ -67,13 +67,16 @@ pub struct PluginListing {
     pub plugins: Vec<ListedPlugin>,
     /// What comes with the server and can be added.
     pub included: Vec<PluginIncluded>,
+    /// The server has just started and still reads what it comes with: none of
+    /// it is in `included` yet.
+    pub is_reading_included: bool,
 }
 
 impl From<Vec<ListedPlugin>> for PluginListing {
     fn from(plugins: Vec<ListedPlugin>) -> Self {
         Self {
             plugins,
-            included: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -81,7 +84,11 @@ impl From<Vec<ListedPlugin>> for PluginListing {
 /// The page of `ListPlugins` for these plugins.
 #[must_use]
 pub fn page(listing: impl Into<PluginListing>) -> PluginPage {
-    let PluginListing { plugins, included } = listing.into();
+    let PluginListing {
+        plugins,
+        included,
+        is_reading_included,
+    } = listing.into();
     let entries = plugins.into_iter().flat_map(|plugin| {
         let settings = plugin.settings.into_iter().map(Kind::Setting);
         core::iter::once(Kind::Plugin(plugin.info)).chain(settings)
@@ -91,6 +98,7 @@ pub fn page(listing: impl Into<PluginListing>) -> PluginPage {
             .chain(included.into_iter().map(Kind::Included))
             .map(|kind| PluginEntry { kind: Some(kind) })
             .collect(),
+        is_reading_included,
     }
 }
 
@@ -105,10 +113,14 @@ pub fn page(listing: impl Into<PluginListing>) -> PluginPage {
 /// every plugin, or all of it takes more than [`MAX_PLUGIN_LIST_MEMORY`].
 pub fn listed(page: PluginPage) -> Result<PluginListing, PluginError> {
     let mut reader = ListReader::default();
+    let is_reading_included = page.is_reading_included;
     page.entries
         .into_iter()
         .try_for_each(|entry| reader.push(entry))?;
-    Ok(reader.finish())
+    Ok(PluginListing {
+        is_reading_included,
+        ..reader.finish()
+    })
 }
 
 /// Reads the entries of a list as they come. Each is checked before the next
@@ -162,6 +174,7 @@ impl ListReader {
         PluginListing {
             plugins: self.plugins,
             included: self.included,
+            is_reading_included: false,
         }
     }
 

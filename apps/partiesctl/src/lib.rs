@@ -254,6 +254,18 @@ fn secrets(
         }) => {
             secrets.package = Some(read_package(file)?);
         }
+        Command::Plugins(PluginCommand::Install {
+            package:
+                PackageFrom::Server {
+                    id,
+                    is_certain: false,
+                },
+        }) if Path::new(id).is_file() => {
+            return Err(usage(format!(
+                "{id} is a file here and the id of a plugin: write ./{id} for the file, or \
+                 --included {id} for the plugin that comes with the server"
+            )));
+        }
         // Said before anything is sent, not after the picture came.
         Command::PictureShow { out: Some(path) } if path.exists() => {
             return Err(usage(format!(

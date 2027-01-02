@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use parties_proto::limits::MAX_PLUGINS_INCLUDED;
 use parties_serverd::cli::describe;
 use parties_serverd::config::{self, Config};
 use parties_serverd::data_dir::DataDir;
@@ -81,6 +82,19 @@ fn what_is_found_is_said_with_what_is_left_out_and_why() {
     assert!(lines[2].contains("left out") && lines[2].contains("broken.pplug"));
     assert!(lines[3].contains("quiz-old.pplug") && lines[3].contains("same plugin"));
     assert_eq!(lines.len(), 4);
+}
+
+#[test]
+fn that_there_is_more_than_is_read_is_said() {
+    let folder = Folder::new("more");
+    for number in 0..MAX_PLUGINS_INCLUDED {
+        folder.put(&format!("{number:02}.pplug"), b"no package");
+    }
+    let more = "there is more in the folder";
+    assert!(!said(&naming(&folder.0)).contains(more));
+    folder.put("more.pplug", b"no package");
+    let said = said(&naming(&folder.0));
+    assert!(said.contains(more), "{said}");
 }
 
 #[test]

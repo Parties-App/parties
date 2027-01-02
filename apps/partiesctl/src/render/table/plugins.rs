@@ -15,6 +15,9 @@ use crate::text::{duration, time, visible};
 const INCLUDED: &str =
     "\nThese come with the server. `plugins install ID` adds one, or updates it:\n";
 
+const READING: &str = "\nThe server has just started and still reads the plugins it comes with: \
+                       list them again in a moment.\n";
+
 const HEADERS: [&str; 5] = ["ID", "NAME", "VERSION", "ON", "STATE"];
 
 pub(super) fn output(names: &Names, output: &PluginOutput) -> String {
@@ -75,6 +78,9 @@ fn list(names: &Names, listing: &PluginListing) -> String {
     for included in &listing.included {
         text.push('\n');
         text.push_str(&one_included(included));
+    }
+    if listing.is_reading_included {
+        text.push_str(READING);
     }
     text
 }
@@ -274,6 +280,19 @@ mod tests {
         ] {
             assert!(shown.contains(part), "{shown}");
         }
+        let mut lines = shown.lines();
+        let update = lines.find(|line| line.starts_with("is an update"));
+        assert!(update.is_some_and(|line| line.ends_with("yes")), "{shown}");
+    }
+
+    /// Nothing is there yet, and that does not mean that nothing comes.
+    #[test]
+    fn a_server_that_still_reads_what_it_comes_with_is_not_shown_as_one_without() {
+        let mut listing = PluginListing::default();
+        let shown = |listing| super::output(&Names::default(), &PluginOutput::List(listing));
+        assert!(!shown(listing.clone()).contains("in a moment"));
+        listing.is_reading_included = true;
+        assert!(shown(listing).contains("in a moment"));
     }
 
     /// The line of an activity is the plugin's as well.

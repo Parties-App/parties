@@ -224,10 +224,11 @@ impl SessionTask {
 
     /// How long the caller of a request waits for its answer.
     pub(super) fn patience(&self, job: &Job) -> Duration {
-        if job.is_bulk() {
-            self.shared.config.bulk_timeout
-        } else {
-            self.shared.config.request_timeout
+        let config = &self.shared.config;
+        match job.body() {
+            _ if job.is_bulk() => config.bulk_timeout,
+            Some(Body::InstallIncludedPlugin(_)) => config.included_install_timeout,
+            _ => config.request_timeout,
         }
     }
 
@@ -249,12 +250,14 @@ impl SessionTask {
             let cause = self.cause_of_leave(&entry.job.answer);
             self.departure.own_request(cause);
         }
+        let patience = self.patience(&entry.job);
         let request_id = live.wire.allocate();
         entry.job.frame.request_id = request_id;
         match push(&mut live.control, &entry.job.frame) {
             Ok(()) => {
-                let deadline = after(now, self.shared.config.request_timeout);
-                live.wire.deadlines.push_back((deadline, request_id));
+                live.wire
+                    .deadlines
+                    .insert((after(now, patience), request_id));
                 live.wire
                     .pending
                     .insert(request_id, Pending { entry, effect });
@@ -458,11 +461,11 @@ impl SessionTask {
     /// comes is ignored.
     pub(super) fn expire(&mut self, live: &mut Live) {
         let now = Instant::now();
-        while let Some((deadline, request_id)) = live.wire.deadlines.front().copied() {
+        while let Some((deadline, request_id)) = live.wire.deadlines.first().copied() {
             if deadline > now {
                 break;
             }
-            live.wire.deadlines.pop_front();
+            live.wire.deadlines.pop_first();
             if let Some(Pending { entry, effect }) = live.wire.pending.remove(&request_id) {
                 if matches!(effect, Effect::Joined { .. } | Effect::Left) {
                     self.departure.own_answered();

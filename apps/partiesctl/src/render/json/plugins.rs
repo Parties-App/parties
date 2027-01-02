@@ -110,6 +110,7 @@ pub(super) fn output(output: &PluginOutput) -> Value {
         PluginOutput::List(list) => json!({
             "plugins": list.plugins.iter().map(plugin).collect::<Vec<_>>(),
             "included": list.included.iter().map(included).collect::<Vec<_>>(),
+            "is_reading_included": list.is_reading_included,
         }),
         PluginOutput::One(one) => json!({ "plugin": plugin(one) }),
         PluginOutput::Log(lines) => {

@@ -1,7 +1,6 @@
 //! Plugins.
 
 use core::fmt::Write as _;
-use std::path::Path;
 
 use parties_core::{RequestError, TransferError};
 use parties_proto::plugins::{
@@ -37,6 +36,31 @@ fn install_error(error: TransferError) -> CtlError {
         TransferError::Disconnected => RequestError::Disconnected.into(),
         other => CtlError::Local(other.to_string()),
     }
+}
+
+/// What adds the plugin with this id, out of a list that was just fetched.
+fn adding(listing: PluginListing, id: &str) -> Result<v2::InstallIncludedPlugin, RequestError> {
+    let mut included = listing.included.into_iter();
+    let Some(included) = included.find(|included| included.id == id) else {
+        return Err(if listing.is_reading_included {
+            let message = "the server has just started and still reads the plugins it comes with: \
+                           try again in a moment";
+            RequestError::FailedPrecondition {
+                message: message.to_owned(),
+            }
+        } else {
+            RequestError::NotFound {
+                message: format!("the server does not come with {id}, or has it already"),
+            }
+        });
+    };
+    let mut plugins = listing.plugins.into_iter();
+    let installed = plugins.find(|plugin| plugin.info.id == id);
+    Ok(v2::InstallIncludedPlugin {
+        plugin_id: included.id,
+        sha512: included.sha512,
+        installed_sha512: installed.map_or_else(Default::default, |plugin| plugin.info.sha512),
+    })
 }
 
 /// Whether the server knows what the package of a plugin in this state says.
@@ -209,7 +233,7 @@ impl Run<'_> {
                 return Ok(Output::Done);
             }
             PluginCommand::Install {
-                package: PackageFrom::Server(id),
+                package: PackageFrom::Server { id, .. },
             } => {
                 self.install_included(id).await?;
                 id
@@ -263,23 +287,8 @@ impl Run<'_> {
     /// Has the server install what it comes with, in place of what it has of the
     /// plugin now.
     async fn install_included(&self, id: &str) -> Result<(), CtlError> {
-        let listing = self.listing().await?;
-        let mut included = listing.included.into_iter();
-        let Some(included) = included.find(|included| included.id == id) else {
-            let mut message = format!("the server does not come with {id}, or has it already");
-            if Path::new(id).exists() {
-                let _ = write!(message, ". For the file of this name write ./{id}");
-            }
-            return Err(RequestError::NotFound { message }.into());
-        };
-        let mut plugins = listing.plugins.into_iter();
-        let installed = plugins.find(|plugin| plugin.info.id == id);
-        self.ask(v2::InstallIncludedPlugin {
-            plugin_id: included.id,
-            sha512: included.sha512,
-            installed_sha512: installed.map_or_else(Default::default, |plugin| plugin.info.sha512),
-        })
-        .await?;
+        let asked = adding(self.listing().await?, id)?;
+        self.ask(asked).await?;
         Ok(())
     }
 
@@ -426,6 +435,25 @@ mod tests {
             assert!(words.contains("-written") && words.contains("does not know"));
             assert!(!words.contains('\u{1b}'));
         }
+    }
+
+    /// A list of a server that has just started says nothing yet of what it
+    /// comes with.
+    #[test]
+    fn what_is_not_listed_yet_is_not_said_to_be_missing() {
+        let mut listing = PluginListing {
+            is_reading_included: true,
+            ..PluginListing::default()
+        };
+        let id = "org.example.quiz";
+        let early = adding(listing.clone(), id);
+        assert!(matches!(
+            early,
+            Err(RequestError::FailedPrecondition { .. })
+        ));
+        listing.is_reading_included = false;
+        let none = adding(listing, id);
+        assert!(matches!(none, Err(RequestError::NotFound { .. })));
     }
 
     #[test]

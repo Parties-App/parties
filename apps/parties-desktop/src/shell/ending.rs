@@ -60,7 +60,10 @@ impl Inner {
     /// no note from here on: so it goes past the jobs of the window's thread,
     /// one of which could be dropped, and a window that is not there yet keeps
     /// it in mind ([`WindowControl::quit`](crate::services::WindowControl::quit)).
+    /// A start that comes from here on is not taken by a client that goes
+    /// ([`Shell::handover`]).
     pub(super) fn quit(&self) {
+        self.ending.store(true, Ordering::Release);
         if let Some(core) = self.core() {
             core.will_stop();
         }

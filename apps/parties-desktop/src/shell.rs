@@ -222,8 +222,8 @@ struct Inner {
     place: Arc<WindowPlace>,
     stopping: AtomicBool,
     stopped: Stopped,
-    /// The window closed: the client is ending.
-    window_gone: AtomicBool,
+    /// The client ends: somebody wants it, or the window closed.
+    ending: AtomicBool,
     /// The updater, in a client that has one.
     updater: OnceLock<Arc<Updater>>,
     /// The language the shell last showed anything in.
@@ -887,7 +887,7 @@ impl Shell {
             place: Arc::new(WindowPlace::new(stored_place)),
             stopping: AtomicBool::new(false),
             stopped: Stopped::default(),
-            window_gone: AtomicBool::new(false),
+            ending: AtomicBool::new(false),
             updater: OnceLock::new(),
             language: Mutex::new(parties_l10n::language()),
             follower: Mutex::new(None),
@@ -1073,7 +1073,7 @@ impl Shell {
 
     /// The window is gone.
     pub fn window_closed(&self) {
-        self.inner.window_gone.store(true, Ordering::Release);
+        self.inner.ending.store(true, Ordering::Release);
         self.inner.ui.detach();
     }
 
@@ -1089,13 +1089,12 @@ impl Shell {
     }
 
     /// What a second start handed over, or an installer asked. From any
-    /// thread. Once the window closed the client is ending, and takes
-    /// nothing (the start then waits for it to end and runs itself). A
-    /// client whose user is in a voice room does not close because an
+    /// thread. Once somebody wants its end or the window closed, the client
+    /// takes nothing (the start then waits for it to end and runs itself).
+    /// A client whose user is in a voice room does not close because an
     /// installer asked: a call is the user's to end.
     pub fn handover(&self, handover: Handover) -> Answer {
-        if self.inner.window_gone.load(Ordering::Acquire)
-            || self.inner.stopping.load(Ordering::Acquire)
+        if self.inner.ending.load(Ordering::Acquire) || self.inner.stopping.load(Ordering::Acquire)
         {
             return Answer::Leaving;
         }

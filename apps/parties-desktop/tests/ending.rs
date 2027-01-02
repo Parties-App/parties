@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use parties_core::{Connect, Engine, HeadlessPlatform, ServerRef, SessionHandle};
-use parties_desktop::instance::{self, Claim, Handover};
+use parties_desktop::instance::{self, Claim, ClaimError, Delivery, Handover};
 use parties_desktop::paths::DataDir;
 use parties_desktop::services::{TrayEvent, fake::Fakes};
 use parties_desktop::shell::{MAX_UI_JOBS, SYSTEM_WAITS, Shell};
@@ -203,6 +203,8 @@ async fn quit_goes_past_the_jobs_of_a_busy_window() {
 
 /// The client takes its time to start, and an installer that asked it to close
 /// has gone when it begins to listen: it closes all the same.
+// macOS no longer says whose a message is once its sender has gone, so it is refused there.
+#[cfg(not(target_os = "macos"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wish_that_waited_in_the_pipe_is_heard() {
     let data = tempfile::tempdir().expect("a directory");
@@ -220,6 +222,46 @@ async fn a_wish_that_waited_in_the_pipe_is_heard() {
     until("the end", || fakes.window.has_quit()).await;
     serving.abort();
     soon(shell.stop()).await;
+}
+
+/// Who starts the client again after somebody wanted its end is not left with
+/// nothing, whether its window is there by then or not: the start waits for
+/// the end and runs itself. It does not wait for ever for one that hangs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_after_a_wish_to_end_runs_itself() {
+    for has_window in [true, false] {
+        let data = tempfile::tempdir().expect("a directory");
+        let name = instance::pipe_name(data.path());
+        let Claim::Primary(listener) = instance::claim(&name).expect("claimed") else {
+            panic!("nobody else has this directory");
+        };
+        let fakes = Fakes::new();
+        let shell = start(setup(data.path(), false), &fakes).await;
+        if has_window {
+            shell.window_started(Arc::new(|| {}));
+        }
+        let hears = shell.clone();
+        let serving = tokio::spawn(listener.serve(move |handover| hears.handover(handover)));
+        let asked = soon(instance::hand_over(&name, &Handover::Close)).await;
+        assert_eq!(asked.expect("an answer"), Delivery::Taken, "{has_window}");
+
+        let begins = |patience| instance::claim_or_hand_over(&name, &Handover::Activate, patience);
+        let gave_up = soon(begins(Duration::from_millis(300))).await;
+        assert!(
+            matches!(gave_up, Err(ClaimError::Stuck(_))),
+            "{has_window}: {gave_up:?}"
+        );
+        let goes = async {
+            shell.window_closed();
+            serving.abort();
+        };
+        let (began, ()) = soon(async { tokio::join!(begins(STEP), goes) }).await;
+        assert!(
+            matches!(began, Ok(instance::Start::Primary(_))),
+            "{has_window}: {began:?}"
+        );
+        soon(shell.stop()).await;
+    }
 }
 
 /// Nothing stops the client here: its window would have to close first.

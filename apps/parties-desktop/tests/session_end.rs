@@ -173,11 +173,15 @@ mod on_windows {
         let client = Client::start_on(desktop, data.path());
         let pipe = pipe_name(data.path());
         once(&client, "the answer to an installer", || {
-            (ask_to_close(&pipe, WINDOWS_WAITS) == Asked::Closing).then_some(())
+            (ask_to_close(&pipe, TO_OPEN) == Asked::Closing).then_some(())
         });
         let is_open = client.window().is_some();
+        // The user starts it again, and is not left with nothing.
+        let again = Client::start_on(desktop, data.path());
         assert_eq!(ends(&client), 0);
         println!("asked by an installer, with a window: {is_open}");
+        once(&again, "the window of the next start", || again.window());
+        drop(again);
 
         let data = tempfile::tempdir().expect("a directory");
         let client = Client::start_on(desktop, data.path());

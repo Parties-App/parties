@@ -5400,9 +5400,10 @@ check of a `parties://` link and its wait for the end of the first run
   says whose a message is once the sender has gone (not tried on a Mac).
 
   A second start that comes once the end is wanted is told so. That start
-  waits until the first client has let its pipe go, fifteen seconds at most
-  (`TAKEOVER_TIMEOUT`), and then runs itself. An installer that asks a client
-  which ends already is told the same, and takes it for a "yes".
+  waits until the first client has let its pipe go, and then runs itself. If
+  that has not happened after fifteen seconds (`TAKEOVER_TIMEOUT`), it ends with
+  an error. An installer that asks a client which ends already is told the
+  same, and takes it for a "yes".
 
   A window that is closed without a tray ends the client as well, and the
   engine hears of it after the window is gone, as the first thing of the

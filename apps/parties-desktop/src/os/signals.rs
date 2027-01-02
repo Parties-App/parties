@@ -248,7 +248,8 @@ mod tests {
         let mut client = Started::of("a_client_that_hangs_is_ended_by_the_next_signal");
         client.gets("TERM");
         client.gets("HUP");
-        std::thread::sleep(PATIENCE + Duration::from_millis(200));
+        // The client counts from when it heard, which may be a while later.
+        std::thread::sleep(PATIENCE + Duration::from_secs(1));
         assert!(client.process.try_wait().expect("a process").is_none());
         assert!(client.has_quit());
         client.gets("TERM");

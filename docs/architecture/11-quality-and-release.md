@@ -630,6 +630,10 @@ and `gethostname`, because the clipboard of lurq (`arboard`) takes iOS for a Uni
 - Nothing calls the command: whoever makes a bundle hands `licences.json` to `bundle.sh` ([18](18-ios-client.md), section 4). Of our own licence
   the page shows the text, `own`; `THIRD-PARTY-NOTICES.txt` is not in the bundle.
 
+**The package of a plugin** has such a text too, `LICENSES.txt`, and `parties-pack` makes it with the same code
+(`licences/plugin.rs`, [21](21-plugins.md) section 9). Parties is among the others in it, and so is wasi-libc, whose notices
+were read in its repository (`licences/wasi-libc.txt`), for no crate names it.
+
 The tests of `parties-release` make the files of every package and check
 them, the structure of the bills of materials included, so a change of the
 dependencies that lacks a text fails there and not in a release. For Android they

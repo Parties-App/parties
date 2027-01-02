@@ -58,7 +58,11 @@ fn file(path: &Path) -> impl FnOnce(std::io::Error) -> ReleaseError {
 }
 
 /// The root of the source tree this program was built from.
-fn source_root() -> Result<PathBuf, ReleaseError> {
+///
+/// # Errors
+///
+/// A [`ReleaseError`] when it is not there any more.
+pub fn source_root() -> Result<PathBuf, ReleaseError> {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = here
         .join("..")
@@ -73,7 +77,8 @@ fn source_root() -> Result<PathBuf, ReleaseError> {
 
 /// The cargo this program was started by, or the one on the path, at work
 /// in `root`.
-fn cargo(root: &Path) -> Command {
+#[must_use]
+pub fn cargo(root: &Path) -> Command {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command.current_dir(root);
     command

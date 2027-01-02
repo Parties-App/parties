@@ -88,6 +88,19 @@ pub fn write_page(own: &str, parts: &[Part]) -> String {
 /// Writes the notices of `product`, built for `target`.
 #[must_use]
 pub fn write(product: Product, target: &str, parts: &[Part]) -> String {
+    let heading = format!(
+        "THIRD-PARTY NOTICES\n\n\
+         Software and data of other people in {}\n\
+         ({target}). Parties itself is under the licence in the\n\
+         file LICENSE. Where a licence below offers a choice, Parties uses the\n\
+         work under a permissive one.\n",
+        product.title(target)
+    );
+    write_under(&heading, parts)
+}
+
+/// Writes the list of the parts and their texts under a heading.
+pub(super) fn write_under(heading: &str, parts: &[Part]) -> String {
     let texts = Texts::of(parts);
     let mut users = vec![Vec::<String>::new(); texts.all.len()];
     let mut list = String::new();
@@ -114,14 +127,9 @@ pub fn write(product: Product, target: &str, parts: &[Part]) -> String {
     }
 
     let mut out = format!(
-        "THIRD-PARTY NOTICES\n\n\
-         Software and data of other people in {}\n\
-         ({target}). Parties itself is under the licence in the\n\
-         file LICENSE. Where a licence below offers a choice, Parties uses the\n\
-         work under a permissive one.\n\n\
+        "{heading}\n\
          First comes the list, with the numbers of the licence texts of each entry;\n\
-         then the texts.\n{list}",
-        product.title(target)
+         then the texts.\n{list}"
     );
     let line = "=".repeat(78);
     for (at, (text, users)) in texts.all.iter().zip(&users).enumerate() {

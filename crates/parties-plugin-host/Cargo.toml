@@ -110,6 +110,8 @@ required-features = ["client"]
 [dev-dependencies]
 # A folder per test.
 tempfile = "3"
+# Makes the package of a plugin as its author does.
+parties-pack = { path = "../../apps/parties-pack" }
 # Any order of events, for what has to hold in all of them
 # (MIT OR Apache-2.0).
 proptest = { version = "1", default-features = false, features = ["std"] }

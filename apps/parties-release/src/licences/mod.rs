@@ -9,6 +9,7 @@
 //! | [`collect`] | Finds the texts of every one of them, or says which has none |
 //! | [`java`], [`ndk`] | What the package for Android has that is no crate |
 //! | [`notices`] | Writes `THIRD-PARTY-NOTICES.txt`, and the same for the page of a client for phones |
+//! | [`plugin`] | The same text for the package of a plugin |
 //! | [`sbom`] | Writes the bill of materials, CycloneDX in JSON |
 //!
 //! Nothing here depends on the clock, on the machine or on the order in
@@ -22,6 +23,7 @@ pub mod java;
 pub mod known;
 pub mod ndk;
 pub mod notices;
+pub mod plugin;
 pub mod sbom;
 
 use std::fs;
@@ -227,15 +229,22 @@ fn beside_the_android_library() -> Result<Vec<Part>, ReleaseError> {
     Ok(parts)
 }
 
+/// The folders of our own crates in the repository. Everything else in it is a
+/// crate of others with a correction of ours (`vendor/`), and has to have the
+/// text of its licence.
+const OURS: [&str; 2] = ["apps", "crates"];
+
 /// The papers of a product that has these things `beside` its crates.
 fn papers_with(product: Product, target: &str, beside: &[Part]) -> Result<Papers, ReleaseError> {
     let root = source_root()?;
+    let ours = OURS.map(|folder| root.join(folder));
+    let workspace = root.join(product.workspace());
     let toolchain = Toolchain::of(&root)?;
     let mut everything = Linked::default();
     let mut boms = Vec::new();
     for programs in product.builds(target) {
         let packages: Vec<_> = programs.iter().map(|program| program.package).collect();
-        let linked = graph::read(&root, product.workspace(), &packages, target)?;
+        let linked = graph::read(&workspace, &ours, &packages, target)?;
         for program in *programs {
             let of_program = linked.of_program(program.package)?;
             let parts = collect::parts(&of_program, &toolchain, beside)?;

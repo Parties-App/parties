@@ -100,25 +100,19 @@ impl Linked {
     }
 }
 
-/// The folders of our own crates in the repository. Everything else in it is a
-/// crate of others with a correction of ours (`vendor/`), and has to have the
-/// text of its licence.
-const OURS: [&str; 2] = ["apps", "crates"];
-
-/// The crates that are linked into the `packages` of the workspace in the
-/// folder `workspace` of the `repository`, built together for `target`:
-/// without what only a build script, a macro or a test needs.
+/// The crates that are linked into the `packages` of the workspace at `root`,
+/// built together for `target`: without what only a build script, a macro or a
+/// test needs. Those below a folder of `ours` are our own.
 ///
 /// # Errors
 ///
 /// A [`ReleaseError`] when cargo refuses, or answers what is not understood.
 pub fn read(
-    repository: &Path,
-    workspace: &str,
+    root: &Path,
+    ours: &[PathBuf],
     packages: &[&str],
     target: &str,
 ) -> Result<Linked, ReleaseError> {
-    let root = &repository.join(workspace);
     let mut tree = cargo(root);
     tree.args(["tree", "--locked", "--target", target])
         .args(["--edges", "normal,no-proc-macro"])
@@ -135,8 +129,7 @@ pub fn read(
         .map_err(|error| ReleaseError::refused(format!("cargo metadata: {error}")))?;
     let lock = root.join("Cargo.lock");
     let digests = read_lock(&fs::read_to_string(&lock).map_err(file(&lock))?)?;
-    let ours = OURS.map(|folder| repository.join(folder));
-    let described = describe(&metadata, &digests, &ours);
+    let described = describe(&metadata, &digests, ours);
 
     let crates = needs
         .keys()

@@ -19,7 +19,7 @@ use super::{CHANNEL, member};
 pub enum Done {
     Sent {
         views: Vec<ViewId>,
-        text: String,
+        data: Vec<u8>,
     },
     Status(ActivityId, Option<ActivityStatus>),
     Started(ChannelId, MemberId),
@@ -163,8 +163,7 @@ impl World for Party {
 
     async fn send(&self, views: Vec<ViewId>, data: Vec<u8>) {
         self.reached("send");
-        let text = String::from_utf8(data).expect("the plugin writes text");
-        self.did(Done::Sent { views, text });
+        self.did(Done::Sent { views, data });
     }
 
     async fn set_picture(&self, activity: ActivityId, name: String, data: Option<Vec<u8>>) {

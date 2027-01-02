@@ -217,7 +217,8 @@ pub trait WindowControl: Send + Sync {
     /// the screen, if it is not now. Then `carried_out` is called.
     fn set_full_screen(&self, full_screen: bool, carried_out: Box<dyn Fn() + Send>);
 
-    /// Closes the window for good, which ends the client.
+    /// Closes the window for good, which ends the client. One that is not there
+    /// yet closes as it opens.
     fn quit(&self);
 }
 

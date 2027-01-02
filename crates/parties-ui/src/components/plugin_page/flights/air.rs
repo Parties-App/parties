@@ -35,12 +35,13 @@ pub(super) const MAX_FADED_IN_ALL: usize = 256;
 ///
 /// It is not what the graphics card holds. The toolkit keeps a texture that nothing is
 /// drawn into for 120 further pictures of the window, and while that stands still until
-/// it has drawn these: when pages change there is more for a while. What is on its way
-/// to another size has no picture, or it would leave one behind at every step. The rest
-/// is not counted. Which texture a thing has the toolkit decides in each picture anew,
-/// among the layers of the whole window, and a page hears of no picture it did not ask
-/// for. To hold room back for so long the window would have to draw for nothing, and
-/// things would go to and fro between both ways of being pale.
+/// it has drawn these: when pages change, or the window gets another size, there is more
+/// for a while. What is on its way to another size has no picture, or it would leave one
+/// behind at every step, and nor has what is cut by an edge. The rest is not counted.
+/// Which texture a thing has the toolkit decides in each picture anew, among the layers of
+/// the whole window, and a page hears of no picture it did not ask for. To hold room back
+/// for so long the window would have to draw for nothing, and things would go to and fro
+/// between both ways of being pale.
 pub(super) const MAX_FADED_BYTES: usize = 256 * 1024 * 1024;
 
 /// What the pages that take turns with each other have in the air, by the numbers of

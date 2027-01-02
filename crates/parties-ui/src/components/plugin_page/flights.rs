@@ -23,8 +23,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lurq::core::ElementRef;
-
 pub(super) use self::course::Course;
 use self::{
     air::{Air, Place},
@@ -61,6 +59,10 @@ struct All {
     /// The pictures of members are to be made for other zooms.
     is_zoomed: bool,
     screen: Screen,
+    sizes: Sizes,
+    /// Something that was pale in its colours is not cut by an edge any more: it can be
+    /// faded as a whole.
+    is_whole: bool,
     /// When the page had its last turn. What was to be drawn until then was.
     drawn_at: Option<Instant>,
     /// By the nodes that are drawn by where the thing they lie in is.
@@ -71,6 +73,38 @@ struct All {
 struct Staged {
     zoom: Zoom,
     stage: Weak<Stage>,
+    /// What it was weighed in, if it was: how large it is drawn, and where the page is.
+    had: Option<(f32, Screen, [f32; 4])>,
+}
+
+/// Whether the window or a scene gets another size again and again: all there is in the
+/// scene has another one in every picture then.
+#[derive(Default)]
+struct Sizes {
+    changed_at: Option<Instant>,
+    /// It is over then.
+    rest_at: Option<Instant>,
+}
+
+/// So long nothing may have changed.
+const REST: Duration = Duration::from_millis(200);
+/// What changes again within this does so in the same picture.
+const PICTURE: Duration = Duration::from_millis(3);
+
+/// How a page is drawn, for what its things take.
+struct Drawn<'a> {
+    staged: Option<&'a Staged>,
+    screen: Screen,
+    /// It is not at rest.
+    is_changing: bool,
+}
+
+/// What [`Flights::weighs`] found.
+pub(super) struct Weighed {
+    /// To be drawn anew.
+    pub pale: Vec<Arc<str>>,
+    /// The page is to have a turn for what it can have again.
+    pub asks: bool,
 }
 
 /// Of which thing a node is to hear.
@@ -91,6 +125,8 @@ impl Default for All {
             scenes: HashMap::new(),
             is_zoomed: false,
             screen: Screen::UNKNOWN,
+            sizes: Sizes::default(),
+            is_whole: false,
             drawn_at: None,
             told: HashMap::new(),
         }
@@ -105,8 +141,6 @@ pub(super) struct Turn<'a> {
     pub now: Instant,
     /// Of the page, among all that share the air.
     pub place: Place,
-    /// Where it is in the window.
-    pub frame: &'a ElementRef,
     pub air: &'a Air,
 }
 
@@ -139,8 +173,14 @@ impl Flights {
     pub fn zooms(&self, scene: &Arc<str>, stage: &Arc<Stage>, zoom: Zoom) -> bool {
         let mut all = locked(&self.all);
         let stage = Arc::downgrade(stage);
-        let had = all.scenes.insert(Arc::clone(scene), Staged { zoom, stage });
-        let is_new = had.is_none_or(|had| had.zoom != zoom);
+        let had = all.scenes.remove(scene);
+        let is_new = had.as_ref().is_none_or(|had| had.zoom != zoom);
+        let staged = Staged {
+            zoom,
+            stage,
+            had: had.and_then(|had| had.had),
+        };
+        all.scenes.insert(Arc::clone(scene), staged);
         all.is_zoomed |= is_new;
         is_new
     }
@@ -182,7 +222,7 @@ impl Flights {
     pub fn wait(&self, is_seen: bool, now: Instant) -> Option<Duration> {
         let all = locked(&self.all);
         // A page that is seen again takes one turn in which nothing moves.
-        let is_due = is_seen && (all.is_zoomed || all.lands);
+        let is_due = is_seen && (all.is_zoomed || all.is_whole || all.lands);
         let is_to_be_there = all.lands || all.is_still;
         let is_late = |course: &Course| {
             (is_seen && course.waits) || (is_to_be_there && course.is_in_air(now))
@@ -191,6 +231,7 @@ impl Flights {
             return Some(Duration::ZERO);
         }
         let moments = all.things.values().flat_map(Course::moments);
+        let moments = moments.chain(all.sizes.rest_at);
         let moments = moments.filter(|at| is_seen && all.is_to_come(*at));
         let waiting = all.told.values().filter(|told| is_seen && told.is_waiting);
         let lands = waiting.map(|told| {
@@ -210,6 +251,7 @@ impl Flights {
         all.lands &= !turn.is_seen;
         let is_first = all.is_first;
         all.is_first &= turn.shown.page.nodes().is_empty();
+        all.is_whole = false;
         let had = std::mem::take(&mut all.things);
         all.scenes
             .retain(|key, _| turn.shown.spots.contains_key(key));
@@ -225,9 +267,15 @@ impl Flights {
             .air
             .room(turn.place, turn.now, things.iter().filter_map(had_by));
         let (scenes, screen) = (&all.scenes, all.screen);
+        let is_changing = all.sizes.are_changing(turn.now);
         let staged = |thing: &Thing<'_>| scenes.get(&thing.scene);
         let bytes = |thing: &Thing<'_>, way: &Way| {
-            self.picture_of(&thing.key, way, (staged(thing), screen, turn.frame))
+            let drawn = Drawn {
+                staged: staged(thing),
+                screen,
+                is_changing,
+            };
+            self.picture_of(&thing.key, way, &drawn)
         };
         let zoom = |thing: &Thing<'_>| staged(thing).map_or(Zoom::NONE, |one| one.zoom);
         let mut turning = Turning {
@@ -267,8 +315,10 @@ impl Flights {
             }
         }
         turn.air.takes(turn.place, courses.values());
-        let has_layers = courses.values().any(|course| course.has_layer);
-        self.is_weighed.store(has_layers, Ordering::Release);
+        let is_any = courses
+            .values()
+            .any(|course| course.has_layer || course.is_cut);
+        self.is_weighed.store(is_any, Ordering::Release);
         all.things = courses;
         all.drawn_at = Some(turn.now);
         let All { things, told, .. } = &mut *all;
@@ -305,26 +355,39 @@ impl Flights {
 
     /// The page is laid out on this screen. What is faded as a whole and has become too
     /// large for that, or is not as large all its way, is pale in its colours from now
-    /// on, the largest first: it answers with these.
-    pub fn weighs(
-        &self,
-        (screen, frame): (Screen, &ElementRef),
-        number: u64,
-        now: Instant,
-        air: &Air,
-    ) -> Vec<Arc<str>> {
+    /// on, the largest first.
+    pub fn weighs(&self, screen: Screen, number: u64, now: Instant, air: &Air) -> Weighed {
         let mut all = locked(&self.all);
         all.screen = screen;
+        all.is_weighed_at(now);
+        let is_changing = all.sizes.are_changing(now);
         let All { things, scenes, .. } = &mut *all;
+        let drawn = |course: &Course| Drawn {
+            staged: scenes.get(&course.scene),
+            screen,
+            is_changing,
+        };
+        let mut is_whole = false;
+        for (key, course) in things.iter_mut() {
+            if course.is_cut
+                && !course.is_in_air(now)
+                && self
+                    .picture_of(key, &course.way(now), &drawn(course))
+                    .is_some()
+            {
+                course.is_cut = false;
+                is_whole = true;
+            }
+        }
         let mut faded: Vec<_> = things.iter_mut().collect();
         faded.retain(|(_, course)| course.has_layer);
         let mut pale = Vec::new();
         for (key, course) in &mut faded {
-            let staged = scenes.get(&course.scene);
-            match self.picture_of(key, &course.way(now), (staged, screen, frame)) {
+            match self.picture_of(key, &course.way(now), &drawn(course)) {
                 Some(bytes) => course.bytes = bytes,
                 None => {
                     course.loses_layer(now);
+                    course.is_cut = true;
                     pale.push(Arc::clone(key));
                 }
             }
@@ -345,40 +408,83 @@ impl Flights {
             pale.push(Arc::clone(key));
         }
         air.weighs(number, things.values());
-        pale
+        all.is_whole |= is_whole;
+        Weighed {
+            pale,
+            asks: is_whole || is_changing,
+        }
     }
 
     /// What a picture of the thing with this key takes, if it is the same all this way.
-    /// The toolkit makes another one for each size and keeps those it had for a while:
-    /// so what grows, turns, or goes out of what is seen, has none until it is there,
-    /// unless it is as small as the smallest of them. Nothing before it was laid out: that
-    /// is weighed before it is painted.
-    fn picture_of(
-        &self,
-        thing: &str,
-        way: &Way,
-        (staged, screen, frame): (Option<&Staged>, Screen, &ElementRef),
-    ) -> Option<usize> {
-        let Some(sides) = self.parts.sides_of(thing) else {
+    /// The toolkit makes another one for each size and keeps those it had for a while: so
+    /// what grows or turns has none until it is there, and what is cut by an edge none at
+    /// all, unless it is as small as the smallest of them. Nor has anything while its
+    /// scene gets one size after another. Nothing before it was laid out: that is weighed
+    /// before it is painted.
+    fn picture_of(&self, thing: &str, way: &Way, drawn: &Drawn<'_>) -> Option<usize> {
+        let Some(extent) = self.parts.extent_of(thing) else {
             return Some(0);
         };
-        let scale = staged.map_or(1.0, |staged| staged.zoom.most);
+        let stage = drawn.staged.and_then(|staged| staged.stage.upgrade());
+        let fit = stage.as_ref().and_then(|stage| stage.fit.get_untracked());
         let laid = Laid {
-            size: (sides[2] - sides[0], sides[3] - sides[1]),
-            scale: scale * screen.density,
-            screen,
+            size: extent.size(),
+            least: extent.least,
+            scale: fit.map_or(1.0, |fit| fit.scale) * drawn.screen.density,
+            screen: drawn.screen,
         };
-        let stage = staged.and_then(|staged| staged.stage.upgrade());
-        let stays = || stage.is_none_or(|stage| stage.holds(way, sides, reach::BESIDE, frame));
-        let is_same = way.stands() || laid.is_small(way) || (way.is_even() && stays());
-        is_same.then(|| laid.bytes(way.to))
+        if laid.is_small(way) {
+            return Some(laid.bytes(way.to, 0.0));
+        }
+        if !way.is_even() || drawn.is_changing {
+            return None;
+        }
+        let beyond = stage.map(|stage| stage.beyond(way, extent.sides));
+        let cut = laid.is_cut_by(way, beyond.unwrap_or([f32::NEG_INFINITY; 4]))?;
+        Some(laid.bytes(way.to, cut))
     }
 }
 
 impl All {
+    /// Hears whether any scene is drawn in another size than when it was weighed last.
+    fn is_weighed_at(&mut self, now: Instant) {
+        let mut is_changed = false;
+        for staged in self.scenes.values_mut() {
+            let Some(stage) = staged.stage.upgrade() else {
+                continue;
+            };
+            let Some((fit, cuts)) = stage.fit.get_untracked().zip(stage.cuts()) else {
+                continue;
+            };
+            let (x, y, width, height) = cuts.page().rect();
+            let is_in = (fit.scale, self.screen, [x, y, width, height]);
+            is_changed |= staged.had.replace(is_in).is_some_and(|had| had != is_in);
+        }
+        if is_changed {
+            self.sizes.change(now);
+        }
+    }
+
     /// Whether what is to be drawn then was not yet.
     fn is_to_come(&self, at: Instant) -> bool {
         self.drawn_at.is_none_or(|drawn| at > drawn)
+    }
+}
+
+impl Sizes {
+    fn change(&mut self, now: Instant) {
+        let since = self.changed_at.map(|at| now.saturating_duration_since(at));
+        match since {
+            Some(since) if since < PICTURE => {}
+            Some(since) if since < REST => {
+                (self.changed_at, self.rest_at) = (Some(now), Some(now + REST));
+            }
+            _ => self.changed_at = Some(now),
+        }
+    }
+
+    fn are_changing(&self, now: Instant) -> bool {
+        self.rest_at.is_some_and(|at| now < at)
     }
 }
 

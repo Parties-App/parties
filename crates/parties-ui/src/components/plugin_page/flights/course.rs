@@ -41,6 +41,9 @@ pub(in super::super) struct Course {
     pub(super) waits: bool,
     /// It is faded as a whole, and what lies in it knows nothing of that.
     pub has_layer: bool,
+    /// It is not, for the edge of something that it lies in goes through it, or its
+    /// size does not stay what it is.
+    pub(super) is_cut: bool,
     /// What the picture for that takes. None before it was laid out.
     pub(super) bytes: usize,
     /// Turns over whenever it sets off or is to be there at once, for the toolkit to
@@ -48,9 +51,14 @@ pub(in super::super) struct Course {
     pub turned: bool,
     /// What fades it was stopped: so with what is seen of it.
     is_stopped: bool,
+    /// The opacity it was fading to when another page came, if it was. Until that page is
+    /// painted the toolkit fades it there.
+    was_fading_to: Option<f32>,
     /// It is drawn no smaller than this. It stays so for as long as it is on its way:
     /// with another one the toolkit would have it set off anew.
     pub least: f32,
+    /// The same once it is there, for the size its scene has now.
+    least_there: f32,
     /// When it is seen first on its way, or not any more.
     crosses: Option<Instant>,
 }
@@ -124,6 +132,7 @@ impl Course {
     pub(super) fn new(thing: &Thing<'_>, can_come: bool, turning: &mut Turning<'_>) -> Self {
         let style = &thing.node.style;
         let to = Pose::of(thing.node, thing.size);
+        let least = LEAST_SCALE / (turning.zoom)(thing).least;
         let mut course = Self {
             scene: Arc::clone(&thing.scene),
             size: thing.size,
@@ -135,10 +144,13 @@ impl Course {
             fades: None,
             waits: false,
             has_layer: false,
+            is_cut: false,
             bytes: 0,
             turned: false,
             is_stopped: false,
-            least: LEAST_SCALE / (turning.zoom)(thing).least,
+            was_fading_to: None,
+            least,
+            least_there: least,
             crosses: None,
         };
         let entrance = style
@@ -173,13 +185,14 @@ impl Course {
             to: Pose::of(thing.node, thing.size),
             seen: thing.node.style.opacity,
             waits: false,
+            is_cut: false,
+            least_there: LEAST_SCALE / (turning.zoom)(thing).least,
             ..self.clone()
         };
         // Its place is told from the middle of the scene, and that is another one.
         let is_resized = self.size != thing.size;
         let is_drawn_anew = self.holders != thing.holders;
         let was_in_air = self.is_in_air(now);
-        let zoom = (turning.zoom)(thing);
         let is_at_once = turning.is_at_once || is_resized || is_drawn_anew;
         let motion = thing.node.style.motion.filter(|_| !is_at_once);
         // What goes on goes on. What sets off does so where anything may.
@@ -193,7 +206,7 @@ impl Course {
         });
         if !moves_on {
             course.sets_off(self, motion.filter(|_| is_to_go), now);
-            course.least = LEAST_SCALE / zoom.least;
+            course.least = course.least_there;
         }
         if self.has_layer {
             turning.room.gives_layer_back(self.bytes);
@@ -212,8 +225,7 @@ impl Course {
             turning.room.lands();
         }
         let is_otherwise_pale = course.seen < 1.0 && course.has_layer != self.has_layer;
-        let is_larger =
-            self.least != course.least && course.to.scale < self.least.max(course.least);
+        let is_larger = course.is_drawn_otherwise(self.least);
         let is_drawn = self.waits || is_resized || is_otherwise_pale || is_larger;
         let is_woken = is_drawn || (is_at_once && was_in_air);
         (course, is_woken)
@@ -263,15 +275,17 @@ impl Course {
             motion,
         });
         self.is_stopped &= self.seen == had.seen;
-        if had.is_fading(now) {
-            self.stops_fading(had.opacity());
+        self.was_fading_to = had.is_fading(now).then(|| had.opacity());
+        if self.was_fading_to.is_some() {
+            self.stops_fading(self.was_fading_to);
         }
     }
 
-    /// The toolkit fades it to `opacity` no more.
-    fn stops_fading(&mut self, opacity: f32) {
+    /// The toolkit fades it no more to `opacity`, nor to what it was fading to before.
+    fn stops_fading(&mut self, opacity: Option<f32>) {
         self.is_stopped = false;
-        self.is_stopped = self.opacity() == opacity;
+        let now = Some(self.opacity());
+        self.is_stopped = now == opacity || now == self.was_fading_to;
     }
 
     /// The opacity of it as a whole.
@@ -285,6 +299,7 @@ impl Course {
     }
 
     fn takes_layer(&mut self, bytes: Option<usize>, room: &mut Room) {
+        self.is_cut = bytes.is_none();
         let bytes = bytes.filter(|bytes| room.takes_layer(*bytes));
         self.has_layer = bytes.is_some();
         self.bytes = bytes.unwrap_or_default();
@@ -303,11 +318,11 @@ impl Course {
     /// It has no picture of its own any more, and is as pale in its colours as it is
     /// to be.
     pub(super) fn loses_layer(&mut self, now: Instant) {
-        let (had, was_fading) = (self.opacity(), self.is_fading(now));
+        let had = self.is_fading(now).then(|| self.opacity());
         self.has_layer = false;
         self.bytes = 0;
         self.fades = None;
-        if was_fading {
+        if had.or(self.was_fading_to).is_some() {
             self.stops_fading(had);
         }
     }
@@ -335,6 +350,11 @@ impl Course {
         self.pose(now).scale * zoom.most < LEAST_SCALE
     }
 
+    /// Whether it is another size where it goes, if nothing is drawn smaller than `least`.
+    fn is_drawn_otherwise(&self, least: f32) -> bool {
+        self.least != least && self.to.scale < self.least.max(least)
+    }
+
     /// The scene of it is drawn so large.
     pub(super) fn is_seen_in(&mut self, zoom: Zoom) {
         let least = LEAST_SCALE / zoom.most;
@@ -348,7 +368,10 @@ impl Course {
         let flight = self.moves.as_ref();
         let is_pale = !self.has_layer && self.seen < 1.0;
         let sets_off = flight.filter(|_| self.before.is_some() && !self.has_layer);
-        let ends = flight.filter(|flight| is_pale || flight.from.scale != self.to.scale);
+        let ends = flight.filter(|flight| {
+            let is_other = is_pale || self.is_drawn_otherwise(self.least_there);
+            is_other || flight.from.scale != self.to.scale
+        });
         let moments = [
             sets_off.map(|flight| flight.sets_off()),
             self.crosses,

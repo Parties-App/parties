@@ -134,6 +134,9 @@ pub(super) fn ink_of(paint: &Paint<'_>, style: &Style, role: Role) -> Drawn {
     paint.ink(style, own)
 }
 
+/// How wide the line around a node is, in pixels of the page.
+pub(super) const LINE: f32 = 1.0;
+
 /// What is behind a node and around it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Look {
@@ -205,7 +208,7 @@ macro_rules! dressed {
                     None => self,
                 };
                 if let Some(border) = look.border {
-                    self = self.border_inside(1.0, border);
+                    self = self.border_inside(LINE, border);
                 }
                 if look.radius > 0.0 {
                     self = self.rounded(look.radius);

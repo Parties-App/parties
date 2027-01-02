@@ -517,6 +517,8 @@ impl PluginPages {
         Self
     }
 
+    pub const fn will_end(&self) {}
+
     pub const fn end(&self) {}
 
     pub fn close(&self, _runtime: &tokio::runtime::Handle) -> core::future::Ready<()> {

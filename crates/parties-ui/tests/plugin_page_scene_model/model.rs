@@ -98,7 +98,7 @@ pub struct Moving {
 }
 
 /// How large a thing is and where its scene lies in the window.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seat {
     pub sides: (f32, f32),
     pub window: (f32, f32),
@@ -112,16 +112,18 @@ const BESIDE: f32 = 8.0;
 const EDGE: f32 = 2.0;
 /// Pictures for what is pale as a whole are so large and the multiples of it.
 const STEP: f32 = 64.0;
+/// A scene that got another size twice within this many milliseconds has to rest as long.
+const REST: u64 = 200;
 /// So much further than its place what settles goes.
 const PAST: f32 = 0.06;
 
 impl Seat {
-    /// Whether a picture of it has the same size all this way, as far as that is sure.
-    fn keeps(&self, way: &Way<At>) -> Option<bool> {
-        let (from, to) = (way.from, way.to);
-        if (from.x, from.y) == (to.x, to.y) && is_even(from, to) {
-            return Some(true);
-        }
+    /// Whether a picture of it has the same size all this way, as far as that is sure. Once
+    /// it is there it only stands.
+    fn keeps(&self, way: &Way<At>, now: u64, is_changing: bool) -> Option<bool> {
+        let to = way.to;
+        let from = if now < way.ends() { way.from } else { to };
+        let stands = (from.x, from.y) == (to.x, to.y) && is_even(from, to);
         let largest = from.scale.max(to.scale) * self.scale;
         let (wide, high) = (self.sides.0 + 2.0 * EDGE, self.sides.1 + 2.0 * EDGE);
         let across = wide.hypot(high) * largest + 2.0 * BESIDE;
@@ -131,7 +133,7 @@ impl Seat {
         if across < STEP {
             return Some(true);
         }
-        if !is_even(from, to) {
+        if is_changing || !is_even(from, to) {
             return Some(false);
         }
         let settles = way
@@ -151,7 +153,7 @@ impl Seat {
         };
         let across = room(along(from.x, to.x), half.0, self.corner.0, self.window.0);
         let down = room(along(from.y, to.y), half.1, self.corner.1, self.window.1);
-        let least = across.min(down) - BESIDE;
+        let least = across.min(down) - if stands { 0.0 } else { BESIDE };
         (least.abs() > 1.0).then_some(least > 0.0)
     }
 }
@@ -187,10 +189,11 @@ impl Moving {
         }
     }
 
-    /// Whether it is pale in its colours. `None` if nobody can tell.
-    fn is_in_colours(&self, now: u64) -> Option<bool> {
+    /// Whether it is pale in its colours. `None` if nobody can tell. `stands` is whether a
+    /// picture of it has one size where it is at rest.
+    fn is_in_colours(&self, now: u64, stands: Option<bool>) -> Option<bool> {
         match self.pale {
-            _ if now >= self.ends() => Some(false),
+            _ if now >= self.ends() => stands.map(|stands| !stands && self.opacity.to < 1.0),
             Pale::Whole => Some(false),
             Pale::Colours => Some(self.opacity.to < 1.0 || self.before.is_some()),
             Pale::Either => None,
@@ -281,6 +284,10 @@ pub struct Model {
     pub is_hidden: bool,
     pub is_still: bool,
     pub now: u64,
+    /// Where the scene is, since when, and until when it has to rest.
+    seat: Option<Seat>,
+    changed_at: u64,
+    rests_until: u64,
 }
 
 impl Model {
@@ -292,6 +299,9 @@ impl Model {
             is_hidden: false,
             is_still: false,
             now: 0,
+            seat: None,
+            changed_at: 0,
+            rests_until: 0,
         }
     }
 
@@ -299,6 +309,7 @@ impl Model {
     /// time, and in one with other coordinates no place is what it was. `seat` is where
     /// each of its things is then.
     pub fn follows(&mut self, page: Page, around: Around, seat: Seat) {
+        self.sits(seat);
         let is_still = self.is_hidden || self.is_still;
         let is_at_once = is_still || self.around != around;
         let had = std::mem::take(&mut self.things);
@@ -328,7 +339,7 @@ impl Model {
             thing.place = self.way(entrance, said.at, motion);
             thing.opacity = self.way(entrance.opacity, said.at.opacity, motion);
             thing.before = Some(entrance.opacity);
-            thing.is_from_now_on(seat.keeps(&thing.place));
+            thing.is_from_now_on(self.keeps(seat, &thing.place));
         }
         thing
     }
@@ -347,7 +358,7 @@ impl Model {
         } else if let Some(motion) = said.motion {
             thing.place = self.way(was, to, motion);
         }
-        let in_colours = had.is_in_colours(self.now);
+        let in_colours = self.is_in_colours(had);
         // What is pale in its colours cannot get less so from there on.
         let can_fade = in_colours == Some(false) || had.opacity.to >= 1.0;
         if had.opacity.to == to.opacity {
@@ -358,10 +369,16 @@ impl Model {
         let is_on_its_way = stays && self.now < had.place.ends();
         thing.is_from_now_on(match in_colours {
             Some(true) if is_on_its_way => Some(false),
-            Some(_) => seat.keeps(&thing.place),
+            Some(_) => self.keeps(seat, &thing.place),
             None => None,
         });
         thing
+    }
+
+    /// The same where the scene is now.
+    fn is_in_colours(&self, thing: &Moving) -> Option<bool> {
+        let stands = self.seat.map(|seat| self.keeps(seat, &thing.place));
+        thing.is_in_colours(self.now, stands.unwrap_or(Some(true)))
     }
 
     fn way<T>(&self, from: T, to: T, motion: Motion) -> Way<T> {
@@ -375,17 +392,33 @@ impl Model {
 
     /// The window has another size.
     pub fn resizes(&mut self, seat: Seat) {
+        self.sits(seat);
+        let (now, is_changing) = (self.now, self.now < self.rests_until);
         for thing in self.things.values_mut() {
-            if thing.pale == Pale::Whole && self.now < thing.place.ends() {
-                thing.is_from_now_on(seat.keeps(&thing.place));
+            if thing.pale == Pale::Whole && now < thing.ends() {
+                thing.is_from_now_on(seat.keeps(&thing.place, now, is_changing));
             }
         }
+    }
+
+    fn sits(&mut self, seat: Seat) {
+        if self.seat.replace(seat).is_none_or(|had| had == seat) {
+            return;
+        }
+        if self.changed_at > 0 && self.now - self.changed_at < REST {
+            self.rests_until = self.now + REST;
+        }
+        self.changed_at = self.now;
+    }
+
+    fn keeps(&self, seat: Seat, way: &Way<At>) -> Option<bool> {
+        seat.keeps(way, self.now, self.now < self.rests_until)
     }
 
     /// Whether the model knows how much of it is seen.
     pub fn is_sure(&self, key: usize) -> bool {
         let thing = self.of(key).and_then(|key| self.things.get(&key));
-        thing.is_some_and(|thing| thing.is_in_colours(self.now).is_some())
+        thing.is_some_and(|thing| thing.pale != Pale::Either || self.now >= thing.ends())
     }
 
     pub fn lands(&mut self) {
@@ -404,6 +437,12 @@ impl Model {
     pub fn rests(&self, key: usize) -> Option<u64> {
         self.now
             .checked_sub(self.things.get(&self.of(key)?)?.ends())
+    }
+
+    /// Whether it is not at its place yet, however much is seen of it.
+    pub fn is_moving(&self, key: usize) -> bool {
+        let thing = self.of(key).and_then(|key| self.things.get(&key));
+        thing.is_some_and(|thing| self.now < thing.place.ends())
     }
 
     fn of(&self, key: usize) -> Option<usize> {

@@ -127,7 +127,8 @@ fn is_round(of: &Drawing<'_>) -> bool {
 }
 
 /// Whether nothing would be drawn of the node itself. In something that is turned the
-/// toolkit cuts nothing by such a one.
+/// toolkit cuts nothing by such a one, and a scroll that is one is as large in a picture
+/// as what is seen of its content just then.
 fn is_bare(of: &Drawing<'_>) -> bool {
     of.look.fill.is_none() && of.look.border.is_none()
 }
@@ -199,7 +200,7 @@ pub(super) fn scroll(view: &NodeView, of: &Drawing<'_>, scroll: Scroll) -> Built
     let style = scrollbar(&of.paint);
     let inside = match &of.within {
         Within::Thing(inside) => Some(inside),
-        Within::Page | Within::Scene(..) => None,
+        Within::Page(_) | Within::Scene(..) => None,
     };
     let rail = inside.map(|inside| (inside, view.rail(scroll.axis)));
     let bar = rail.as_ref().map(|(inside, rail)| {
@@ -223,7 +224,12 @@ pub(super) fn scroll(view: &NodeView, of: &Drawing<'_>, scroll: Scroll) -> Built
                     .ref_element(view.place()),
                 None => $place::new(all).scrollbar(style),
             };
-            place.sized(of.sides).dressed(of).into()
+            let place = place.sized(of.sides).dressed(of);
+            if rail.is_some() && is_bare(of) {
+                place.background(NOTHING).into()
+            } else {
+                place.into()
+            }
         }};
     }
     match scroll.axis {

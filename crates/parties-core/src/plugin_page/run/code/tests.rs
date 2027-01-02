@@ -303,6 +303,31 @@ async fn an_end_waits_for_the_disk_for_five_seconds() {
     folder.empties().await;
 }
 
+/// The end can begin long before anybody waits for it, and who waits then waits
+/// for the notes, whoever began.
+#[tokio::test]
+async fn an_end_begins_without_the_disk_and_is_waited_for_later() {
+    let folder = Folder::new();
+    let codes = Codes::new(Some(folder.notes()), Handle::current());
+    let note = codes.write(CODE).await.expect("written");
+    let stuck = hangs(&note);
+    let began = Instant::now();
+    codes.will_end();
+    codes.will_end();
+    assert!(began.elapsed() < PAGE_NOTES_TIMEOUT / 5);
+    assert!(codes.write([8; 64]).await.is_none());
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| codes.end());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!waits.is_finished());
+        assert_eq!(folder.files().len(), 1);
+        drop(stuck);
+        waits.join().expect("no panic");
+        assert_eq!(folder.files().len(), 0);
+    });
+    assert!(began.elapsed() < PAGE_NOTES_TIMEOUT);
+}
+
 /// Which of them the user may try again is for whoever draws to say, so none
 /// may be taken for another.
 #[test]

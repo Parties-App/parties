@@ -7,6 +7,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "plugin_page_layer_model/on_the_way.rs"]
+mod on_the_way;
 
 use common::{
     card::{Screen, on_a_window},
@@ -14,8 +16,8 @@ use common::{
     page::{Begins, PageHarness},
 };
 use parties_plugin_api::page::{
-    Align, Axis, Color, Curve, Element, Entrance, Fill, Justify, Length, Motion, Placement,
-    Progress, ProgressValue, Shadow, Shape, TextRole, ThemeColor, Weight,
+    Align, Axis, Color, Element, Fill, Justify, Length, Placement, Progress, ProgressValue, Shadow,
+    Shape, TextRole, ThemeColor, Weight,
 };
 use parties_ui::fixtures::plugin_pages::{Thing, button, plain};
 use winit::window::Window;
@@ -121,22 +123,23 @@ fn page_at_random(dice: &mut Dice) -> Thing {
     let things = (0..THINGS).map(|at| {
         let thing = something(format!("thing {at}"), 2, dice);
         let place = Placement {
-            x: 200.0 + dice.next(600) as f32,
-            y: 200.0 + dice.next(300) as f32,
+            x: 700.0 + dice.next(600) as f32,
+            y: 550.0 + dice.next(300) as f32,
             degrees: dice.one_of(&[0.0, 0.0, 1.0, 7.0, 45.0, 90.0, 180.0]),
             scale: dice.one_of(&[1.0, 1.0, 0.3, 2.0]),
             above: 0,
         };
         thing.styled(|style| (style.place, style.opacity) = (Some(place), 0.5))
     });
-    let scene = Thing::scene("scene", 1_000.0, 700.0).filling().reaching();
+    // What is cut by the edge of it has no layer.
+    let scene = Thing::scene("scene", 2_000.0, 1_400.0).filling().reaching();
     scene.holding(things.collect::<Vec<_>>())
 }
 
 /// Each layer of random pages is as large as the client counted, or less.
 fn no_layer_is_larger_than_it_was_counted(window: &Window) {
     let (mut looked, mut wrong) = (0, Vec::new());
-    for size in [(1_000, 700), (3_840, 2_160)] {
+    for size in [(2_000, 1_400), (3_840, 2_688)] {
         let begins = Begins {
             size,
             ..Begins::default()
@@ -185,10 +188,10 @@ fn controls() -> [Thing; 7] {
 
 /// Controls in a place 4 wide, which none of them has enough of, and that is too low as
 /// well or high enough. It is turned a little: otherwise the toolkit cuts what is drawn
-/// beside it.
+/// beside it. And there is room for what they are reckoned to be.
 fn what_a_control_has_to_have_is_counted(window: &Window) {
     let begins = Begins {
-        size: (1_000, 700),
+        size: (4_000, 1_400),
         ..Begins::default()
     };
     let harness = PageHarness::with(Thing::row("nothing yet"), begins);
@@ -196,10 +199,11 @@ fn what_a_control_has_to_have_is_counted(window: &Window) {
     let lower = controls().map(|control| control.sized(4.0, 4.0));
     let higher = controls().map(|control| control.sized(4.0, 40.0));
     let counted = lower.into_iter().chain(higher).map(|control| {
-        let control = control.at(500.0, 350.0);
+        let control = control.at(2_000.0, 700.0);
         let control = control.placed(|place| (place.scale, place.degrees) = (8.0, 1.0));
         let control = control.styled(|style| style.opacity = 0.5);
-        let scene = Thing::scene("scene", 1_000.0, 700.0).filling().reaching();
+        let scene = Thing::scene("scene", 4_000.0, 1_400.0);
+        let scene = scene.filling().reaching();
         screen.harness.show(scene.holding([control]));
         let layers = screen.draws().layers;
         (layers, screen.harness.board.layer_bytes())
@@ -214,94 +218,13 @@ fn what_a_control_has_to_have_is_counted(window: &Window) {
     );
 }
 
-/// What a pale thing does between two pages.
-#[derive(Clone, Copy, Debug)]
-enum Does {
-    Grows,
-    Shrinks,
-    Turns,
-    /// It comes into the window from beside it.
-    Comes,
-}
-
-/// So many pale things as wide as `side` in a scene of 1,000 by 700, before and after.
-fn on_the_way(does: Does, count: usize, side: f32, is_there: bool) -> Thing {
-    let things = (0..count).map(|at| {
-        let thing = Thing::stack(format!("thing {at}")).sized(side, side * 0.7);
-        let words = Thing::line(format!("says {at}"), TextRole::Label, "Somebody");
-        let thing = thing.filled(ThemeColor::Raised).holding([words]);
-        let (x, y) = (500.0 + at as f32 * 3.0, 350.0);
-        let part = if is_there { 1.0 } else { 0.0 };
-        let place = match does {
-            Does::Grows => (x, 0.0, part),
-            Does::Shrinks => (x, 0.0, 1.0 - part),
-            Does::Turns => (x, part * 90.0, 1.0),
-            Does::Comes => (x - (1.0 - part) * 1_000.0, 0.0, 1.0),
-        };
-        let place = Placement {
-            x: place.0,
-            y,
-            degrees: place.1,
-            scale: place.2,
-            above: 0,
-        };
-        thing.styled(|style| {
-            style.opacity = 0.5;
-            style.place = Some(place);
-            style.entrance = Some(Entrance {
-                place: Some(place),
-                opacity: 0.0,
-            });
-            style.motion = Some(Motion {
-                ms: 1_500,
-                delay_ms: 0,
-                curve: Curve::Linear,
-            });
-        })
-    });
-    let scene = Thing::scene("scene", 1_000.0, 700.0).filling().reaching();
-    scene.holding(things.collect::<Vec<_>>())
-}
-
-/// What is on its way may be of another size in every picture, and the toolkit keeps
-/// a texture for each of them for a while.
-fn what_is_on_its_way_leaves_nothing_behind(window: &Window) {
-    for (does, count, side) in [
-        (Does::Grows, 32, 200.0),
-        (Does::Grows, 8, 700.0),
-        (Does::Shrinks, 20, 400.0),
-        (Does::Turns, 20, 300.0),
-        (Does::Comes, 20, 300.0),
-        (Does::Comes, 3, 900.0),
-    ] {
-        let begins = Begins {
-            size: (3_840, 2_160),
-            moving: true,
-            ..Begins::default()
-        };
-        let mut harness = PageHarness::with(on_the_way(does, count, side, false), begins);
-        harness.advance(20);
-        let mut screen = Screen::of(harness, window);
-        screen.draws();
-        screen.harness.show(on_the_way(does, count, side, true));
-        let mut most = 0;
-        for _ in 0..100 {
-            most = most.max(screen.draws().kept);
-            screen.harness.advance(16);
-        }
-        let told = format!("{does:?} {count} of {side}: {} MiB", most / MIB);
-        assert!(most <= MOST, "{told}");
-        // At its place it is faded as a whole again.
-        let layers = screen.draws().layers.len();
-        assert_eq!(layers, count, "{told}");
-    }
-}
-
 #[test]
 fn what_is_faded_takes_no_more_than_is_counted_for_it() {
     on_a_window(|window| {
         no_layer_is_larger_than_it_was_counted(window);
         what_a_control_has_to_have_is_counted(window);
-        what_is_on_its_way_leaves_nothing_behind(window);
+        on_the_way::what_is_on_its_way_leaves_nothing_behind(window);
+        on_the_way::what_comes_into_view_leaves_nothing_behind(window);
+        on_the_way::what_cuts_a_scene_can_change(window);
     });
 }

@@ -84,8 +84,12 @@ impl PluginPages {
         }
     }
 
-    /// Parties ends because somebody wants it to. It waits for the disk, but not
-    /// for long.
+    /// Parties ends because somebody wants it to. Waits for nothing.
+    pub fn will_end(&self) {
+        self.codes.will_end();
+    }
+
+    /// The same, and waits for the disk, but not for long.
     pub fn end(&self) {
         self.codes.end();
     }

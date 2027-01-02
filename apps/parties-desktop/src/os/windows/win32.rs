@@ -3,7 +3,7 @@
 //! These things have no safe wrapper in the crates the shell builds on:
 //!
 //! - **The state of a key** while another program has the focus
-//!   (`GetAsyncKeyState`), which is what push to talk reads.
+//!   (`GetAsyncKeyState`), which is what push to talk reads ([`key_down`]).
 //! - **The client's own window** in front and on the screen: lurq shows and
 //!   hides it (`parties_ui::window::Host`) and gives its handle, but has
 //!   no command that gives a window the focus, and says whether one is in
@@ -33,6 +33,7 @@
 //! - **The monitors** and what the taskbar leaves of them, in [`monitors`].
 //! - **A window in full screen** fills its monitor, in [`full_screen`].
 //! - **The icon of the windows** is that of the program, in [`window_icon`].
+//! - **The end of the session**, in [`session_end`].
 //!
 //! - **Passkeys and security keys**: `webauthn.dll`, in the module
 //!   [`webauthn`] below this one, which has its own account of what it
@@ -76,7 +77,6 @@ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 #[cfg(feature = "mcp")]
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 #[cfg(feature = "mcp")]
@@ -95,9 +95,11 @@ pub mod apartment;
 pub mod authenticode;
 pub mod awake;
 pub mod full_screen;
+mod key_state;
 pub mod languages;
 pub mod memory;
 pub mod monitors;
+pub mod session_end;
 pub mod stream_window;
 pub mod taskbar;
 #[cfg(test)]
@@ -106,17 +108,7 @@ pub mod webauthn;
 pub mod window_icon;
 
 pub use awake::StayAwake;
-
-/// Whether the key or mouse button with this virtual-key code is down
-/// right now, whichever program has the focus.
-#[must_use]
-pub fn key_down(virtual_key: u16) -> bool {
-    // SAFETY: `GetAsyncKeyState` takes a number and returns a number; it
-    // has no precondition, and a code that names no key reads as "up".
-    let state = unsafe { GetAsyncKeyState(i32::from(virtual_key)) };
-    // The most significant bit says "down".
-    state < 0
-}
+pub use key_state::key_down;
 
 /// Gives the client's window the focus, in front of the others, once it is
 /// on the screen. Returns whether it was: a window the toolkit has yet to

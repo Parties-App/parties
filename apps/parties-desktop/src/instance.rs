@@ -29,7 +29,7 @@
 //! whose user is in a call says so ([`Answer::Busy`]) and stays.
 //!
 //! The first client answers each handover with one byte: taken, or
-//! "leaving" once its window closed and it is on its way out. A client
+//! "leaving" once somebody wanted its end or its window closed. A client
 //! that is ending still owns the pipe for a while, and a start that handed
 //! it something and ended would leave the user with nothing. So a start
 //! that is told "leaving", or that reaches a pipe nobody answers on, waits

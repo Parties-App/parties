@@ -41,6 +41,7 @@ mod bar;
 mod board;
 mod content;
 mod controls;
+mod cuts;
 #[cfg(test)]
 pub(crate) mod dice;
 mod faces;
@@ -87,6 +88,7 @@ pub use self::symbols::{SYMBOLS, symbol};
 pub use self::turns::PageTurns;
 pub use self::words::PageTexts;
 use self::{
+    cuts::Cuts,
     focus::Heir,
     heart::Heart,
     node::{NodeProps, NodeView, id_of},
@@ -160,7 +162,7 @@ impl Component for BoardView {
                 board: board.clone(),
                 key: Arc::clone(&key),
                 stand,
-                within: Within::Page,
+                within: Within::Page(Cuts::of_page(place)),
             };
             let id = id_of(&key);
             Element::component_keyed::<NodeView>(key, props).id(id)

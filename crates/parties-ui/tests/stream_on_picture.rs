@@ -371,7 +371,11 @@ fn a_camera_is_drawn_asked_for_and_offered_from_480_by_210() {
         point_at(&mut shell, stream);
         let drawn = size_of(&mut shell, "stream-camera", stream).is_some();
         let offered = size_of(&mut shell, "stream-camera-toggle", stream).is_some();
-        let asked = shell.model.camera_cells_signal().get_untracked();
+        let asked = shell
+            .model
+            .canvas_drawn_signal()
+            .get_untracked()
+            .camera_cells;
         let found = [drawn, offered, asked.contains(&stream)];
         assert_eq!(found, [has_room; 3], "{size:?}");
     }

@@ -30,6 +30,9 @@ pub struct ActivityPage {
     /// It has the middle of the room. Otherwise it was put away: it goes on, and
     /// its line in the list of channels leads back to it.
     pub on_canvas: bool,
+    /// The user opened it after the streams on the canvas: where there is no room
+    /// for both, it is the page that is drawn.
+    pub opened_last: bool,
     pub stands: PageStands,
 }
 

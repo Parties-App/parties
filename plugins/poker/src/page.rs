@@ -10,6 +10,7 @@
 //! |---|---|
 //! | `place` | Which page there is for the room there is, and where everything lies |
 //! | `motion` | What happened as one look of the table after the other |
+//! | `sounds` | What is heard of it, and when it is one's turn |
 //! | `untold` | What the end of a hand changed and the page does not say yet |
 //! | `moment` | The table as the page may say it is just now |
 //! | `table`, `seats`, `cards`, `chips` | The scene |
@@ -31,6 +32,7 @@ mod raise;
 mod say;
 mod seats;
 mod session;
+mod sounds;
 mod table;
 mod turn;
 mod untold;
@@ -53,6 +55,7 @@ use place::Which;
 use pressed::{Pressed, is_to_be_had};
 use raise::{Raising, Range};
 use session::Session;
+use sounds::Sounds;
 use turn::TurnBar;
 use untold::until_told;
 
@@ -84,10 +87,13 @@ pub struct Page {
     /// What is shown when that end has come.
     then: Option<State>,
     film: Film,
+    sounds: Sounds,
     raising: Option<Raising>,
     pressed: Option<Pressed>,
     is_session_open: bool,
     now_ms: u64,
+    /// When it looks different though nothing happens.
+    looks_other_at: Option<u64>,
 }
 
 impl ClientPart for Page {
@@ -101,10 +107,15 @@ impl ClientPart for Page {
     fn update(&mut self, event: EventOf<Self>, client: &mut Client<Self>) {
         self.now_ms = client.now();
         self.film.goes_on(self.now_ms);
+        // Woken for what is heard alone.
+        let looks_same = self.looks_other_at.is_none_or(|at| at > self.now_ms);
+        if matches!(event, Event::Woke) && looks_same {
+            client.same_page();
+        }
         match event {
             Event::Said(state) => self.hears(state, client.context()),
             Event::Act(act) => self.does(act, client),
-            Event::Context if client.context().still => self.film.rests(),
+            Event::Context if client.context().still => self.film.rests(self.now_ms),
             Event::Context | Event::Woke | Event::Garbled(_) | Event::Members(_) => {}
         }
         if self.film.is_at_rest()
@@ -116,7 +127,10 @@ impl ClientPart for Page {
             .pressed
             .filter(|pressed| pressed.until_ms > self.now_ms);
         self.pressed = pressed;
-        if let Some(at) = self.next_change(client.context().me.id) {
+        self.sounds(client);
+        self.looks_other_at = self.next_look(client.context().me.id);
+        let sound = self.next_sound(client.context());
+        if let Some(at) = self.looks_other_at.into_iter().chain(sound).min() {
             let ms = u32::try_from(at.saturating_sub(self.now_ms)).unwrap_or(u32::MAX);
             client.wake_after(ms);
         }
@@ -146,6 +160,22 @@ impl ClientPart for Page {
 }
 
 impl Page {
+    /// Has the client play what is to be heard now.
+    fn sounds(&mut self, client: &Client<Self>) {
+        let context = client.context();
+        let notes = self.film.take_notes(self.now_ms);
+        let turn = self.own_turn(context.me.id);
+        let when = (self.now_ms, context.seen);
+        self.sounds
+            .play(&notes, turn, when, |name| client.cue(name));
+    }
+
+    /// The turn the user has and did nothing in yet.
+    fn own_turn(&self, me: MemberId) -> Option<Turn> {
+        let state = self.state.as_ref()?;
+        self.moment(state, me).own_turn().map(|_| state.turn)
+    }
+
     fn hears(&mut self, state: State, context: &Context) {
         let turn = state.turn;
         self.raising = self.raising.filter(|raising| raising.turn == turn);
@@ -249,17 +279,23 @@ impl Page {
     }
 
     /// When the page is another one though nothing happened.
-    fn next_change(&self, me: MemberId) -> Option<u64> {
+    fn next_look(&self, me: MemberId) -> Option<u64> {
         let state = self.state.as_ref()?;
         let moment = self.moment(state, me);
         let said = moment.own_turn().is_none().then(|| say::say(&moment));
         let time = said.and_then(|say| say.time);
         let second = time.and_then(|time| next_second(&time, self.now_ms));
         let pressed = self.pressed.map(|pressed| pressed.until_ms);
-        [second, pressed, self.film.next()]
-            .into_iter()
-            .flatten()
-            .min()
+        let all = [second, pressed, self.film.next()];
+        all.into_iter().flatten().min()
+    }
+
+    /// When there is something to hear, or to ask for again.
+    fn next_sound(&self, context: &Context) -> Option<u64> {
+        let note = self.film.next_note().filter(|_| context.seen);
+        let turn = self.own_turn(context.me.id);
+        let turn = self.sounds.again_at(turn, self.now_ms);
+        note.into_iter().chain(turn).min()
     }
 }
 

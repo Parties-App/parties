@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::limits::MAX_WAITING_SOUNDS;
-use crate::plugin_page::PluginPageEnd;
+use crate::plugin_page::{PluginPageEnd, PluginSound, SoundOf};
 
 impl Board {
     pub fn new(context: PageContext) -> Self {
@@ -124,12 +124,15 @@ impl Plain {
         self.news.pictures.insert(name.to_owned());
     }
 
-    /// To be heard now. With so many waiting it is not worth it any more.
-    pub fn sound(&mut self, name: &str, file: &Bytes) {
+    /// To be heard now, as long as this run of the page on `board` goes on. With
+    /// so many waiting it is not worth it any more.
+    pub fn sound(&mut self, name: &str, sound: PluginSound, board: &Arc<Board>) {
         if self.news.sounds.len() < MAX_WAITING_SOUNDS {
+            let (board, run) = (Arc::downgrade(board), self.run);
             self.news.sounds.push_back(PageSound {
                 name: name.to_owned(),
-                file: file.clone(),
+                sound,
+                of: SoundOf { board, run },
             });
         }
     }

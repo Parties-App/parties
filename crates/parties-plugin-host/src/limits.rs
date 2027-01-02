@@ -256,9 +256,6 @@ pub const PAGE_FIRST_CALL: Duration = Duration::from_secs(2);
 pub const PAGE_EVERY: Duration = Duration::from_nanos(1_000_000_000_u64.div_ceil(30));
 /// The shortest time after which a page is woken.
 pub const WAKE_AFTER_AT_LEAST: Duration = Duration::from_millis(33);
-/// How many sounds a second a page asks for, and how many at once. No more of
-/// them wait either: one that is late is not worth hearing.
-pub const PAGE_SOUNDS_A_SECOND: usize = 4;
 /// With so many pages that break a rule it is closed.
 pub const MAX_PAGE_FAULTS: u32 = 10;
 /// How many things a person did wait for the page at most.

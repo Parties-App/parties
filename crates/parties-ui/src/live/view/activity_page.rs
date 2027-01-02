@@ -9,9 +9,9 @@
 use parties_core::{PageCodeName, PluginPageEnd, RunPageError};
 use parties_store::settings::TrustedPlugin;
 
-use super::{Press, StartNumber, ViewState, watched::WatchedStream};
+use super::{Press, StartNumber, ViewState};
 use crate::live::source::SessionKey;
-use crate::model::{ActivityRef, CenterView, PageNumber};
+use crate::model::{ActivityRef, CenterView, OnCanvas, PageNumber};
 
 /// What a page is of.
 #[derive(Clone, Debug, PartialEq)]
@@ -72,10 +72,10 @@ pub enum PageEnd {
 pub struct OpenPage {
     number: PageNumber,
     pub of: PageOf,
-    /// It has the middle of the room; otherwise it was put away into its line.
+    /// It is open on the canvas; otherwise it was put away into its line.
     pub in_front: bool,
-    /// The streams that had the middle before it, for when it closes.
-    aside: Vec<WatchedStream>,
+    /// The user opened it after the streams that are on the canvas.
+    pub opened_last: bool,
     /// The code the user wants although Parties ended while it had it.
     pub all_the_same: Option<PageCodeName>,
     pub stage: PageStage,
@@ -110,6 +110,8 @@ pub struct AheadPage {
     pub press: u32,
     /// Until when they are waited for, once the party said that they are there.
     pub until_ms: Option<i64>,
+    /// They pressed a stream since: that was opened last, whenever the page comes.
+    pub stream_since: bool,
 }
 
 /// The question whether a page is to be opened, and what it was asked about.
@@ -156,66 +158,50 @@ impl PageView {
         open.is_some_and(|page| (page.of.session, page.of.activity) == (session, activity))
     }
 
-    /// The page of `of` takes the place of the one that was open, and of the
-    /// `streams` in the middle of the room. It closes back to what that one
-    /// would have closed back to. `all_the_same`: the code the user wants
-    /// although Parties ended while it had it.
-    fn begin(
-        &mut self,
-        of: PageOf,
-        streams: Vec<WatchedStream>,
-        all_the_same: Option<PageCodeName>,
-    ) {
-        let before = self.open.take();
-        let aside = match before.filter(|page| page.in_front) {
-            Some(page) if streams.is_empty() => page.aside,
-            _ => streams,
-        };
+    /// The page of `of` takes the place of the one that was open. `all_the_same`:
+    /// the code the user wants although Parties ended while it had it.
+    fn begin(&mut self, of: PageOf, all_the_same: Option<PageCodeName>) {
         self.last = self.last.wrapping_add(1);
         self.open = Some(OpenPage {
             number: PageNumber(self.last),
             of,
             in_front: true,
-            aside,
+            opened_last: true,
             all_the_same,
             stage: PageStage::Opening,
         });
     }
 
-    fn bring_to_front(&mut self, streams: Vec<WatchedStream>) {
-        if let Some(page) = self.open.as_mut().filter(|page| !page.in_front) {
+    fn bring_to_front(&mut self) {
+        if let Some(page) = &mut self.open {
             page.in_front = true;
-            page.aside = streams;
+            page.opened_last = true;
         }
     }
 
-    /// The page goes into its line and runs on: something else has the middle
+    /// The user pressed a stream: it was opened after the page, and after the one
+    /// that is on its way.
+    pub fn stream_opened(&mut self) {
+        if let Some(page) = &mut self.open {
+            page.opened_last = false;
+        }
+        if let Some(ahead) = &mut self.ahead {
+            ahead.stream_since = true;
+        }
+    }
+
+    /// The page goes into its line and runs on: the tiles are wanted in the middle
     /// of the room. One that is over has nothing to go on with and is closed.
     pub fn put_away(&mut self) {
         self.open.take_if(|page| page.is_over());
         if let Some(page) = &mut self.open {
             page.in_front = false;
-            page.aside.clear();
         }
     }
 
-    /// The party in front is another one from now on. What the page took the place
-    /// of is of the party that was, and does not come back into this one.
-    pub fn leave_party(&mut self) {
-        if let Some(page) = &mut self.open {
-            page.aside.clear();
-        }
-    }
-
-    /// The page goes with its channel, and the streams that had its place before
-    /// with it.
-    pub fn goes_with_its_room(&mut self) {
+    /// Closes the page that is open. The streams beside it stay where they are.
+    pub fn close(&mut self) {
         self.open = None;
-    }
-
-    /// Closes the page. Answers with the streams that had its place before.
-    fn close(&mut self) -> Vec<WatchedStream> {
-        self.open.take().map(|page| page.aside).unwrap_or_default()
     }
 
     /// How far a page is. One that is not open any more says nothing, and
@@ -233,26 +219,24 @@ impl PageView {
 }
 
 impl ViewState {
-    /// Opens the page of `of` in the middle of the room, in the place of what was
-    /// there. The streams go, and come back when the page is closed.
+    /// Opens the page of `of` on the canvas, beside the streams that are there.
     pub fn begin_page(&mut self, of: PageOf, all_the_same: Option<PageCodeName>) {
         self.show_the_room();
-        let streams = self.watched.take_canvas();
-        self.activities.pages.begin(of, streams, all_the_same);
+        self.activities.pages.begin(of, all_the_same);
     }
 
-    /// The page that is open comes back into the middle of the room.
+    /// The page that is open comes back onto the canvas.
     pub fn bring_page_to_front(&mut self) {
         self.show_the_room();
-        let streams = self.watched.take_canvas();
-        self.activities.pages.bring_to_front(streams);
+        self.activities.pages.bring_to_front();
     }
 
-    /// Closes the page that is open. What was in its place before comes back,
-    /// where nothing else is there by now.
-    pub fn close_page(&mut self) {
-        let before = self.activities.pages.close();
-        self.watched.put_back(before);
+    /// What is drawn of what is open on the canvas: the window said whether that has
+    /// room for a page beside pictures.
+    pub fn on_canvas(&self) -> OnCanvas {
+        let page = self.activities.pages.open().filter(|page| page.in_front);
+        let page = page.map(|page| page.opened_last);
+        OnCanvas::of(page, self.watched.has_canvas(), self.canvas_holds_both)
     }
 
     /// The user wants the tiles in the middle of the room: nobody is watched there

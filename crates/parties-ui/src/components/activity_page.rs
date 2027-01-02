@@ -1,10 +1,11 @@
-//! The page of an activity in the middle of the room: the frame of the client
-//! around it, and under it the strip of the room's streams, while it has any.
+//! The page of an activity on the canvas in the middle of the room
+//! ([`super::room_canvas`]): the frame of the client around it.
 //!
 //! The bar is the client's, and the page cannot draw over it. Under the bar
 //! stands what the plugin draws ([`PluginPageView`]), or what there is to say
 //! while nothing of it does. The frame says to whoever runs the page how large it
-//! is ([`PageLook`]).
+//! is ([`PageLook`]), and keeps from it what was pressed in the client
+//! ([`PageShield`]).
 
 use std::{
     mem::{Discriminant, discriminant},
@@ -18,6 +19,7 @@ use lurq::{
     app::{
         component::Component,
         ctx::{Ctx, FocusHandle},
+        events::MouseEvent,
     },
     components::{Column, Rect, Row, Stack},
     core::ElementRef,
@@ -30,16 +32,13 @@ use super::{
     party_settings::plain_button,
     picture_viewing::progress_line,
     plugin_page::{PageBoard, PluginPageView},
-    stream_strip::{GAP, STRIP, StreamStrip, StreamStripProps, TILES_UNDER_A_PAGE},
+    press_shield::PageShield,
     surface::FILL,
     tokens,
 };
 use crate::{
     commands::{ActivityCommand, Command},
-    model::{
-        ActivityPage, PageNotice, PageNumber, PageOffer, PageStands, StreamSource, UserId,
-        VoiceRoom,
-    },
+    model::{ActivityPage, PageNotice, PageNumber, PageOffer, PageStands},
     msg,
     theme::{Animated, Enter, TextRole, Tokens, tokens::RADIUS_MENU, typography::paragraph},
     view_model::{ShellModel, activities::PageLook, set_if_changed, watched::lock},
@@ -59,55 +58,18 @@ const PROGRESS: f32 = 200.0;
 /// A page nobody hears of, until it is live again.
 const LOST: f32 = 0.52;
 
-/// The middle panel while a page is in it, in a stage of `size`.
-pub(super) fn page_and_strip(
-    model: &ShellModel,
-    room: &VoiceRoom,
-    page: Arc<ActivityPage>,
-    (me, size): (UserId, (f32, f32)),
-) -> Column {
-    let mut streams = room.streams.iter();
-    let has_strip = streams.any(|stream| stream.source != StreamSource::Music);
-    let under = if has_strip { STRIP + GAP } else { 0.0 };
-    let frame = PageFrameProps {
-        model: model.clone(),
-        size: (size.0, (size.1 - under).max(0.0)),
-        page,
-    };
-    let strip = has_strip.then(|| {
-        let strip = StreamStripProps {
-            model: model.clone(),
-            me,
-            room: room.clone(),
-            on_canvas: Vec::new(),
-            apart: model.popped_out(),
-            tiles_from: TILES_UNDER_A_PAGE,
-            width: size.0,
-        };
-        Element::component_keyed::<StreamStrip>("stream-strip", strip)
-    });
-    // By its activity: a page that is opened again stays in its frame.
-    let key = format!("activity-page-{}", frame.page.activity.id);
-    Column::new()
-        .width(FILL)
-        .flex(1.0)
-        .spacing(GAP)
-        .child(Element::component_keyed::<PageFrame>(key, frame))
-        .with_children(strip)
-}
-
 #[derive(Clone, PartialEq)]
-struct PageFrameProps {
-    model: ShellModel,
-    page: Arc<ActivityPage>,
-    size: (f32, f32),
+pub(super) struct PageFrameProps {
+    pub(super) model: ShellModel,
+    pub(super) page: Arc<ActivityPage>,
+    pub(super) size: (f32, f32),
 }
 
 /// What stands under the bar, as far as the keyboard can be in it: of which page,
 /// how that stands, and what it offers.
 type Under = (PageNumber, Discriminant<PageStands>, Option<PageOffer>);
 
-struct PageFrame {
+pub(super) struct PageFrame {
     focus: FocusHandle,
     /// What the menu of a narrow bar hangs from.
     more: ElementRef,
@@ -174,10 +136,13 @@ impl Component for PageFrame {
             }
             PageStands::Open | PageStands::Lost => {
                 let board = model.page_board(page.number);
+                let pressed = model.clone();
                 let drawn = Stack::new()
                     .width(FILL)
                     .height(FILL)
-                    .with_children(board.map(|board| ctx.mount::<PluginPageView>(board)));
+                    .on_mouse_down_passive(move |event: MouseEvent| pressed.pressed_on_page(&event))
+                    .with_children(board.map(|board| ctx.mount::<PluginPageView>(board)))
+                    .child(ctx.mount::<PageShield>(model.clone()));
                 if page.stands == PageStands::Lost {
                     drawn.opacity(LOST).inert(true)
                 } else {

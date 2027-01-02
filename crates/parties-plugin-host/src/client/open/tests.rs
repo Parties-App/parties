@@ -63,8 +63,10 @@ fn what_a_page_is_refused_wakes_nobody() {
         heard(&mut page, |shared| refused(shared, b"a", false)),
         silent
     );
-    let no_sound = |shared: &Shared| shared.say(|desk| desk.cue("deal.png"));
+    let no_sound = |shared: &Shared| assert!(!shared.say(|desk| desk.cue("deal.png")));
     assert_eq!(heard(&mut page, no_sound), silent);
+    let too_soon = |shared: &Shared| assert!(!shared.say(|desk| desk.may_cue(|_| false)));
+    assert_eq!(heard(&mut page, too_soon), silent);
     let nothing = |shared: &Shared| assert_eq!(shared.next(), None);
     assert_eq!(heard(&mut page, nothing), silent);
 }
@@ -90,7 +92,7 @@ fn whatever_a_page_says_is_heard_with_one_wake() {
     let once = (1, true);
     let sends = |shared: &Shared| assert!(shared.say(|desk| desk.send(b"a", || true)));
     assert_eq!(heard(&mut page, sends), once);
-    let cues = |shared: &Shared| shared.say(|desk| desk.cue("deal.wav"));
+    let cues = |shared: &Shared| assert!(shared.say(|desk| desk.cue("deal.wav")));
     assert_eq!(heard(&mut page, cues), once);
     let fails = |shared: &Shared| shared.say(|desk| desk.fault(PageFault::TooManyNodes(9)));
     assert_eq!(heard(&mut page, fails), once);

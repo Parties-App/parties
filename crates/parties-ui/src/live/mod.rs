@@ -324,7 +324,7 @@
 //!   not while the user put it away ([`Command::SetStreamCameraShown`]),
 //!   the room is out of view, the window is in the tray, the cell of the
 //!   screen is too small for it (which the window says,
-//!   [`ShellModel::camera_cells_signal`]), or the stream is in a window of
+//!   [`ShellModel::canvas_drawn_signal`]), or the stream is in a window of
 //!   its own.
 //!   A camera has no sound, so nothing of it is kept in between. The
 //!   picture is dragged in the window (the toolkit's drag, the model's
@@ -761,7 +761,7 @@ pub use self::effect::{Effect, Outcome};
 pub use self::error::LiveError;
 pub use self::files::{ChooseFiles, FileRequest, NoPhoto, files_left_out};
 pub use self::licences::ReadLicences;
-pub use self::options::{ApplyOn, Clipboard, FullScreen, LiveOptions, Observer, OpenLink, Wake};
+pub use self::options::*;
 pub use self::project::project;
 pub use self::route::{route, settle};
 pub use self::source::{

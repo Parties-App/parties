@@ -179,12 +179,9 @@ pub(super) fn shown(
     now_ms: i64,
 ) -> Activities {
     let page = open_page(view, sources, now_ms);
-    let menu_of = page
-        .as_ref()
-        .filter(|page| page.on_canvas)
-        .map(|page| page.number);
+    let number = page.as_ref().map(|page| page.number);
     Activities {
-        page_menu: menu_of.is_some() && view.activities.page_menu == menu_of,
+        page_menu: number.is_some() && view.activities.page_menu == number,
         page,
         ..party.map(PartyView::activities).unwrap_or_default()
     }

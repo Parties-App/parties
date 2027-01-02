@@ -27,14 +27,14 @@ use parties_core::limits::{
     PART_FETCH_EVERY, PART_RETRY_MIN, PART_VERSIONS_IN_A_PLACE,
 };
 use parties_core::plugin_page::drawing::Picture;
-use parties_core::{Acted, PartError, PluginAssets, PluginPageEnd, PluginPageState};
+use parties_core::{Acted, PartError, PluginAssets, PluginPageEnd, PluginPageState, RunPage};
 use parties_proto::limits::{MAX_PAGE_PICTURE_LEN, MAX_PAGE_PICTURES};
 use parties_proto::v2::event::Body;
 use parties_proto::v2::page_client_frame::Kind as FromPage;
 use parties_proto::v2::page_server_frame::Kind as ToPage;
 use parties_proto::v2::{MemberJoined, MemberUpdated, PageEndReason, PagePicture};
 use parties_testkit::TestPlugin;
-use running::{Drawer, context, sketch_of};
+use running::{Drawer, context, sketch_of, unseen, wanted};
 use stage_with_pages::*;
 use support::{ME, config, member, soon};
 
@@ -289,7 +289,8 @@ async fn takes_all_places(stage: &mut Stage) -> Vec<Arc<PluginAssets>> {
 }
 
 /// All places for parts are taken, by two pages of the plugin and by what
-/// somebody has of others. An update needs none of its own.
+/// somebody has of others. An update needs none of its own, also when each page
+/// was heard last in another version.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_update_has_the_place_of_what_it_replaces() {
     let mut stage = Stage::new(185, config()).await;
@@ -314,7 +315,75 @@ async fn an_update_has_the_place_of_what_it_replaces() {
         }
         assert_ne!(page.page.picture(&ace()), Some(old));
         assert_eq!(page.packed, changes + 1);
+        for side in _sides.iter_mut().take(3 - turn as usize) {
+            tells(side, "cue 1 deal.wav").await;
+        }
+        let is_heard = |page: &Drawer| page.sounds.len() == turn as usize;
+        match turn {
+            1 => {
+                page.until("its sound", is_heard).await;
+                twin.until("its sound", is_heard).await;
+            }
+            // Which of them has which side is not known.
+            2 => tokio::select! {
+                () = page.until("a sound", is_heard) => {}
+                () = twin.until("a sound", is_heard) => {}
+            },
+            _ => {}
+        }
     }
+}
+
+/// What a version brought goes with it, and a page that was heard holds on to
+/// nothing of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_that_was_heard_lets_go_of_the_version_before() {
+    let mut stage = Stage::new(191, config()).await;
+    let (mut page, mut side) = stage.opens().await;
+    tells(&mut side, "cue 1 deal.wav").await;
+    page.until("its sound", |page| page.sounds.len() == 1).await;
+    let of_page = stage.member.plugin_assets(MUSIC).await;
+    let assets = soon(of_page.expect("of the page").ready()).await;
+    let assets = Arc::downgrade(&assets.expect("whole"));
+    assert!(assets.upgrade().is_some(), "the page has them");
+    stage.updates(&edition(1)).await;
+    let _side = stage.takes().await;
+    page.states.clear();
+    page.is_open().await;
+    let gone = async {
+        while assets.upgrade().is_some() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    soon(gone).await;
+}
+
+/// What was heard while nobody saw the page counts when its code runs anew, and
+/// the page knows of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_run_of_a_page_nobody_sees_has_no_sound_of_its_own() {
+    let mut stage = Stage::new(192, config()).await;
+    let page = stage.member.run_page(RunPage {
+        context: unseen(),
+        ..wanted(ACTIVITY)
+    });
+    let mut page = Drawer::of(page).expect("a page");
+    let mut side = stage.takes().await;
+    page.is_open().await;
+    let says = |page: &Drawer| page.texts().iter().any(|text| text.contains("cued:"));
+    tells(&mut side, "cue 2 deal.wav").await;
+    tells(&mut side, "show").await;
+    page.until("how many were taken", says).await;
+    assert!(page.texts().contains(&"context:unseen cued:1"));
+    stage.updates(&edition(1)).await;
+    let mut side = stage.takes().await;
+    page.states.clear();
+    page.is_open().await;
+    tells(&mut side, "cue 2 deal.wav").await;
+    tells(&mut side, "show").await;
+    page.until("how many were taken", says).await;
+    assert!(page.texts().contains(&"context:unseen cued:0"));
+    assert_eq!(page.sounds.len(), 1);
 }
 
 /// More versions are in use than have one place. The page lets go of the

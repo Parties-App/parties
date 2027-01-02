@@ -151,6 +151,8 @@ impl ViewState {
                 },
                 // Nobody is on the way into a room for it.
                 Effect::JoinVoice(join) => self.room_presses.ended(join.number),
+                // Nor out of one.
+                Effect::LeaveVoice { .. } => self.room_presses.stays(),
                 // The page of them offers to try again.
                 Effect::ReadLicences => self.licences = Some(Licences::Failed),
                 Effect::AskKey { request, .. } if self.keys.request() == Some(*request) => {

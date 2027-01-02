@@ -22,3 +22,12 @@ pub struct JoinEnd {
     pub number: u32,
     pub result: Result<(), RequestError>,
 }
+
+/// What of the user's voice was refused.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VoiceRefusal {
+    /// To leave the room: they are in it still.
+    Leave(RequestError),
+    /// To unmute or undeafen them, with the words for that.
+    Flag { failed: String, error: RequestError },
+}

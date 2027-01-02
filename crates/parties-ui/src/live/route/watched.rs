@@ -19,21 +19,15 @@ use super::video::video_kind;
 use super::wishes::room_on_show;
 use super::{front, show_party, voice};
 use crate::commands::Command;
-use crate::model::{CenterView, PartyId, StreamName, StreamView, UserId, View};
+use crate::model::{CanvasDrawn, CenterView, PartyId, StreamName, StreamView, UserId, View};
 
 /// Routes a command about a watched stream.
 pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -> Vec<Effect> {
+    if opens_a_stream(view, sources, &command) {
+        view.pressed(Press::Stream);
+        return Vec::new();
+    }
     match command {
-        Command::WatchStream(owner, source) => {
-            if let Some(stream) = open(view, sources, (owner, source)) {
-                view.watched.watch_only(stream);
-            }
-        }
-        Command::AddStream(name) => {
-            if let Some(stream) = open(view, sources, name) {
-                view.watched.add(stream);
-            }
-        }
         Command::LeaveStream(name) => with(name, |stream| view.watched.leave(stream)),
         // The room shows its tiles again.
         Command::CloseStream => view.show_tiles(),
@@ -44,6 +38,7 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
             if let Some(stream) = stream_of(name).filter(|_| on_show) {
                 view.watched.fill_screen(stream);
                 if view.watched.full_screen() == Some(stream) {
+                    view.pressed(Press::Stream);
                     view.close_menus();
                 }
             }
@@ -105,6 +100,13 @@ pub(in crate::live) fn stream_of((UserId(owner), source): StreamName) -> Option<
     Some((owner, video_kind(source)?))
 }
 
+/// The window drew its canvas like this: what it has no room for is not received.
+pub fn canvas_drawn(view: &mut ViewState, drawn: CanvasDrawn) {
+    let cells = drawn.camera_cells.into_iter().filter_map(stream_of);
+    view.watched.take_camera_cells(cells.collect());
+    view.canvas_holds_both = drawn.holds_both;
+}
+
 fn with(name: StreamName, act: impl FnOnce(StreamOf)) {
     if let Some(stream) = stream_of(name) {
         act(stream);
@@ -129,6 +131,25 @@ fn come_to_the_room(view: &mut ViewState, sources: &Sources) {
     }
 }
 
+/// Does `command` if it puts a stream that is there onto the canvas, and says whether
+/// it did. Whether somebody pressed for that is the caller's to know.
+pub(super) fn opens_a_stream(view: &mut ViewState, sources: &Sources, command: &Command) -> bool {
+    let (name, is_alone) = match command {
+        Command::WatchStream(owner, source) => ((*owner, *source), true),
+        Command::AddStream(name) => (*name, false),
+        _ => return false,
+    };
+    let Some(stream) = open(view, sources, name) else {
+        return false;
+    };
+    if is_alone {
+        view.watched.watch_only(stream);
+    } else {
+        view.watched.add(stream);
+    }
+    true
+}
+
 /// Brings the room into view for a stream that is shared into it. `None`,
 /// and nothing has changed, for one that is not: it ended, or it is of
 /// another room.
@@ -136,7 +157,6 @@ fn open(view: &mut ViewState, sources: &Sources, name: StreamName) -> Option<Str
     let (_, session) = front(view, sources)?;
     let stream = stream_of(name)?;
     is_shared(&session.data, stream).then(|| {
-        view.pressed(Press::Stream);
         view.center = CenterView::Room;
         // The streams take the place of the tiles that card lay over.
         view.share_diagnostics = None;

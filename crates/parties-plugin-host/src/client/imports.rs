@@ -77,12 +77,12 @@ fn wake_after(store: &mut Store<'_>, (ms,): (u32,)) -> wasmtime::Result<()> {
 
 /// A name can only be read as a whole, and that is not done for one that is not
 /// heard.
-fn cue(store: &mut Store<'_>, (name,): (WasmStr,)) -> wasmtime::Result<()> {
-    if store.data_mut().may_cue(Instant::now()) {
-        let name = name.to_str(&*store)?;
-        store.data().cue(&name);
+fn cue(store: &mut Store<'_>, (name,): (WasmStr,)) -> wasmtime::Result<(bool,)> {
+    if !store.data().may_cue(Instant::now()) {
+        return Ok((false,));
     }
-    Ok(())
+    let name = name.to_str(&*store)?;
+    Ok((store.data().cue(&name),))
 }
 
 fn now(store: &mut Store<'_>, (): ()) -> wasmtime::Result<(u64,)> {

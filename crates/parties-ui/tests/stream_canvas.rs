@@ -437,7 +437,11 @@ fn a_camera_lies_on_the_screen_of_its_owner_only_in_a_cell_with_room_for_it() {
             "{count}"
         );
         // The owner of the state is told which, and asks for no other.
-        let told = shell.model.camera_cells_signal().get_untracked();
+        let told = shell
+            .model
+            .canvas_drawn_signal()
+            .get_untracked()
+            .camera_cells;
         assert_eq!(told.contains(&first), has_room, "{count}");
     }
 }

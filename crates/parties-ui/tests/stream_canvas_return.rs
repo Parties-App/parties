@@ -57,14 +57,26 @@ fn back_to(shell: &mut Harness, window: Size) {
 /// The first stream goes to the whole screen and comes back to `window`:
 /// everything is as it was.
 fn there_and_back(shell: &mut Harness, window: Size, which: &str) {
-    let told = shell.model.camera_cells_signal();
-    let (before, cameras, drawn) = (cells(shell), told.get_untracked(), pictures(shell));
+    let told = shell.model.canvas_drawn_signal();
+    let (before, cameras, drawn) = (
+        cells(shell),
+        told.get_untracked().camera_cells,
+        pictures(shell),
+    );
     let first = shell.model.canvas()[0];
     to_the_screen(shell, first);
-    assert_eq!(told.get_untracked(), cameras, "{which}: on the screen");
+    assert_eq!(
+        told.get_untracked().camera_cells,
+        cameras,
+        "{which}: on the screen"
+    );
     back_to(shell, window);
     assert_eq!(cells(shell), before, "{which}");
-    assert_eq!(told.get_untracked(), cameras, "{which}: the cameras");
+    assert_eq!(
+        told.get_untracked().camera_cells,
+        cameras,
+        "{which}: the cameras"
+    );
     assert_eq!(pictures(shell), drawn, "{which}: the pictures");
 }
 
@@ -116,22 +128,26 @@ fn a_window_that_comes_back_in_steps_has_the_canvas_as_it_was() {
 fn a_window_without_a_size_leaves_the_canvas_and_what_is_asked_for() {
     let window = (1920, 1080);
     let mut shell = opened(3, window);
-    let told = shell.model.camera_cells_signal();
-    let (before, cameras, drawn) = (cells(&mut shell), told.get_untracked(), pictures(&shell));
+    let told = shell.model.canvas_drawn_signal();
+    let (before, cameras, drawn) = (
+        cells(&mut shell),
+        told.get_untracked().camera_cells,
+        pictures(&shell),
+    );
     let streams = shell.model.canvas();
     assert_eq!(cameras.len(), 3, "each has room for a camera");
     let minimised = |shell: &mut Harness, which: &str| {
         resize(shell, (0, 0));
-        assert_eq!(told.get_untracked(), cameras, "{which}");
+        assert_eq!(told.get_untracked().camera_cells, cameras, "{which}");
         assert_eq!(pictures(shell), drawn, "{which}: the pictures");
         resize(shell, window);
         assert_eq!(cells(shell), before, "{which}");
-        assert_eq!(told.get_untracked(), cameras, "{which}: back");
+        assert_eq!(told.get_untracked().camera_cells, cameras, "{which}: back");
     };
     minimised(&mut shell, "in the window");
     to_the_screen(&mut shell, streams[0]);
     resize(&mut shell, (0, 0));
-    assert_eq!(told.get_untracked(), cameras, "on the screen");
+    assert_eq!(told.get_untracked().camera_cells, cameras, "on the screen");
     send(&mut shell, Command::SetStreamFullscreen(None));
     minimised(&mut shell, "after the screen");
 
@@ -146,7 +162,7 @@ fn a_window_without_a_size_leaves_the_canvas_and_what_is_asked_for() {
         .copied()
         .filter(|it| *it != streams[0])
         .collect();
-    assert_eq!(told.get_untracked(), without);
+    assert_eq!(told.get_untracked().camera_cells, without);
     resize(&mut shell, window);
     let expected = fresh(&mut shell);
     assert_eq!(cells(&mut shell), expected);

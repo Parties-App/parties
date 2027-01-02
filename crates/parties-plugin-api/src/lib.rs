@@ -48,7 +48,7 @@ pub use component::{ComponentError, check_client};
 pub use cost::{CostError, check_cost};
 pub use line::LineError;
 pub use manifest::{Manifest, ManifestError};
-pub use media::{PictureError, SoundError};
+pub use media::{PictureError, SoundError, read_sound};
 pub use message::{Spent, TextValue, Texts};
 pub use named::NamedTexts;
 pub use network::{Host, HostError, NetworkRule, NetworkRuleError, Target, Transport};

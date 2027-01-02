@@ -22,6 +22,8 @@ pub struct RoomPress {
 pub struct RoomPresses {
     last: u32,
     ahead: Option<RoomPress>,
+    /// The room the user left, until the party takes them out of it.
+    left: Option<(SessionKey, u64)>,
 }
 
 impl RoomPresses {
@@ -30,9 +32,24 @@ impl RoomPresses {
         self.ahead
     }
 
+    /// Whether the user is on the way out of `room`, where the party has them still.
+    pub fn leaves(self, session: SessionKey, room: u64) -> bool {
+        self.left == Some((session, room))
+    }
+
+    /// The room of `session` the user wants to be in, where the party has them in
+    /// `own`. It names that one also while they are on the way elsewhere.
+    pub fn heads_for(self, session: SessionKey, own: Option<u64>) -> Option<u64> {
+        match self.ahead {
+            Some(ahead) => (ahead.session == session).then_some(ahead.room),
+            None => own.filter(|own| !self.leaves(session, *own)),
+        }
+    }
+
     /// The user asks for a room: the number the join goes by.
     pub fn into_room(&mut self, session: SessionKey, room: u64) -> u32 {
         self.last = self.last.wrapping_add(1);
+        self.left = None;
         self.ahead = Some(RoomPress {
             number: self.last,
             session,
@@ -41,9 +58,22 @@ impl RoomPresses {
         self.last
     }
 
-    /// The user wants to be in no room.
-    pub const fn out(&mut self) {
+    /// The user wants to be in no room. The party has them in `own` until it
+    /// answers.
+    pub const fn out(&mut self, own: Option<(SessionKey, u64)>) {
         self.ahead = None;
+        self.left = own;
+    }
+
+    /// The party does not take the user out of the room they left.
+    pub const fn stays(&mut self) {
+        self.left = None;
+    }
+
+    /// Forgets the room the user left once the party has them elsewhere: `is_in` says
+    /// whether they are in a room still.
+    pub fn follow(&mut self, is_in: impl Fn(SessionKey, u64) -> bool) {
+        self.left = self.left.filter(|(session, room)| is_in(*session, *room));
     }
 
     /// The join with `number` ended, or was never made.

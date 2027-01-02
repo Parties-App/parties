@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use parties_core::PageSound;
+
 use super::{ChooseFiles, ReadLicences, authenticator, updates, video};
 use crate::Command;
 #[cfg(doc)]
@@ -37,6 +39,10 @@ pub type OpenLink = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 /// Makes the window fill the screen it is on (`true`), or brings it back
 /// to the place, the size and the state it had (`false`).
 pub type FullScreen = Arc<dyn Fn(bool) + Send + Sync>;
+
+/// Plays a sound that the page of a plugin asks for, now or not at all: it waits
+/// for nothing. It asks [`PageSound::is_wanted`] right before the sound begins.
+pub type PlaysSound = Arc<dyn Fn(PageSound) + Send + Sync>;
 
 /// Is shown every command of the user before it is routed, on the thread
 /// it was sent from (the window's). It changes nothing of the command.
@@ -106,6 +112,10 @@ pub struct LiveOptions {
     /// send a command. Without it the stream fills the window, at the
     /// size the window has.
     pub full_screen: Option<FullScreen>,
+    /// Plays the sounds of the page of an activity. Whether and how loud they
+    /// are heard is for the host, as it is with the sounds of its own. Without it
+    /// nothing is heard of a page.
+    pub page_sounds: Option<PlaysSound>,
     /// The updater of the shell, in a client that has one
     /// ([`LiveCore::set_updater`]).
     pub updater: Option<Arc<dyn updates::Updater>>,
@@ -167,6 +177,7 @@ impl core::fmt::Debug for LiveOptions {
             .field("takes_photos", &self.takes_photos)
             .field("phone_camera", &self.phone_camera)
             .field("full_screen", &self.full_screen.is_some())
+            .field("page_sounds", &self.page_sounds.is_some())
             .field("updater", &self.updater.is_some())
             .field("authenticator", &self.authenticator.is_some())
             .field("card", &self.card)

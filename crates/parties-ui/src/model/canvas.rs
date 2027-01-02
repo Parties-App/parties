@@ -11,6 +11,10 @@
 
 use super::watching::MAX_WATCHED;
 
+mod beside;
+
+pub use beside::{CanvasDrawn, OnCanvas, page_column};
+
 /// The room between two pictures, in logical pixels.
 pub const CANVAS_GAP: f32 = 8.0;
 

@@ -104,6 +104,7 @@ pub(super) fn apply(state: &mut ShellState, command: Command, camera_corner: &mu
                 && state.party_settings.is_none();
             if in_view && state.watching.on_canvas().any(|view| view.name() == name) {
                 state.watching.full_screen = Some(name);
+                super::activities::stream_opened(state);
             }
         }
         // The window on the screen is the shell's; the state says that the
@@ -115,8 +116,12 @@ pub(super) fn apply(state: &mut ShellState, command: Command, camera_corner: &mu
             });
             state.watching.retain(|_| true);
         }
-        Command::ReturnStream(name) => with(state, name, |view| view.popped_out = false),
+        Command::ReturnStream(name) => {
+            with(state, name, |view| view.popped_out = false);
+            super::activities::stream_opened(state);
+        }
         Command::ReturnStreams => {
+            super::activities::stream_opened(state);
             for view in &mut state.watching.streams {
                 view.popped_out = false;
             }
@@ -160,7 +165,7 @@ fn watch(state: &mut ShellState, name: StreamName) {
         return;
     }
     state.center = CenterView::Room;
-    super::activities::put_away(state);
+    super::activities::stream_opened(state);
     let watching = &mut state.watching;
     let alone = watching.on_canvas().map(StreamView::name).eq([name]);
     if alone || watching.get(name).is_some_and(|view| view.popped_out) {
@@ -189,6 +194,7 @@ fn add(state: &mut ShellState, name: StreamName) {
         return;
     }
     state.center = CenterView::Room;
+    super::activities::stream_opened(state);
     if has_room_beside(state.watching.streams.len()) && state.watching.get(name).is_none() {
         come(state, name);
     }

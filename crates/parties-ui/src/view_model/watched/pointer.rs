@@ -159,6 +159,7 @@ impl ShellModel {
     pub(crate) fn pointer_moved(&self, event: &MouseEvent) -> bool {
         let watched = &self.inner.watched;
         self.pointer_of_main_moved(event);
+        self.pointer_leaves_page_press(event);
         let pointer = &watched.pointer;
         pointer.moved_to(event.pointer_kind, (event.x, event.y));
         pointer.hovers()

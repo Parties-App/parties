@@ -142,10 +142,10 @@ use super::limits::{
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
 use super::route::{
-    DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_said, capture_upkeep,
-    chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen, join_upkeep,
-    kept_in_view, meter_effect, note_place, pages_upkeep, phone_camera_upkeep, rooms_upkeep, route,
-    sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_of,
+    DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_said, canvas_drawn,
+    capture_upkeep, chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen,
+    join_upkeep, kept_in_view, meter_effect, note_place, pages_upkeep, phone_camera_upkeep,
+    rooms_upkeep, route, sessions_changed, settle, shown_streams, slider_settings, stats_in_view,
     stream_upkeep, stream_wishes, take_in, updates_told, wanted_chat, wanted_full, wanted_lookup,
     wanted_page, wanted_previews, wanted_stills, watch_effect, watching_upkeep, write_through,
 };
@@ -160,7 +160,7 @@ use super::video::{FreezeBook, UndecodableBook};
 use super::view::{Owned, ViewState};
 use super::{ApplyOn, LiveOptions};
 use crate::commands::Command;
-use crate::model::{Picture, StreamName};
+use crate::model::{CanvasDrawn, Picture};
 use crate::view_model::{FullPixels, ShareThumbnail, ShellModel, StreamSurface};
 use crate::{l10n, msg};
 use lurq::images::ImageData;
@@ -210,7 +210,7 @@ pub(super) use self::tasks::{start_tasks, watch_drawn};
 pub use self::thumbnails::ThumbnailCounters;
 use self::thumbnails::{WantedThumbnail, keep_thumbnails};
 use self::trust::TrustSlot;
-use self::watching::{AskedStreams, follow_camera_cells, keep_streams, watch_camera_cells};
+use self::watching::{AskedStreams, follow_canvas, keep_streams, watch_canvas};
 use self::wishes::want;
 
 /// Writes the display name the user typed at the first run.
@@ -288,8 +288,8 @@ pub(super) enum Input {
     Attended(bool),
     /// The window is on the screen, or it is not any more.
     Shown(bool),
-    /// The window drew the cells of these streams large enough for a camera.
-    CameraCells(Vec<StreamName>),
+    /// The window drew its canvas like this.
+    CanvasDrawn(CanvasDrawn),
     /// What the updater of the shell does or found.
     Updates(Told),
     /// What the saved parties answered to the server query changed: the
@@ -455,8 +455,8 @@ pub(super) struct Shared {
     /// The streams whose pictures the engine is asked for right now, by the
     /// tasks that follow the wish.
     streams_asked: watch::Sender<AskedStreams>,
-    /// The streams whose cells the window drew large enough for a camera.
-    camera_cells: watch::Sender<Vec<StreamName>>,
+    /// What the window drew of its canvas.
+    canvas_drawn: watch::Sender<CanvasDrawn>,
     /// The streams the window draws pictures of right now.
     streams_shown: watch::Sender<Vec<ShownStream>>,
     /// The streams whose tiles show a still right now: the engine is
@@ -599,7 +599,7 @@ impl Shared {
             page: Arc::default(),
             streams_wanted: watch::Sender::new(Vec::new()),
             streams_asked: watch::Sender::new(AskedStreams::default()),
-            camera_cells: watch::Sender::new(Vec::new()),
+            canvas_drawn: watch::Sender::default(),
             streams_shown: watch::Sender::new(Vec::new()),
             stills_wanted: watch::Sender::new(Vec::new()),
             thumbnails_wanted: watch::Sender::new(None),
@@ -810,9 +810,8 @@ impl Shared {
                 core.view.window_shown(shown, now_ms);
                 Vec::new()
             }
-            Input::CameraCells(cells) => {
-                let cells = cells.into_iter().filter_map(stream_of);
-                core.view.watched.take_camera_cells(cells.collect());
+            Input::CanvasDrawn(drawn) => {
+                canvas_drawn(&mut core.view, drawn);
                 Vec::new()
             }
             Input::Updates(told) => updates_told(&mut core.view, &core.sources, told, now_ms),
@@ -1270,19 +1269,6 @@ impl Shared {
         }
         self.typed_at.store(now, Ordering::Release);
         self.typing.notify_one();
-    }
-
-    /// The window laid its canvas out: these cells are large enough for a
-    /// camera. Called by whoever wrote it, on their thread, so it only wakes
-    /// the task that has a turn take it.
-    pub(super) fn cells_drawn(&self, cells: &[StreamName]) {
-        self.camera_cells.send_if_modified(|known| {
-            let changed = known != cells;
-            if changed {
-                *known = cells.to_vec();
-            }
-            changed
-        });
     }
 
     /// The address field of the join dialog was written. Called by whoever

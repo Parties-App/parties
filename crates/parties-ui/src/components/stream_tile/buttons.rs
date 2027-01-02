@@ -7,7 +7,7 @@ use lurq::{
     node::{CursorIcon, color::Color, padding::Padding},
 };
 
-use super::{MIDDLE, StreamTileProps};
+use super::{MIDDLE, Shown, StreamTileProps};
 use crate::{
     commands::Command,
     components::{
@@ -48,11 +48,13 @@ impl Act {
         }
     }
 
-    /// Its icon, its word, and the room at its left.
-    fn look(self) -> (Icon, &'static str, f32) {
+    /// Its icon, its word, and the room at its left. Beside "Watch" the tile has no
+    /// room for the long word of stopping.
+    fn look(self, beside_watch: bool) -> (Icon, &'static str, f32) {
         match self {
             Self::Watch => (Icon::Screen, msg::room_watch(), 12.0),
             Self::Add => (Icon::Plus, msg::strip_add(), 10.0),
+            Self::Stop if beside_watch => (Icon::Close, msg::strip_stop_short(), 10.0),
             Self::Stop => (Icon::Close, msg::strip_stop(), 10.0),
             Self::Return => (Icon::PopIn, msg::stream_bring_back(), 10.0),
         }
@@ -111,7 +113,7 @@ pub(super) fn button(
         .keeps_leaving();
     if stands.seen {
         button = button.child(
-            face(tokens, act, stands)
+            face(tokens, (act, props.shown == Shown::WithoutRoom), stands)
                 .entering(tokens.motion, Enter::Fade)
                 .leaving(tokens.motion, Exit::Fade),
         );
@@ -127,8 +129,8 @@ pub(super) fn button(
 }
 
 /// What is seen of a button. Its words change in place.
-fn face(tokens: &Tokens, act: Act, stands: Stands<'_>) -> Row {
-    let (glyph, word, left) = act.look();
+fn face(tokens: &Tokens, (act, beside_watch): (Act, bool), stands: Stands<'_>) -> Row {
+    let (glyph, word, left) = act.look(beside_watch);
     let (color, ring) = if act == Act::Watch {
         (tokens.on_accent, tokens.on_accent)
     } else {

@@ -395,7 +395,9 @@ impl ClientPart for Named {
 
     fn update(&mut self, event: EventOf<Self>, client: &mut Client<Self>) {
         match event {
-            Event::Said(_) => client.cue("bell"),
+            Event::Said(_) => {
+                client.cue("bell");
+            }
             _ => self.0 = "The bell".to_owned(),
         }
     }
@@ -415,6 +417,48 @@ fn a_page_no_client_shows_fails_the_test() {
 #[should_panic(expected = "no client plays a sound of the name \"bell\"")]
 fn a_sound_no_client_plays_fails_the_test() {
     TestPage::<Named>::new(1).hear(&Vec::new());
+}
+
+/// Rings with every event for as long as the client does not take it.
+#[derive(Default)]
+struct Rings {
+    is_heard: bool,
+}
+
+impl ClientPart for Rings {
+    type Talk = Numbers;
+    type Act = ();
+
+    fn open(_client: &mut Client<Self>) -> Self {
+        Self::default()
+    }
+
+    fn update(&mut self, _: EventOf<Self>, client: &mut Client<Self>) {
+        self.is_heard = client.cue("bell.wav");
+    }
+
+    fn page(&self, _context: &Context) -> Node<()> {
+        text("").into()
+    }
+}
+
+/// A client takes no more in a test than it does where the page is open.
+#[test]
+fn a_page_knows_which_of_its_sounds_are_taken() {
+    let mut page = TestPage::<Rings>::new(1);
+    let rings = |page: &mut TestPage<Rings>, seen: bool| {
+        page.change(|context| context.seen = seen);
+        page.look(|part, _| part.is_heard)
+    };
+    let count = |page: &mut TestPage<Rings>, seen| (0..9).filter(|_| rings(page, seen)).count();
+    assert_eq!(count(&mut page, true), 4);
+    page.pass(1_000);
+    assert_eq!(count(&mut page, false), 1);
+    page.pass(9_999);
+    assert_eq!(count(&mut page, false), 0);
+    page.pass(1);
+    assert_eq!(count(&mut page, false), 1);
+    assert_eq!(page.cues(), ["bell.wav"; 6]);
 }
 
 #[test]

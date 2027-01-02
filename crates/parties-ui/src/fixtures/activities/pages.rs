@@ -2,7 +2,7 @@
 //! frame stands, and the question before the first page of a plugin.
 
 use super::{
-    super::{Pictures, ROOM_GENERAL, glass_strip},
+    super::{Pictures, ROOM_GENERAL, glass_strip, watched_stream},
     POKER, glass_activities, open_page,
 };
 use crate::{
@@ -30,6 +30,23 @@ pub fn glass_activity_page(pictures: &Pictures, stands: PageStands) -> ShellStat
 pub fn glass_activity_page_and_strip(pictures: &Pictures, streams: usize) -> ShellState {
     let mut state = glass_strip(pictures, streams, 2);
     state.watching.streams.clear();
+    state.activities = glass_activities(pictures).activities;
+    with_page(state, PageStands::Open)
+}
+
+/// The page beside `watched` of the `streams` that are shared there.
+pub fn glass_activity_page_beside(
+    pictures: &Pictures,
+    (streams, watched): (usize, usize),
+) -> ShellState {
+    let mut state = glass_strip(pictures, streams, 2);
+    let mut rooms = state.voice_rooms.iter();
+    let shared = rooms.find(|room| room.id == ROOM_GENERAL);
+    let shared = shared.map(|room| room.streams.iter().take(watched));
+    let views = shared.into_iter().flatten();
+    state.watching.streams = views
+        .map(|stream| watched_stream(stream.owner, stream.source))
+        .collect();
     state.activities = glass_activities(pictures).activities;
     with_page(state, PageStands::Open)
 }

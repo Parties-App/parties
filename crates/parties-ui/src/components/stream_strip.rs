@@ -4,8 +4,9 @@
 //! With two streams or more that have a picture, each has a tile, the ones
 //! that are watched too: its buttons put the stream on the canvas and take it
 //! off again ([`super::stream_tile`]). With one there is nothing to choose
-//! from, and the strip has the people without its owner. Music has no
-//! picture: whoever shares only that is a person with a sign.
+//! from, and the strip has the people without its owner; beside the page of an
+//! activity that one has a tile too ([`strip_tiles_from`](crate::model::strip_tiles_from)).
+//! Music has no picture: whoever shares only that is a person with a sign.
 //!
 //! The pictures are the stills of the room's tiles ([`RoomStream::preview`]),
 //! also of the streams that play above: no stream is received for the strip.
@@ -75,9 +76,6 @@ use drawn::{Drawn, Placed};
 pub(super) const GAP: f32 = 12.0;
 /// Height of the strip.
 pub(super) const STRIP: f32 = 116.0;
-/// Under the page of an activity one stream is enough to have a tile: nothing
-/// above shows it.
-pub(super) const TILES_UNDER_A_PAGE: usize = 1;
 /// Width of the tile of a stream, which has the shape of a screen.
 pub(super) const STREAM: f32 = 206.0;
 /// The least the tile of a person is wide; the people share what the
@@ -97,6 +95,8 @@ pub(super) struct StreamStripProps {
     pub(super) room: VoiceRoom,
     /// The streams above the strip, in their order.
     pub(super) on_canvas: Vec<StreamName>,
+    /// The streams that are watched and not drawn: a page has the room there is.
+    pub(super) without_room: Vec<StreamName>,
     /// The streams in windows of their own.
     pub(super) apart: Vec<StreamName>,
     /// From how many streams on each has a tile.
@@ -131,6 +131,8 @@ impl StreamStripProps {
     fn shown(&self, name: StreamName) -> Shown {
         if self.on_canvas.contains(&name) {
             Shown::Here
+        } else if self.without_room.contains(&name) {
+            Shown::WithoutRoom
         } else if self.apart.contains(&name) {
             Shown::InItsOwnWindow
         } else {
@@ -229,7 +231,8 @@ impl Component for StreamStrip {
         let props = ctx.props::<StreamStripProps>().clone();
         let StreamStripProps { model, room, .. } = &props;
         let streams = streams(room, props.tiles_from);
-        let watched = [props.on_canvas.as_slice(), props.apart.as_slice()].concat();
+        let watched = [&props.on_canvas, &props.without_room, &props.apart].map(Vec::as_slice);
+        let watched = watched.concat();
         // With one stream it is its owner who is not there again.
         let has_a_tile = |user: UserId| {
             streams.is_empty() && watched.iter().any(|(owner, _)| *owner == user)
@@ -256,7 +259,7 @@ impl Component for StreamStrip {
         drawn.watched = watched;
         drawn.passed = model.keyboard_is_for_the_strip().or(drawn.passed);
         let before = core::mem::replace(&mut drawn.on_canvas, props.on_canvas.clone());
-        let beside_others = !props.on_canvas.is_empty();
+        let beside_others = !(props.on_canvas.is_empty() && props.without_room.is_empty());
         // The buttons under the pointer are others: its own press there meant
         // that, and nothing else did.
         let mut others = false;

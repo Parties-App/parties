@@ -44,7 +44,7 @@ pub(super) struct Pictures {
     goes_back: Mutex<Option<Next>>,
     /// The picture the keyboard is on, or was last: Tab comes to that one.
     pub(super) kept: Signal<Option<StreamName>>,
-    /// The canvas was drawn once.
+    /// The canvas was drawn once, or had something else on it before.
     drawn_once: AtomicBool,
     /// The button that brings streams back. The keyboard is led to it and not
     /// into the canvas, where the picture that went still fades.
@@ -61,7 +61,7 @@ pub(super) struct Picture {
     pub(super) enters: Enters,
     /// Where the controls of its bar are.
     pub(super) controls: ControlPlaces,
-    /// It came after the canvas was first drawn.
+    /// It came beside what was on the canvas.
     pub(super) came: bool,
 }
 
@@ -203,7 +203,8 @@ fn onto(
 }
 
 impl Pictures {
-    pub(super) fn new() -> Self {
+    /// `comes`: they come beside what is there, and not as the first thing.
+    pub(super) fn new(comes: bool) -> Self {
         Self {
             drawn: Mutex::default(),
             stood: Stood::default(),
@@ -211,7 +212,7 @@ impl Pictures {
             under_the_screen: Mutex::default(),
             goes_back: Mutex::default(),
             kept: Signal::new(None),
-            drawn_once: AtomicBool::new(false),
+            drawn_once: AtomicBool::new(comes),
             bring_back: ElementRef::new(),
         }
     }

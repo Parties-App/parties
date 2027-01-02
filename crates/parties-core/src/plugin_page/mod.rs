@@ -15,8 +15,10 @@ mod board;
 mod run;
 
 use core::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
+/// What is heard of a plugin.
+pub use parties_audio::sounds::PluginSound;
 /// What a page is, and what a person does on it.
 pub use parties_plugin_api::page as drawing;
 use parties_proto::bytes::Bytes;
@@ -44,6 +46,9 @@ pub struct PageContext {
     pub dark: bool,
     /// The user asked for less motion.
     pub still: bool,
+    /// The window shows it. Of one that is not seen hardly a sound is heard
+    /// ([`UNSEEN_SOUND_EVERY`](parties_plugin_api::limits::UNSEEN_SOUND_EVERY)).
+    pub seen: bool,
     /// The language of the user, a tag of BCP 47.
     pub language: String,
 }
@@ -268,13 +273,46 @@ pub struct PageMember {
     pub picture: Option<PictureHash>,
 }
 
-/// A sound to be heard now.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A sound to be heard now, while [the page wants it](Self::is_wanted).
+#[derive(Clone, Debug, PartialEq)]
 pub struct PageSound {
     /// Its path below `assets/` in the package.
     pub name: String,
-    /// The file, a WAV.
-    pub file: Bytes,
+    /// What is heard: no longer and no louder than a plugin may be.
+    pub sound: PluginSound,
+    of: SoundOf,
+}
+
+/// The run of a page that asked for a sound.
+#[derive(Clone)]
+struct SoundOf {
+    board: Weak<Board>,
+    run: u64,
+}
+
+impl PageSound {
+    /// Whether the page still runs that asked for it. Whoever plays asks right
+    /// before the sound begins: one that waited until after the page was closed,
+    /// its activity ended or its connection was lost is not heard.
+    #[must_use]
+    pub fn is_wanted(&self) -> bool {
+        let board = self.of.board.upgrade();
+        board.is_some_and(|board| board.is_running(self.of.run))
+    }
+}
+
+impl PartialEq for SoundOf {
+    fn eq(&self, other: &Self) -> bool {
+        self.board.ptr_eq(&other.board) && self.run == other.run
+    }
+}
+
+impl fmt::Debug for SoundOf {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SoundOf")
+            .field("run", &self.run)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What is new of a page since [`PluginPage::next`] was last asked.

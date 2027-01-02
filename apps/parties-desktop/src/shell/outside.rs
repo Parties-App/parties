@@ -1,11 +1,24 @@
 //! What the window's core hands to the system through the shell: a text for
-//! the clipboard, an address for the browser, a question for a file.
+//! the clipboard, an address for the browser, a question for a file, a stream
+//! for the whole screen.
 
 use std::sync::Arc;
 
 use parties_ui::live::{self, FileRequest};
 
+use super::Inner;
 use crate::services::{Browser, Clipboard, FileDialogs};
+
+/// Fills the screen with the main window, or ends that.
+pub(super) fn fills(inner: &Arc<Inner>) -> live::FullScreen {
+    // Weak: the live core holds this, and the shell holds the live core.
+    let inner = Arc::downgrade(inner);
+    Arc::new(move |on: bool| {
+        if let Some(inner) = inner.upgrade() {
+            inner.set_full_screen(on);
+        }
+    })
+}
 
 /// Puts the texts the user copies on `clipboard`.
 pub(super) fn copies(clipboard: Arc<dyn Clipboard>) -> live::Clipboard {
